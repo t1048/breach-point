@@ -61,6 +61,7 @@ describe('Tier 4 — Real-World Suspect Mode Application Scenarios (8 Scenarios)
         startAssault: true,
       }),
     );
+    h.team.markPlayerHostile('shot');
 
     // 1. Immediate fire on contact
     h.step(1.2, 0.05);
@@ -240,6 +241,7 @@ describe('Tier 4 — Real-World Suspect Mode Application Scenarios (8 Scenarios)
         startAssault: true,
       }),
     );
+    h.team.markPlayerHostile('shot');
 
     const blueInitZ = h.team.hunters[2]!.body.pz;
     expect(blueInitZ).toBeGreaterThan(5.0);
@@ -416,7 +418,7 @@ describe('Tier 4 — Real-World Suspect Mode Application Scenarios (8 Scenarios)
     expect(h.player.speedMultiplier).toBeCloseTo(1.0, 2);
     expect(h.weapons.extraSpread).toBeCloseTo(0, 2);
     expect(SWAT_COMBAT.flinchSec).toBeGreaterThan(0);
-    expect(PRESSURE_RAMP_SEC).toBeLessThanOrEqual(100);
+    expect(PRESSURE_RAMP_SEC).toBe(180);
 
     gasEffect.dispose();
     pepper.dispose();

@@ -162,6 +162,7 @@ describe('Tier 2 — M2 Boundary & Corner Cases (F6–F9)', () => {
           startAssault: true,
         }),
       );
+      h.team.markPlayerHostile('shot');
       h.step(2.0, 0.05);
       expect(h.recorder.count('shotFired')).toBeGreaterThanOrEqual(1);
     });

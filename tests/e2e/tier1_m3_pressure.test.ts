@@ -129,6 +129,7 @@ describe('Tier 1 — M3 Pressure, Visuals, Audio (F10–F13)', () => {
           tearGasFactory: (colliders, bus, ceilingHeight) => new Ctor(colliders, bus, ceilingHeight),
         }),
       );
+      h.team.markPlayerHostile('shot');
       // Emit periodic player noise while remaining stationary (camping) in room_main
       for (let i = 0; i < 7; i++) {
         h.bus.emit('noise', { pos: { x: 0, y: 0, z: -2.5 }, radius: 18, kind: 'voice', source: 'player' });

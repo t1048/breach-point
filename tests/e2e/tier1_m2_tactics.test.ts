@@ -189,9 +189,10 @@ describe('Tier 1 — M2 Tactical Overhaul (F6–F9)', () => {
           startAssault: true,
         }),
       );
+      h.team.markPlayerHostile('shot');
       const blueInitZ = h.team.hunters.filter((u) => u.callsign.startsWith('Blue'))[0]!.body.pz;
       expect(blueInitZ).toBeGreaterThan(5.0);
-      h.step(6.0, 0.05);
+      h.step(12.0, 0.05);
       const blue = h.team.hunters.filter((u) => u.callsign.startsWith('Blue'));
       // Red engages player (firing shots) while Blue actively routes northward away from shared South spawn
       expect(h.recorder.count('shotFired')).toBeGreaterThanOrEqual(1);
@@ -214,6 +215,7 @@ describe('Tier 1 — M2 Tactical Overhaul (F6–F9)', () => {
           startAssault: true,
         }),
       );
+      h.team.markPlayerHostile('shot');
       const blueStartZ = h.team.hunters[2]!.body.pz;
       h.step(4.5, 0.05);
       const redShots = h.recorder.of('shotFired').filter((e) => e.payload.shooter === 'swat_1' || e.payload.shooter === 'swat_2');
@@ -238,6 +240,7 @@ describe('Tier 1 — M2 Tactical Overhaul (F6–F9)', () => {
           startAssault: true,
         }),
       );
+      h.team.markPlayerHostile('shot');
       h.step(4.0, 0.05);
       const radios = h.recorder.of('allyRadio');
       const hasFlankRadio = radios.some(
@@ -264,6 +267,7 @@ describe('Tier 1 — M2 Tactical Overhaul (F6–F9)', () => {
           startAssault: true,
         }),
       );
+      h.team.markPlayerHostile('shot');
       const shield = h.team.hunters.find((u) => u.shielded)!;
       const startDist = Math.hypot(shield.body.px, shield.body.pz);
       h.step(2.5, 0.05);

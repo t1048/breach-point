@@ -725,14 +725,14 @@ describe('Tier 1 — SWAT-Mode ↔ Suspect-Mode Parity Feature Coverage (F1–F1
   // Area 7 (F4, F5, F10): Weakness Rush, Suppression & Pincer Flanking
   // =========================================================================
   describe('Area 7 (F4, F5, F10): Weakness Rush, Suppressive Fire & Pincer Flanking', () => {
-    it('F4.1: SwatProfile defines weakness-triggered rush constants (14m, 5.5s, 2.7-2.9 m/s, 2.35 shield)', async () => {
+    it('F4.1: SwatProfile defines weakness-triggered rush constants (7m, 3.0s, 14.0s cd, 2.25-2.45 m/s, 2.15 shield)', async () => {
       const mod = await loadSwatProfileModule();
       expect(mod, 'M1 src/ai/SwatProfile.ts is required').toBeDefined();
-      expect(mod!.SWAT_RUSH_RADIUS).toBe(14);
-      expect(mod!.SWAT_RUSH_DURATION_SEC).toBeCloseTo(5.5, 2);
-      expect(mod!.SWAT_RUSH_TEAM_COOLDOWN).toBeCloseTo(6.0, 2);
-      expect(mod!.SWAT_RUSH_SPEED_MIN).toBeCloseTo(2.7, 2);
-      expect(mod!.SWAT_SHIELD_RUSH_SPEED).toBeCloseTo(2.35, 2);
+      expect(mod!.SWAT_RUSH_RADIUS).toBe(7);
+      expect(mod!.SWAT_RUSH_DURATION_SEC).toBeCloseTo(3.0, 2);
+      expect(mod!.SWAT_RUSH_TEAM_COOLDOWN).toBeCloseTo(14.0, 2);
+      expect(mod!.SWAT_RUSH_SPEED_MIN).toBeCloseTo(2.25, 2);
+      expect(mod!.SWAT_SHIELD_RUSH_SPEED).toBeCloseTo(2.15, 2);
     });
 
     it('F4.2: Friendly SWAT rushes weakened (low-HP <= 40) hostile suspect and closes distance', () => {

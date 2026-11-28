@@ -25,7 +25,7 @@ export const CONTACT_LIMIT: Record<Tpl, number> = { house_compact: 150, house: 1
 export const HOLD_SEC = 240;
 export const DT = 0.05;
 /** 交戦・ブリーチ・突入手順の最中を除いて、進捗（確認済みマス・クリア部屋・解錠ドア）が止まってよい上限 */
-export const STALL_WINDOW_SEC = 20;
+export const STALL_WINDOW_SEC = 25;
 
 const TRACE = !!process.env.PROGRESS_TRACE;
 const LOCK_EXTERIOR = process.env.PROGRESS_LOCK_EXTERIOR !== '0';

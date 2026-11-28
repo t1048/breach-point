@@ -330,7 +330,7 @@ describe('Tier 2 — M1 Boundary & Corner Cases (F1–F5)', () => {
       expect(h.team.hunters[0]!.state).toBe('staging');
     });
 
-    it('F3.B2: triggerRush enforces team cooldown (6.0s) and rejects immediate re-trigger', () => {
+    it('F3.B2: triggerRush enforces team cooldown (14.0s) and rejects immediate re-trigger', () => {
       const h = track(
         createSwatHarness({
           map: makeSingleRoomMap(),
@@ -339,10 +339,11 @@ describe('Tier 2 — M1 Boundary & Corner Cases (F1–F5)', () => {
           startAssault: true,
         }),
       );
+      h.team.markPlayerHostile('shot');
       expect(h.team.triggerRush({ x: 0, y: 0, z: -2 }, 'reload')).toBe(true);
       expect(h.team.triggerRush({ x: 0, y: 0, z: -2 }, 'blind')).toBe(false);
-      h.step(6.2, 0.05);
-      expect(h.team.triggerRush({ x: 0, y: 0, z: -2 }, 'lowHp')).toBe(true);
+      h.step(14.2, 0.05);
+      expect(h.team.triggerRush({ x: 0, y: 0, z: -2 }, 'blind')).toBe(true);
     });
 
     it('F3.B3: triggerRush ignores SWAT units beyond RUSH_RADIUS (14m)', () => {
@@ -444,6 +445,7 @@ describe('Tier 2 — M1 Boundary & Corner Cases (F1–F5)', () => {
         // Keep hunter gaze fixed toward -Z (0 deg reference) while stepping past vision acquisition latency (0.35s)
         const hunter = h.team.hunters[0]!;
         h.team.beginAssault();
+        h.team.markPlayerHostile('shot');
         for (let i = 0; i < 10; i++) {
           hunter.body.faceToward(hunter.body.px, hunter.body.pz - 10);
           h.step(0.05, 0.05);

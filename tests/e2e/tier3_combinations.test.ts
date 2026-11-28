@@ -61,6 +61,7 @@ describe('Tier 3 — Cross-Feature Pairwise Combinations (F1–F13)', () => {
         startAssault: true,
       }),
     );
+    h.team.markPlayerHostile('shot');
     // Ramp pressure >= 0.6 before first contact
     h.step(PRESSURE_RAMP_SEC * 0.7, 0.05);
     expect(h.team.currentPressure).toBeGreaterThanOrEqual(0.6);
@@ -97,6 +98,7 @@ describe('Tier 3 — Cross-Feature Pairwise Combinations (F1–F13)', () => {
         startAssault: true,
       }),
     );
+    h.team.markPlayerHostile('shot');
     const vel = computeBallisticVelocity({ x: 0, y: 1.4, z: 3.0 }, { x: 0, y: 0.4, z: -0.5 }, 9.8);
     h.flashbang.throwFrom({ x: 0, y: 1.4, z: 3.0 }, vel, 'swat_1', 0.35);
     h.step(0.6, 0.05);
@@ -138,6 +140,7 @@ describe('Tier 3 — Cross-Feature Pairwise Combinations (F1–F13)', () => {
         startAssault: true,
       }),
     );
+    h.team.markPlayerHostile('shot');
     h.bus.emit('noise', { pos: { x: 0, y: 0, z: -2.8 }, radius: 14, kind: 'reload', source: 'player' });
     expect(h.team.hunters.some((u) => u.state === 'rush')).toBe(true);
     h.step(1.2, 0.05);
@@ -238,6 +241,7 @@ describe('Tier 3 — Cross-Feature Pairwise Combinations (F1–F13)', () => {
         startAssault: true,
       }),
     );
+    h.team.markPlayerHostile('shot');
     const blueInitZ = h.team.hunters[2]!.body.pz;
     expect(blueInitZ).toBeGreaterThan(5.0);
     h.step(12.0, 0.05);
@@ -316,6 +320,7 @@ describe('Tier 3 — Cross-Feature Pairwise Combinations (F1–F13)', () => {
     h.step(4.5, 0.05);
     expect(hp).toBe(0);
     // Once destroyed, doorway/window flash path is valid
+    h.hw.doorSystem.doors[0]!.locked = false;
     h.hw.doorSystem.doors[0]!.command(90, true, 0, 6);
     h.step(1.0, 0.05);
     const openDoor: FlashDoorSample = {

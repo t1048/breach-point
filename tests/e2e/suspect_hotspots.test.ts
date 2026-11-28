@@ -119,6 +119,7 @@ describe('Suspect mode: SWAT learn from where they are shot (anti door-gap campi
       });
       active.push(h);
       h.team.reactionSec = 0.6;
+      h.team.markPlayerHostile('shot');
       const hunter = h.team.hunters[0]!;
       hunter.body.faceToward(0, -2.5);
       h.team.beginAssault();
