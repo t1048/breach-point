@@ -156,6 +156,7 @@ describe('Progression (SWAT & Suspect independent Lv.1-5)', () => {
     expect(isSuspectModeUnlocked()).toBe(true);
     expect(isStageUnlocked('swat', 'random_embassy')).toBe(true);
     expect(getSwatUnlocks().weapons.shotgun).toBe(true);
+    expect(getSwatUnlocks().nvg).toBe(true);
     expect(getSuspectUnlocks().fortify.archOneWayBarricade).toBe(true);
 
     // Reset clears XP, levels, loadouts, and unlockAll
@@ -225,6 +226,7 @@ describe('Map size, motif, weapon, vest, squad, negotiation, and fortify unlock 
     expect(u.stealthEntry).toBe(false);
     expect(u.teargas).toBe(false);
     expect(u.optiwand).toBe(false);
+    expect(u.nvg).toBe(false);
     expect(u.c2Breach).toBe(false);
     expect(u.shieldMember).toBe(false);
     expect(u.squadLoadoutCustom).toBe(false);
@@ -252,13 +254,16 @@ describe('Map size, motif, weapon, vest, squad, negotiation, and fortify unlock 
     expect(u.vests.light).toBe(true);
     expect(u.teargas).toBe(true);
     expect(u.optiwand).toBe(true);
+    expect(u.nvg).toBe(false);
     expect(u.negotiationCards.intel).toBe(true);
     expect(u.stealthEntry).toBe(false);
 
-    // Lv.3: stealth entry, suppressed_rifle, shieldMember, squadLoadoutCustom, ultimatum
-    recordMissionResult({ mode: 'swat', cleared: true, rank: 'S', score: 300 }); // 290 XP -> Lv.3
+    // Lv.3: stealth entry, nvg, suppressed_rifle, shieldMember, squadLoadoutCustom, ultimatum
+    const r3 = recordMissionResult({ mode: 'swat', cleared: true, rank: 'S', score: 300 }); // 290 XP -> Lv.3
+    expect(r3.unlockedItems.some((item) => item.id === 'gadget:nvg')).toBe(true);
     u = getSwatUnlocks();
     expect(u.stealthEntry).toBe(true);
+    expect(u.nvg).toBe(true);
     expect(u.c2Breach).toBe(true);
     expect(u.weapons.suppressed_rifle).toBe(true);
     expect(u.shieldMember).toBe(true);

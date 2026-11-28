@@ -11,7 +11,10 @@ import type { Collider } from '../world/WorldBuilder';
 
 /** F 長押しで拘束された味方の手錠を外すまでの秒数・届く距離(m) */
 export const FREE_ALLY_HOLD_SEC = 3.0;
-export const FREE_ALLY_RANGE = 1.9;
+export const FREE_ALLY_RANGE = 2.2;
+/** Space で投降中の味方を戦線復帰させる距離(m)・クールダウン(s) */
+export const ALLY_RALLY_RANGE = 14;
+export const ALLY_RALLY_COOLDOWN = 3.0;
 /** 隊員がダウンしたとき、その音が届く範囲(m)内の味方の士気が上がる量 */
 export const ALLY_DOWN_EARSHOT = 26;
 export const ALLY_DOWN_MORALE = 14;
@@ -125,6 +128,7 @@ export class SuspectAllyDirector {
   private readonly mods: Readonly<AllyPolicyModifiers>;
   private tick = 0;
   private calloutCd = 4;
+  private rallyCd = 0;
   private freeDone = false;
 
   constructor(private readonly d: AllyDirectorDeps) {
@@ -185,6 +189,41 @@ export class SuspectAllyDirector {
     return this.mods.workRateMul;
   }
 
+  /** Space タップ: 近くで投降中の味方容疑者を鼓舞して戦線復帰させる */
+  rallySurrendered(): number {
+    const p = this.d.player;
+    if (!p.alive || this.rallyCd > 0) return 0;
+    this.rallyCd = ALLY_RALLY_COOLDOWN;
+    this.d.bus.emit('noise', {
+      pos: { x: p.position.x, y: p.position.y + 1.5, z: p.position.z },
+      radius: ALLY_RALLY_RANGE,
+      kind: 'voice',
+      source: 'player',
+    });
+    let revived = 0;
+    for (const s of this.d.suspects()) {
+      if (!s.friendly || !s.alive || s.state !== SuspectState.SURRENDER) continue;
+      if (Math.abs(s.body.footY - p.position.y) > 2.0) continue;
+      if (Math.hypot(s.body.px - p.position.x, s.body.pz - p.position.z) > ALLY_RALLY_RANGE) continue;
+      if (s.rallyFromSurrender()) revived++;
+    }
+    if (revived > 0) {
+      this.d.subtitle.show(
+        t(
+          `「立て！まだ終わってない！」— 投降していた仲間 ${revived} 名が戦線に復帰した`,
+          `"Get up! It's not over!" — ${revived} surrendered ${revived === 1 ? 'accomplice' : 'accomplices'} rejoined the fight`,
+        ),
+        2.4,
+      );
+    } else {
+      this.d.subtitle.show(
+        t('「持ちこたえろ！」（近くに投降中の仲間はいない）', '"Hold the line!" (No surrendered accomplices nearby)'),
+        1.6,
+      );
+    }
+    return revived;
+  }
+
   /** 照準の先（近距離）にいる拘束済みの味方 */
   private findRestrained(): Suspect | null {
     const p = this.d.player;
@@ -216,6 +255,7 @@ export class SuspectAllyDirector {
   update(rawDt: number): void {
     const dt = Math.min(rawDt, 0.05);
     this.calloutCd = Math.max(0, this.calloutCd - dt);
+    this.rallyCd = Math.max(0, this.rallyCd - dt);
     this.tick -= dt;
     if (this.tick > 0) return;
     this.tick = TICK_SEC;

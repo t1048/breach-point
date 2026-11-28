@@ -5,6 +5,7 @@ import type { StageEntry, Vec3 } from '../core/types';
 import { getLocale, setLocale, onLocaleChange, t, tStageSize, tStageTagline } from '../core/i18n';
 import { getSettings, subscribeSettings, updateSettings } from '../core/Settings';
 import { TitleAudio } from './TitleAudio';
+import { PauseMenu } from './PauseMenu';
 import type { GameMode } from '../modes/SuspectMode';
 import { disposeObject } from '../core/dispose';
 import { KOFI_URL } from './shareLinks';
@@ -1138,6 +1139,7 @@ export class TitleScreen {
   private readonly unsubSound: () => void;
   private readonly unsubProg: () => void;
   private readonly titleAudio = new TitleAudio();
+  private readonly settingsMenu: PauseMenu;
   private readonly prevShadowEnabled: boolean;
   private readonly prevAutoUpdate: boolean;
 
@@ -1199,6 +1201,19 @@ export class TitleScreen {
     langBtn.type = 'button';
     langBtn.className = 'tts-btn';
     langBtn.addEventListener('click', () => setLocale(getLocale() === 'en' ? 'ja' : 'en'));
+    this.settingsMenu = new PauseMenu(parent, {
+      onResume: () => {},
+      onRetry: () => {},
+      onBackToBriefing: () => {},
+    });
+    const settingsBtn = document.createElement('button');
+    settingsBtn.type = 'button';
+    settingsBtn.className = 'tts-btn';
+    settingsBtn.dataset.action = 'settings';
+    settingsBtn.addEventListener('click', () => {
+      if (this.disposed) return;
+      this.settingsMenu.open('settings');
+    });
     // サウンド: 自動再生制限のため最初は「クリックで音声 ON」と促し、鳴り始めたらミュート切替になる
     const soundBtn = document.createElement('button');
     soundBtn.type = 'button';
@@ -1226,13 +1241,17 @@ export class TitleScreen {
     };
     this.unsubSound = subscribeSettings((next, prev) => {
       if (next.muted !== prev.muted || next.language !== prev.language) renderSound();
+      if (next.shadowsEnabled !== prev.shadowsEnabled) {
+        this.renderer.shadowMap.enabled = next.shadowsEnabled;
+        this.renderer.shadowMap.needsUpdate = true;
+      }
       if (this.audio) {
         this.audio.setMuted(next.muted);
         this.audio.setMasterVolume(next.masterVolume);
       }
     });
     this.staticTexts.push(renderSound);
-    topBtns.append(soundBtn, kofi, langBtn);
+    topBtns.append(soundBtn, settingsBtn, kofi, langBtn);
     top.append(live, topBtns);
 
     const hero = document.createElement('div');
@@ -1285,6 +1304,7 @@ export class TitleScreen {
     const renderTexts = (): void => {
       liveText.textContent = t('LIVE — 立てこもり事件', 'LIVE — HOSTAGE STANDOFF');
       kofi.textContent = t('☕ Ko-fi で応援', '☕ Support on Ko-fi');
+      settingsBtn.textContent = t('⚙ 設定', '⚙ Settings');
       langBtn.textContent = getLocale() === 'en' ? '🌐 日本語' : '🌐 English';
       kicker.textContent = t('近接戦闘 戦術シミュレーション', 'CLOSE QUARTERS BATTLE SIMULATOR');
       sub.textContent = t('人質を盾にした籠城犯を制圧せよ ― あるいは、籠城せよ', 'BREACH. CLEAR. SECURE. — OR HOLD THE LINE.');
@@ -1538,6 +1558,13 @@ export class TitleScreen {
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
     if (this.disposed || e.repeat) return;
+    if (this.settingsMenu.isOpen) {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        this.settingsMenu.hide();
+      }
+      return;
+    }
     if (e.code === 'Enter' || e.code === 'NumpadEnter') {
       e.preventDefault();
       this.handleStart();
@@ -1585,6 +1612,7 @@ export class TitleScreen {
     this.unsubLocale();
     this.unsubSound();
     this.unsubProg();
+    this.settingsMenu.dispose();
     this.titleAudio.dispose();
     this.sceneView.onShot = null;
     this.sceneView.dispose();

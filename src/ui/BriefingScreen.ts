@@ -412,9 +412,10 @@ export class BriefingScreen {
           ['Q / E', t('左右リーン', 'Lean Left / Right')],
           [t('左クリック / R', 'LMB / R'), t('射撃（改造フルオート拳銃） / リロード（予備弾は有限）', 'Fire (Auto Pistol) / Reload (Limited mags)')],
           [t('F / F 長押し', 'F / Hold F'), t('ドア開閉 / 閉じたドアを施錠・解錠', 'Open/Close Door / Lock or Unlock Closed Door')],
+          [t('拘束仲間に F 長押し', 'Hold F on Cuffed Ally'), t('手錠を解除して戦線に復帰させる', 'Uncuff accomplice to rejoin the fight')],
           [t('民間人に F 長押し', 'Hold F on Civilian'), t('人質を拘束して連れ回す（もう一度 F で解放）', 'Grab Hostage as Shield (Press F to release)')],
           [t('ホイール', 'Wheel'), t('ドア段階開閉', 'Incremental Door Open')],
-          [t('Space / Space 長押し', 'Space / Hold Space'), t('準備完了（即突入） / 投降', 'Ready Up (Start Assault) / Surrender')],
+          [t('Space / Space 長押し', 'Space / Hold Space'), t('準備完了（即突入）・投降中の仲間を復帰 / 長押しで投降', 'Ready Up · Rally Surrendered Allies / Hold: Surrender')],
           ['V', t('ライト（停電中に視界を確保。SWAT に位置がバレるが、暗視装置を照らすと目眩まし）', 'Flashlight (see in a blackout; gives you away, but dazzles SWAT night vision)')],
           [t('配電盤で F 長押し', 'Hold F at Breaker'), t('メインブレーカーを落とす / 上げる', 'Cut / Restore the Main Breaker')],
           ['M / ESC', t('マップ切替 / ポーズ・設定', 'Toggle Map / Pause & Settings')],
@@ -428,7 +429,12 @@ export class BriefingScreen {
           ['Space', t('警告コール（投降勧告）', 'Compliance Shout (Warning Call)')],
           [t('F / ホイール / G', 'F / Wheel / G'), t('開閉・拘束 / 段階開閉 / ブリーチ', 'Interact & Arrest / Peek Door / Breach')],
           ['1 / 2 / 3', t('主武器 / 非致死 / フラッシュ', 'Primary / Less-Lethal / Flashbang')],
-          ['N', t('暗視装置（停電中は増幅して見える。ライトを浴びるとオートゲート減光＋光源周囲にハロー）', 'Night Vision (amplified view in a blackout; autogates with localized halo under bright light)')],
+          [
+            'N',
+            getSwatUnlocks().nvg
+              ? t('暗視装置（停電中は増幅して見える。ライトを浴びるとオートゲート減光＋光源周囲にハロー）', 'Night Vision (amplified view in a blackout; autogates with localized halo under bright light)')
+              : t('🔒 暗視装置（SWAT Lv.3 で解放）', '🔒 Night Vision (Unlocks at SWAT Lv.3)'),
+          ],
           [t('配電盤で F 長押し', 'Hold F at Breaker'), t('メインブレーカーを落とす / 上げる', 'Cut / Restore the Main Breaker')],
           [t('中クリック / 4', 'MMB / 4'), t('オプティワンド構え⇔武器（左クリック長押しでカメラ、しゃがみ+ドア前でドア下）', 'Optiwand ⇔ Weapon (Hold LMB: camera / Crouch at door: under-door)')],
           ['M / ESC', t('マップ切替 / ポーズ・設定', 'Toggle Map / Pause & Settings')],

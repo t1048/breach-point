@@ -1,5 +1,5 @@
 import type { EntityManager } from '../ai/EntityManager';
-import type { GameEventBus } from '../core/events';
+import { SuspectState, type GameEventBus } from '../core/events';
 import { t } from '../core/i18n';
 import type { InputManager } from '../core/InputManager';
 import type { MapData, PlayerSpawn, WeaponDef } from '../core/types';
@@ -193,6 +193,7 @@ export class SuspectMission {
   private lockDone = false;
   private trapping = false;
   private fortify: Fortify | null = null;
+  private onRally: (() => void) | null = null;
   private elapsed = 0;
   private assaultAt: number = SUSPECT_MODE.prepSec;
   private ended = false;
@@ -321,6 +322,10 @@ export class SuspectMission {
     this.fortify = f;
   }
 
+  attachRally(cb: () => void): void {
+    this.onRally = cb;
+  }
+
   /** 突入前の準備中か */
   get preparing(): boolean {
     return !this.team.hasStarted && !this.ended;
@@ -371,14 +376,22 @@ export class SuspectMission {
         this.subtitle.show(t('SWAT が突入を開始した！', 'SWAT has initiated the breach!'), 2.5);
       }
     } else if (this.player.alive && this.input.isDown('warningCall')) {
-      // Space 長押し: 両手を上げて投降
+      // Space 長押し: 両手を上げて投降 / タップ: 投降中の仲間を復帰
       this.surrenderHold += dt;
-      this.showGauge(t('両手を上げて投降...', 'Surrendering (hands up)...'), this.surrenderHold / SURRENDER_HOLD_SEC);
+      if (this.surrenderHold >= TAP_SEC) {
+        this.showGauge(
+          t('両手を上げて投降...', 'Surrendering (hands up)...'),
+          (this.surrenderHold - TAP_SEC) / (SURRENDER_HOLD_SEC - TAP_SEC),
+        );
+      }
       if (this.surrenderHold >= SURRENDER_HOLD_SEC) {
         this.subtitle.show(t('容疑者「わかった、投降する！撃つな！」', 'Suspect: "Okay, I surrender! Don\'t shoot!"'), 2.0);
         this.conclude('arrested', 2.2);
       }
     } else {
+      if (this.player.alive && ((this.surrenderHold > 0 && this.surrenderHold < TAP_SEC) || (this.surrenderHold === 0 && this.input.wasPressed('warningCall')))) {
+        this.onRally?.();
+      }
       this.surrenderHold = 0;
     }
     this.flushGauge();
@@ -413,10 +426,23 @@ export class SuspectMission {
         `SWAT Breach in ${fmt(this.assaultAt - this.elapsed)}  |  Hold F: Lock Door / Space: Ready`,
       );
     } else {
+      let surrendered = 0;
+      let arrested = 0;
+      for (const s of this.entities.suspects.values()) {
+        if (!s.friendly || !s.alive) continue;
+        if (s.state === SuspectState.SURRENDER) surrendered++;
+        else if (s.state === SuspectState.ARRESTED) arrested++;
+      }
       text = t(
         `籠城 残り ${fmt(this.holdLeft)}　|　SWAT 残り ${this.team.aliveCount}/${this.team.total}`,
         `Hold Out: ${fmt(this.holdLeft)}  |  SWAT Remaining: ${this.team.aliveCount}/${this.team.total}`,
       );
+      if (surrendered > 0) {
+        text += t(`　|　投降仲間 ${surrendered} (Space復帰)`, `  |  Surrendered: ${surrendered} (Space: Rally)`);
+      }
+      if (arrested > 0) {
+        text += t(`　|　拘束仲間 ${arrested} (F長押し解除)`, `  |  Cuffed: ${arrested} (Hold F: Free)`);
+      }
     }
     if (text !== this.lastHud) {
       this.lastHud = text;
@@ -429,7 +455,7 @@ export class SuspectMission {
 
   /** Space 長押しで投降中か */
   get isSurrendering(): boolean {
-    return this.surrenderHold > 0;
+    return this.surrenderHold >= TAP_SEC;
   }
 
   /** 投降を完了し、SWAT の確保・逮捕を待っているか */

@@ -39,6 +39,8 @@ const SUSPECT_COLOR = 0x937969;
 const ARRESTED_COLOR = 0x3060b0;
 /** 解放された味方の復帰時士気: 降伏しきい値 + この値（ほぼ折れる寸前で戦線に戻る） */
 const FREED_MORALE_MARGIN = 6;
+/** 鼓舞(Space)で投降状態から復帰した味方の士気: 降伏しきい値 + この値 */
+const RALLY_MORALE_MARGIN = 12;
 const DEFAULT_HP = 100;
 const MAX_DT = 0.05;
 /** 音への反応の切り替わりすぎ防止: この距離より近い続きの音は同じ行き先として扱う / 遮蔽で待つ判断をこの秒数は通す */
@@ -1405,6 +1407,22 @@ export class Suspect implements HitTarget {
     this.unwatchedSurrenderSec = 0;
     const th = this.profile.thresholds;
     this.morale.shift(th.surrenderBelow + FREED_MORALE_MARGIN - this.morale.value);
+    this.prevMorale = this.morale.value;
+    this.setState(SuspectState.ENGAGE);
+    return true;
+  }
+
+  /**
+   * 容疑者モード専用: プレイヤーの呼びかけ(Space)で投降(SURRENDER)中の味方を戦線復帰させる。
+   */
+  rallyFromSurrender(): boolean {
+    if (!this.friendly || this.state !== SuspectState.SURRENDER) return false;
+    this.unwatchedSurrenderSec = 0;
+    const th = this.profile.thresholds;
+    const target = th.surrenderBelow + RALLY_MORALE_MARGIN;
+    if (this.morale.value < target) {
+      this.morale.shift(target - this.morale.value);
+    }
     this.prevMorale = this.morale.value;
     this.setState(SuspectState.ENGAGE);
     return true;

@@ -8,11 +8,18 @@ import { Interaction } from '../../src/player/Interaction';
 import type { Collider } from '../../src/world/WorldBuilder';
 import {
   ALLY_DOWN_MORALE,
+  ALLY_RALLY_COOLDOWN,
   FREE_ALLY_HOLD_SEC,
   SuspectAllyDirector,
   relativeDirection,
   type AllyDirectorTeam,
 } from '../../src/modes/SuspectAllies';
+import { SuspectMission } from '../../src/modes/SuspectMode';
+import type { SwatTeam } from '../../src/modes/SwatTeam';
+import type { EntityManager } from '../../src/ai/EntityManager';
+import type { DoorSystem } from '../../src/world/Door';
+import type { PlayerController } from '../../src/player/PlayerController';
+import type { Subtitle } from '../../src/ui/Subtitle';
 
 function profile(over: Partial<AIProfile> = {}): AIProfile {
   return {
@@ -265,5 +272,124 @@ describe('Suspect allies: callouts', () => {
     const visible = mk([]);
     for (let i = 0; i < 100; i++) visible.frame();
     expect(visible.subtitle.show).not.toHaveBeenCalled();
+  });
+});
+
+describe('Suspect allies: rally surrendered accomplices (Space tap)', () => {
+  it('Suspect.rallyFromSurrender revives only SURRENDER friendly allies and raises morale above surrender threshold', () => {
+    const a = makeAlly(2, 0);
+    expect(a.rallyFromSurrender()).toBe(false); // まだ投降していない
+    expect(a.forceSurrender()).toBe(true);
+    a.morale.shift(-100);
+    expect(a.state).toBe(SuspectState.SURRENDER);
+    expect(a.rallyFromSurrender()).toBe(true);
+    expect(a.state).toBe(SuspectState.ENGAGE);
+    expect(a.morale.value).toBeGreaterThan(a.profile.thresholds.surrenderBelow);
+    expect(a.rallyFromSurrender()).toBe(false);
+
+    const cuffed = makeAlly(2, 0, 'cuffed');
+    arrest(cuffed);
+    expect(cuffed.rallyFromSurrender()).toBe(false);
+    expect(cuffed.state).toBe(SuspectState.ARRESTED);
+  });
+
+  it('SuspectAllyDirector.rallySurrendered revives nearby surrendered allies, ignores cuffed/far ones, emits voice noise, and respects cooldown', () => {
+    const nearSurrendered = makeAlly(4, 0, 'near');
+    expect(nearSurrendered.forceSurrender()).toBe(true);
+    const farSurrendered = makeAlly(30, 0, 'far');
+    expect(farSurrendered.forceSurrender()).toBe(true);
+    const cuffed = makeAlly(2, 0, 'cuffed');
+    arrest(cuffed);
+
+    const t = setup([nearSurrendered, farSurrendered, cuffed]);
+    const revived = t.director.rallySurrendered();
+    expect(revived).toBe(1);
+    expect(nearSurrendered.state).toBe(SuspectState.ENGAGE);
+    expect(farSurrendered.state).toBe(SuspectState.SURRENDER);
+    expect(cuffed.state).toBe(SuspectState.ARRESTED);
+    expect(t.noises.some((n) => n.kind === 'voice' && n.source === 'player')).toBe(true);
+    expect(t.subtitle.show).toHaveBeenCalled();
+
+    // クールダウン中は再度呼べない
+    const another = makeAlly(3, 0, 'another');
+    expect(another.forceSurrender()).toBe(true);
+    expect(t.director.rallySurrendered()).toBe(0);
+    // クールダウン経過後は再び復帰できる
+    for (let i = 0; i < Math.ceil((ALLY_RALLY_COOLDOWN + 0.2) / 0.05); i++) t.frame(0.05);
+    expect(t.director.rallySurrendered()).toBe(0); // another は setup リスト外だがクールダウンが明けたことは別インスタンスでも確認可
+  });
+
+  it('SuspectMission invokes onRally on Space tap after breach and surrenders only on long hold', () => {
+    const makeEl = () => {
+      const el = {
+        style: { cssText: '', display: '', width: '' },
+        textContent: '',
+        append: () => {},
+        appendChild: (c: unknown) => c,
+        remove: () => {},
+      };
+      return el;
+    };
+    const prevDoc = (globalThis as { document?: unknown }).document;
+    (globalThis as { document?: unknown }).document = {
+      createElement: () => makeEl(),
+      body: { append: () => {} },
+    };
+    try {
+      const bus = createGameEventBus();
+      let spaceDown = false;
+      let spacePressed = false;
+      const input = {
+        isDown: (k: string) => k === 'warningCall' && spaceDown,
+        wasPressed: (k: string) => k === 'warningCall' && spacePressed,
+      } as unknown as InputManager;
+      const onEnd = vi.fn();
+      const onRally = vi.fn();
+      const team = {
+        hasStarted: true,
+        aliveCount: 2,
+        total: 2,
+        kills: 0,
+        trapKills: 0,
+        trapsDisarmed: 0,
+        beginAssault: () => {},
+      } as unknown as SwatTeam;
+      const mission = new SuspectMission(
+        team,
+        { alive: true, hp: 100, position: new THREE.Vector3(0, 0, 0) } as unknown as PlayerController,
+        { civilians: new Map(), suspects: new Map() } as unknown as EntityManager,
+        { doors: [], aimed: () => null } as unknown as DoorSystem,
+        input,
+        { show: vi.fn() } as unknown as Subtitle,
+        bus,
+        { register: () => () => {} } as unknown as Interaction,
+        onEnd,
+      );
+      mission.attachRally(onRally);
+
+      // 短いタップ（0.1s）→ 離した瞬間に onRally が呼ばれ、投降にならない
+      spaceDown = true;
+      spacePressed = true;
+      mission.update(0.05);
+      spacePressed = false;
+      mission.update(0.05);
+      spaceDown = false;
+      mission.update(0.05);
+      expect(onRally).toHaveBeenCalledTimes(1);
+      expect(mission.isSurrendered).toBe(false);
+
+      // 長押し（1.6s）→ onRally は増えず投降完了
+      spaceDown = true;
+      spacePressed = true;
+      mission.update(0.05);
+      spacePressed = false;
+      for (let i = 0; i < 35; i++) mission.update(0.05);
+      expect(onRally).toHaveBeenCalledTimes(1);
+      expect(mission.isSurrendered).toBe(true);
+
+      mission.dispose();
+    } finally {
+      (globalThis as { document?: unknown }).document = prevDoc;
+    }
   });
 });

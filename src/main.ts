@@ -239,8 +239,8 @@ class App {
   private readonly panelRoomName: string | null = null;
   /** 停電中のライト（容疑者 NPC・容疑者モードのプレイヤー） */
   private readonly flashlights: FlashlightSystem;
-  /** 暗視装置（SWAT モードのみ） */
-  private readonly nightVision: NightVision | null = null;
+  /** 暗視装置（SWAT モードのみ、進行度 Lv.3 で解放） */
+  private nightVision: NightVision | null = null;
   private readonly equipLights: { light: THREE.Light; color: number; intensity: number }[] = [];
   /** 通電時の霧色（停電時に暗くし、復旧時に戻す） */
   private readonly baseFogColor: THREE.Color;
@@ -512,14 +512,7 @@ class App {
       if (l.isLight) this.equipLights.push({ light: l, color: l.color.getHex(), intensity: l.intensity });
     }
     if (!suspect) {
-      this.nightVision = new NightVision({
-        postfx: this.postfx,
-        scene: this.scene,
-        camera: this.camera,
-        host: document.body,
-        equipmentLights: this.equipLights,
-        click: () => this.audio.playReload('click'),
-      });
+      this.syncNightVisionUnlock();
     }
     this.subtitle = new Subtitle(document.body);
     if (!suspect) {
@@ -678,6 +671,7 @@ class App {
         showGauge: (label, ratio) => sm.showGauge(label, ratio),
         allyPolicy: suspectLoadoutCfg.allyPolicy,
       });
+      sm.attachRally(() => this.allyDirector?.rallySurrendered());
       this.hostageGrab = new HostageGrab(
         this.player,
         this.entities,
@@ -889,6 +883,8 @@ class App {
       onBackToBriefing: () => onRetry(),
       onBackToTitle,
       onProgressionChange: () => {
+        this.syncNightVisionUnlock();
+        this.refreshPowerChip();
         if (this.phase === 'briefing') this.relocalizeBriefing();
       },
       seedInfo: seedShareInfo,
@@ -1437,7 +1433,7 @@ class App {
             : t('停電した。', 'The power is out.');
       const hint =
         this.mode === 'swat'
-          ? this.nightVision?.active
+          ? !this.nightVision || this.nightVision.active
             ? ''
             : t(' N で暗視装置', ' Press N for night vision')
           : this.flashlights.playerLightOn
@@ -1449,16 +1445,38 @@ class App {
     }
   }
 
+  private syncNightVisionUnlock(): void {
+    if (this.mode !== 'swat') return;
+    const unlocked = getSwatUnlocks().nvg;
+    if (unlocked && !this.nightVision) {
+      this.nightVision = new NightVision({
+        postfx: this.postfx,
+        scene: this.scene,
+        camera: this.camera,
+        host: document.body,
+        equipmentLights: this.equipLights,
+        click: () => this.audio.playReload('click'),
+      });
+    } else if (!unlocked && this.nightVision) {
+      this.nightVision.dispose();
+      this.nightVision = null;
+    }
+  }
+
   private refreshPowerChip(): void {
     const dark = !this.power.on;
     let text: string;
     if (this.mode === 'swat') {
-      const nv = this.nightVision?.active ? 'ON' : 'OFF';
-      text = dark
-        ? t(`🌑 停電中 ・ N 暗視装置 ${nv}`, `🌑 POWER OUT · N Night Vision ${nv}`)
-        : this.nightVision?.active
-          ? t(`💡 通電中 ・ N 暗視装置 ${nv}`, `💡 POWER ON · N Night Vision ${nv}`)
-          : '';
+      if (!this.nightVision) {
+        text = dark ? t('🌑 停電中 ・ 🔒暗視装置(Lv.3)', '🌑 POWER OUT · 🔒NVG (Lv.3)') : '';
+      } else {
+        const nv = this.nightVision.active ? 'ON' : 'OFF';
+        text = dark
+          ? t(`🌑 停電中 ・ N 暗視装置 ${nv}`, `🌑 POWER OUT · N Night Vision ${nv}`)
+          : this.nightVision.active
+            ? t(`💡 通電中 ・ N 暗視装置 ${nv}`, `💡 POWER ON · N Night Vision ${nv}`)
+            : '';
+      }
     } else {
       const fl = this.flashlights.playerLightOn ? 'ON' : 'OFF';
       text = dark
@@ -1495,9 +1513,16 @@ class App {
       this.audio.playReload('click');
       this.refreshPowerChip();
     }
-    if (this.nightVision && this.input.wasPressed('nightVision')) {
-      this.nightVision.toggle();
-      this.refreshPowerChip();
+    if (this.mode === 'swat' && this.input.wasPressed('nightVision')) {
+      if (this.nightVision) {
+        this.nightVision.toggle();
+        this.refreshPowerChip();
+      } else {
+        this.subtitle.show(
+          t('暗視装置 (NVG) は SWAT Lv.3 で解放されます', 'Night Vision (NVG) unlocks at SWAT Lv.3'),
+          2.0,
+        );
+      }
     }
     this.flashlights.update(dt);
     const eye = this.player.getEyePosition(this.replyEyeScratch);
