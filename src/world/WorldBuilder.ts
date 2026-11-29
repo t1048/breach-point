@@ -24,7 +24,11 @@ export interface AABB {
   max: { x: number; y: number; z: number };
 }
 
-export type ColliderKind = 'wall' | 'cover' | 'door' | 'floor' | 'stair' | 'ceiling';
+/**
+ * rail = 階段の手すりの当たり（移動専用）。人の移動だけを止め、射撃・視線・光・投擲物は素通りする
+ * （raycastColliders / someColliderAlongSegment が除外し、投擲物は throwPass で抜ける）。
+ */
+export type ColliderKind = 'wall' | 'cover' | 'door' | 'floor' | 'stair' | 'ceiling' | 'rail';
 
 export interface Collider {
   kind: ColliderKind;
@@ -53,6 +57,9 @@ const UPPER_ROOM_ABOVE_CEIL = 0.6;
 const MIN_CUT = 0.05;
 /** 階段の進入・退出点を段の外側へ置く距離（m）。 */
 const STAIR_APPROACH = 0.45;
+/** 階段の手すりの当たりの厚さ（m）と、段の上面からの高さ（m）。段の脇からの乗り降りを止める */
+const STAIR_RAIL_THICKNESS = 0.08;
+const STAIR_RAIL_HEIGHT = 0.9;
 
 /** 壁面の向こう側を調べるときに面から離す距離（m）。壁厚の半分より小さい部屋の取りこぼしを防ぐ。 */
 const FACE_PROBE = 0.08;
@@ -765,6 +772,19 @@ export class WorldBuilder {
       mesh.name = 'stair';
       this.root.add(mesh);
       this.colliders.push({ kind: 'stair', aabb: boxToAABB(box) });
+      // 両脇の手すり: 段の脇から乗り上げる・段の途中から脇へ降りるのを止める（昇降は上下端からだけ）
+      for (const side of [-1, 1]) {
+        const rail: BoxDef = {
+          x: cx + rx * side * (def.width / 2),
+          z: cz + rz * side * (def.width / 2),
+          y: base,
+          width: STAIR_RAIL_THICKNESS,
+          height: height + STAIR_RAIL_HEIGHT,
+          depth: def.run,
+          yaw: def.yaw,
+        };
+        this.colliders.push({ kind: 'rail', aabb: boxToAABB(rail), throwPass: true });
+      }
       if (i === 0) low = { x: cx, z: cz, y: top };
       if (i === def.steps - 1) high = { x: cx, z: cz, y: top };
     }
