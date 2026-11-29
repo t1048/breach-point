@@ -45,6 +45,7 @@ SWAT 4 テイストのブラウザ完結型 3D CQB タクティカル FPS。SWAT
 
 ## Quirks / things an agent will get wrong without this
 
+- **ゲームの前提（文言・機能を作るときに必ず踏まえる）**: 両モードとも、容疑者が建物に何時間も立てこもった後（`public/data/siege.json` の `startHour`、既定 6 時間目）の場面から始まる。包囲・最初の接触はもう済んでおり、突入前交渉は籠城の終盤の交渉で、双方とも消耗している（`startFatigue`）。交渉開始時点の状況（停電しているか等）もそれまでの数時間の結果として扱う。「まずは話をしよう」「これから電気が止まったら」のような籠城の序盤を思わせる台詞や、その前提と矛盾する機能を入れない。
 - **進行度・解放システム（README 未記載・コード wins）**: `src/rules/Progression.ts` により Lv.1 初期状態では容疑者モード・中 / 大マップ・一部武器 / 装備がロックされる。通常起動時は 3D 背景の `TitleScreen` が開き、`?seed=<数値>` 付き共有 URL のみタイトルと解放判定をスキップして直接マップ生成する。`?unlockAll=1`（または `true`）で全要素を即時解放できる。
 - **README と実装の差分（コード wins）**: README の `public/data/` 一覧に無い `public/data/siege.json` を `DataLoader.loadAll()` が必須読み込みする。また README は容疑者モード武器を「改造フルオート拳銃のみ」としているが、実装では進行度に応じ `machine_pistol` / `suspect_smg` / `suspect_shotgun` / `suspect_ar`・ベスト・仲間方針を選択でき、停電 / 配電盤（`Power.ts` / `BreakerPanel.ts`）と暗視装置（`NightVision.ts`）も実装済み。
 - **`localStorage` キー接頭辞（すべて `cqb.`）**: `cqb.settings.v1`（設定・言語）、`cqb.progression.v1`（XP・解放・ロードアウト）、`cqb.tour.negotiation.v1` / `cqb.tour.squad.v1`（初回ツアー既読）。**キー名や構造を破壊的に変更しない**。プライベートモード対策の try-catch + メモリフォールバックを維持する。
