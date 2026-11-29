@@ -733,8 +733,8 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Negotia
         color: FATIGUE_COLORS[ctx.fatigueTier()],
         text: `${Math.round(ctx.fatigue())}`,
         hint: t(
-          '50 以上で照準が揺れ装填が遅い、75 以上で足も鈍る。あなたと仲間に効く',
-          'From 50: aim sways, reloads slow. From 75: you slow down too. Affects you and your crew.',
+          '高いほど弾がばらつき、装填と足が遅くなる。さらに手が震えて照準がずれ、すぐ息が切れて走れなくなり、装填でもたつく。あなたと仲間に効く',
+          'The higher it is, the more your shots scatter and the slower you reload and move. Your hands shake your aim off, you run out of breath fast, and you fumble reloads. Affects you and your crew.',
         ),
       },
       {

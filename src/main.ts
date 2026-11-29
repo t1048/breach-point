@@ -838,6 +838,7 @@ class App {
       const kit = this.medkit;
       this.hud.medkitProvider = () => kit.count;
     }
+    if (suspect) this.wireFatigueSymptoms();
     // 停電・暗視装置・ライトの状態（上部中央。プレイ中だけ表示）
     this.powerChip.style.cssText =
       `position:fixed;top:${suspect ? 98 : 12}px;left:50%;transform:translateX(-50%);z-index:5;pointer-events:none;display:none;` +
@@ -1032,6 +1033,52 @@ class App {
         s.applyFatigueMorale(ai.moraleDelta);
       }
     }
+  }
+
+  /**
+   * 容疑者モード: 消耗の症状を HUD・音・字幕につなぐ。
+   * 字幕は症状ごとに最初の 1 回だけ説明し、以降は音（息づかい・弾倉の音）だけで知らせる。
+   */
+  private wireFatigueSymptoms(): void {
+    const tiers = this.siegeCfg.player.tiers;
+    this.hud.fatigueProvider = () => ({
+      value: this.siegeFatigue,
+      tier: fatigueTier(this.siegeFatigue, tiers),
+      winded: this.player.isWinded,
+      breath: this.player.breathLevel,
+    });
+    const explained = new Set<string>();
+    const explainOnce = (key: string, ja: string, en: string): void => {
+      if (explained.has(key)) return;
+      explained.add(key);
+      this.subtitle.show(t(ja, en), 2.6);
+    };
+    this.player.onFatigueCue = (cue, strength) => {
+      if (cue === 'breath') {
+        this.audio.playBreath(strength);
+      } else if (cue === 'winded') {
+        this.audio.playBreath(1);
+        explainOnce(
+          'winded',
+          '息が切れた……。息が整うまで走れない（消耗が高いほど早く切れる）',
+          "You're out of breath... You can't run until you catch it (the more worn out, the sooner it happens).",
+        );
+      } else {
+        explainOnce(
+          'tremor',
+          '手が震えて照準がずれた。消耗が高いほど頻繁に起きる',
+          'Your hands shook and your aim drifted. Happens more the more worn out you are.',
+        );
+      }
+    };
+    this.weapons.onReloadFumble = () => {
+      this.audio.playReload('fumble');
+      explainOnce(
+        'fumble',
+        '手が震えて弾倉を取り落としかけた。装填が遅れる',
+        'Your shaking hands nearly dropped the magazine. The reload takes longer.',
+      );
+    };
   }
 
   /** 容疑者モードの突入開始の瞬間: 仲間の容疑者へ消耗による士気ペナルティ（1 体 1 回） */

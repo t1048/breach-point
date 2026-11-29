@@ -49,6 +49,8 @@ export class WeaponSystem {
   private recoilYaw = 0; // 蓄積した横キック（ラジアン、符号付き）
   /** 外部要因の拡散加算（度。ペッパーボールで目が開けられない等） */
   extraSpread = 0;
+  /** 消耗で装填にもたついたときの合図（main が音・字幕を出す） */
+  onReloadFumble: (() => void) | null = null;
   private currentSpread = 0; // 直近の有効拡散（度、HUD/検証用）
   private readonly targets = new Set<HitTarget>();
   private readonly origin = new THREE.Vector3();
@@ -186,7 +188,10 @@ export class WeaponSystem {
     return this.reloadEmpty;
   }
   private startReload(w: WeaponDef): void {
-    const reloadSec = w.reloadTime * (this.player.reloadTimeMul ?? 1);
+    // 消耗していると、手が震えて弾倉を取り落としかけ、装填が延びることがある
+    const fumbled = (this.player.reloadFumbleChance ?? 0) > 0 && Math.random() < this.player.reloadFumbleChance;
+    const reloadSec = w.reloadTime * (this.player.reloadTimeMul ?? 1) + (fumbled ? this.player.reloadFumbleAddSec : 0);
+    if (fumbled) this.onReloadFumble?.();
     this.reloadLeft = reloadSec;
     this.reloadTotal = reloadSec;
     this.reloadEmpty = this.ammoInMagazine === 0;

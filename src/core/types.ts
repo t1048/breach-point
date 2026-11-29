@@ -1503,13 +1503,23 @@ export interface GameData {
   siege: SiegeConfig;
 }
 
-/** 籠城の消耗: プレイヤー（容疑者モード）への段階別の効果。配列は [段階1, 段階2]。 */
+/** 籠城の消耗: プレイヤー（容疑者モード）への効果。消耗に比例して効く。 */
 export interface SiegePlayerFatigue {
+  /** HUD・交渉画面の段階表示（[疲労, 限界] の境目）。効果は段階ではなく消耗に比例する */
   tiers: [number, number];
-  swayDeg: [number, number];
-  spreadAddDeg: [number, number];
-  reloadMul: [number, number];
-  speedMul: [number, number];
+  /** 以下 4 つは消耗 100 のときの値。消耗 v では v/100 に比例する（倍率は 1 からの差が比例） */
+  swayDegAt100: number;
+  spreadAddDegAt100: number;
+  reloadMulAt100: number;
+  speedMulAt100: number;
+  /** 症状（手の震え・息切れ・装填のもたつき）が出始める消耗。ここから 100 にかけて強くなる */
+  symptomStartAt: number;
+  /** 手の震え: 照準が勝手に大きくずれる */
+  tremor: { perSecAt100: number; deg: number; sec: number };
+  /** 息切れ: 走り続けられる秒数（消耗 100 のとき）。尽きると息が整うまで走れない */
+  breath: { runSecAt100: number; recoverSec: number; resumeAt: number };
+  /** 装填のもたつき: 弾倉を取り落としかけて装填が延びる */
+  fumble: { chanceAt100: number; addSec: number };
 }
 /** 籠城の消耗: 容疑者 AI への効果（正規化値 n = 消耗 / 100）。 */
 export interface SiegeAiFatigue {

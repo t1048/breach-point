@@ -462,8 +462,9 @@ export class AudioEngine {
    * - `in`: 弾倉を叩き込む（低めの打撃＋金属クリック）
    * - `rack`: チャージングハンドル（2 段のスライド音）
    * - `click`: 弾倉の無い装備の装填音
+   * - `fumble`: 手が震えて弾倉を取り落としかける（ぶつかる音＋擦れ＋持ち直し）
    */
-  public playReload(kind: 'out' | 'in' | 'rack' | 'click'): void {
+  public playReload(kind: 'out' | 'in' | 'rack' | 'click' | 'fumble'): void {
     const ready = this.getReadyContext();
     if (!ready) return;
     const { ctx, masterLowpass, noiseBuffer } = ready;
@@ -513,6 +514,11 @@ export class AudioEngine {
       thump(0, 180, 0.2, 0.07);
       click(0, 2400, 0.3, 0.035);
       click(0.04, 4200, 0.16, 0.02);
+    } else if (kind === 'fumble') {
+      click(0, 1300, 0.26, 0.05);
+      thump(0.03, 150, 0.22, 0.09);
+      click(0.1, 900, 0.12, 0.12);
+      click(0.28, 2200, 0.16, 0.04);
     } else if (kind === 'rack') {
       click(0, 1800, 0.18, 0.06);
       click(0.12, 2600, 0.3, 0.04);
@@ -521,6 +527,46 @@ export class AudioEngine {
       click(0, 2800, 0.2, 0.03);
       click(0.06, 1600, 0.1, 0.05);
     }
+    this.registerVoice(sources, nodes);
+  }
+
+  /**
+   * 自分の荒い息づかい（非空間化）。吸う音と吐く音のノイズを帯域通過で作る。
+   * strength 0..1 で音量と速さが変わる（1 = 息切れして肩で息をしている）。
+   */
+  public playBreath(strength: number): void {
+    const ready = this.getReadyContext();
+    if (!ready) return;
+    const { ctx, masterLowpass, noiseBuffer } = ready;
+    const now = ctx.currentTime;
+    const k = Math.min(1, Math.max(0, strength));
+    const out = ctx.createGain();
+    out.gain.value = 0.18 + 0.22 * k;
+    out.connect(masterLowpass);
+    const sources: AudioScheduledSourceNode[] = [];
+    const nodes: AudioNode[] = [out];
+    const puff = (t: number, dur: number, f0: number, f1: number, peak: number): void => {
+      const n = this.createNoiseSource(ctx, noiseBuffer);
+      const f = ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.Q.value = 1.4;
+      f.frequency.setValueAtTime(f0, now + t);
+      f.frequency.linearRampToValueAtTime(f1, now + t + dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(EPSILON, now + t);
+      g.gain.linearRampToValueAtTime(peak, now + t + dur * 0.35);
+      g.gain.exponentialRampToValueAtTime(EPSILON, now + t + dur);
+      n.connect(f);
+      f.connect(g);
+      g.connect(out);
+      n.start(now + t, this.randomNoiseOffset(dur), dur + 0.01);
+      sources.push(n);
+      nodes.push(n, f, g);
+    };
+    const inhale = 0.26 - 0.06 * k;
+    const exhale = 0.34 - 0.06 * k;
+    puff(0, inhale, 900, 1500, 0.5);
+    puff(inhale + 0.04, exhale, 1100, 650, 0.7);
     this.registerVoice(sources, nodes);
   }
 
