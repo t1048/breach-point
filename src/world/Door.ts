@@ -268,6 +268,17 @@ export class Door {
     return Math.abs(this.targetAngle - this.angle) > EPS;
   }
 
+  /**
+   * 目標角度まで動き切ったときの扉板コライダ（静止中は現在のコライダそのもの）。
+   * 開閉途中の一時的な扉板位置ではなく、止まった後の配置で経路・PoD を計画するために使う。
+   */
+  settledColliders(): readonly Collider[] {
+    if (!this.isMoving) return this.colliders;
+    const boxes = this.colliders.map((c) => ({ min: { ...c.aabb.min }, max: { ...c.aabb.max } }));
+    this.computeBoxes(this.targetAngle, boxes);
+    return this.colliders.map((c, i) => ({ kind: c.kind, aabb: boxes[i]!, sweep: c.sweep }));
+  }
+
   private buildMesh(mats: DoorMaterials): void {
     this.root.name = `door:${this.id}`;
 

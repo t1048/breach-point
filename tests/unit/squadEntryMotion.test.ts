@@ -87,7 +87,7 @@ const DEFAULT_DOOR_CFG: DoorConfig = {
   height: 2.2,
   thickness: 0.08,
   peekAngle: 28,
-  openSpeed: 120,
+  swingSpeed: 120,
   knobSpeedMultiplier: 2.0,
   interactRange: 2.4,
   segmentLength: 0.25,
@@ -216,10 +216,9 @@ function createTwoRoomHarness(
   allies?: AllyDef[],
   playerPos: Vec3 = { x: 0, y: 0, z: 6.5 },
   gadgets?: { allowStealthEntry?: boolean },
-  doorCfg: DoorConfig = DEFAULT_DOOR_CFG,
 ) {
   const bus: GameEventBus = createGameEventBus();
-  const door = new Door({ id: 'd_entry', x: 0, z: 0, yaw: 0, locked: false, maxAngle: 95 }, doorCfg, 2.6, bus);
+  const door = new Door({ id: 'd_entry', x: 0, z: 0, yaw: 0, locked: false, maxAngle: 95 }, DEFAULT_DOOR_CFG, 2.6, bus);
   // Divider wall at z=0 with 1.2m doorway centered at x=0, plus target room perimeter walls
   const colliders: Collider[] = [
     makeBoxCollider(0, -0.2, 0, 40, 0.2, 40, 'floor'),
@@ -542,11 +541,7 @@ describe('SquadSystem CQB entry & motion smoothness (§6)', () => {
   });
 
   const runOpenAndHold = (allowStealthEntry: boolean) => {
-    // 既定ハーネスのドア設定は旧キー（openSpeed）で実際には開かないため、ここでは swingSpeed を与えて扉を動かす
-    const h = createTwoRoomHarness(undefined, undefined, { allowStealthEntry }, {
-      ...DEFAULT_DOOR_CFG,
-      swingSpeed: 120,
-    } as DoorConfig);
+    const h = createTwoRoomHarness(undefined, undefined, { allowStealthEntry });
     const doorNoiseRadii: number[] = [];
     const offNoise = h.bus.on('noise', (e) => {
       if (e.kind === 'door') doorNoiseRadii.push(e.radius);

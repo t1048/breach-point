@@ -22,6 +22,7 @@ import { hasThrowLineOfSight } from '../../weapons/Flashbang';
 import type { Door } from '../../world/Door';
 import type { Collider } from '../../world/WorldBuilder';
 import { pathSegmentClear } from '../SquadRoute';
+import { hasFloorSupport, legacyZeroFallbackOf } from '../../world/Walk';
 import { blockedAt, type XZ } from '../EngageBehavior';
 import { layoutStackSlots, type StackSlot } from '../stackSlots';
 import {
@@ -228,9 +229,20 @@ export function planPortalEntry(
   const fallbackPods = computeDominationPoints(ctx, portal, room, slots.length).map((p) => ({ x: p.pos.x, y, z: p.pos.z }));
   const passable = passableUnlockedDoors(ctx, undefined, null, planPassableScratch);
   const r = ctx.cfg.bodyRadius;
+  // 突入開始時の再計画は扉が開き切る前（doorOpenAngle 到達直後）に走るため、動作中の扉板は止まった後の配置で評価する
+  const door = portal.door;
+  let colliders: readonly Collider[] = ctx.colliders;
+  if (door?.isMoving) {
+    const moving = new Set<Collider>(door.colliders);
+    colliders = [...ctx.colliders.filter((c) => !moving.has(c)), ...door.settledColliders()];
+  }
   return planEntry(cqbPortalFromStackSlotPortal(portal, y), cqbRoomFromRoomDef(room), slots, {
-    isStandable: (p) => isStandable(ctx, p.x, p.z, y),
-    reachable: (a, b) => pathSegmentClear(ctx.colliders, a, b, r, y, passable),
+    isStandable: (p) =>
+      colliders === ctx.colliders
+        ? isStandable(ctx, p.x, p.z, y)
+        : !blockedAt(colliders, p.x, p.z, r, y) &&
+          (legacyZeroFallbackOf(ctx.colliders) || hasFloorSupport(ctx.colliders, p.x, p.z, y, r, false)),
+    reachable: (a, b) => pathSegmentClear(colliders, a, b, r, y, passable),
     fallbackPods,
   });
 }
