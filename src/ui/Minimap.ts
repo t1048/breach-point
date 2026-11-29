@@ -3,6 +3,7 @@ import type { BoxDef, MapData } from '../core/types';
 import type { PlayerController } from '../player/PlayerController';
 import type { DoorStage, DoorSystem } from '../world/Door';
 import { getLocale, t, tRoomName } from '../core/i18n';
+import { detectMapArchOpenings } from '../world/archOpenings';
 
 const DEG2RAD = Math.PI / 180;
 const MAX_DT = 0.05;
@@ -447,6 +448,49 @@ function drawStaticFloorPlan(
   for (const wall of map.walls) {
     if (!boxNearFloor(wall, options.floorY)) continue;
     drawRotatedBox(ctx, wall, toX, toY, scale, '#9db2c8');
+  }
+
+  // ドアなしのアーチ開口（壁と同系色の点線＋両端の枠の小さな目印で、ドアのある開口と区別する）
+  const arches = detectMapArchOpenings(map);
+  if (arches.length > 0) {
+    ctx.save();
+    ctx.strokeStyle = '#e8f0fa';
+    ctx.lineCap = 'butt';
+    for (const a of arches) {
+      if (options.floorY !== undefined && Math.abs((a.y ?? 0) - options.floorY) > 1.4) continue;
+      const yawRad = a.yaw * DEG2RAD;
+      const ux = Math.cos(yawRad);
+      const uz = -Math.sin(yawRad);
+      const ax = toX(a.x - (ux * a.width) / 2);
+      const ay = toY(a.z - (uz * a.width) / 2);
+      const bx = toX(a.x + (ux * a.width) / 2);
+      const by = toY(a.z + (uz * a.width) / 2);
+      // 壁の実線と見分けやすいよう、短い線と広めの隙間にする
+      const dash = Math.max(1.5, scale * 0.1);
+      const gap = Math.max(2.5, scale * 0.2);
+      ctx.lineWidth = compact ? 1.2 : 1.6;
+      ctx.setLineDash([dash, gap]);
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+      // 開口両端の枠（壁の厚み方向の短い線）
+      const tick = Math.max(2.5, scale * 0.2);
+      const nx = -(by - ay);
+      const ny = bx - ax;
+      const nl = Math.hypot(nx, ny) || 1;
+      const tx = (nx / nl) * tick;
+      const ty = (ny / nl) * tick;
+      ctx.setLineDash([]);
+      ctx.lineWidth = compact ? 1.2 : 1.6;
+      ctx.beginPath();
+      ctx.moveTo(ax - tx, ay - ty);
+      ctx.lineTo(ax + tx, ay + ty);
+      ctx.moveTo(bx - tx, by - ty);
+      ctx.lineTo(bx + tx, by + ty);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   // 部屋名ラベル（壁や遮蔽の上から読みやすく描画。階層一致のみ）
