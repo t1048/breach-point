@@ -20,6 +20,8 @@ export interface StackSlot {
  * 1 人は扉の左（立てなければ右、それも無理なら正面）。
  * 2 人は左右（片側しか立てなければその側の縦列）。
  * 3 人以上は同じ左右を崩さず、後方へ縦列を足す。同じ座標は返さない。
+ * onlySide を指定すると（扉の無いアーチ・開いた扉など射線が通る開口で、反対側へ横切らせないため）
+ * その側だけに縦列で並べる。その側に立てない場合は通常配置に戻す。
  */
 export function layoutStackSlots(
   portal: StackSlotPortal,
@@ -28,6 +30,7 @@ export function layoutStackSlots(
   personalSpace: number,
   standable: (x: number, z: number) => boolean,
   reachable?: (from: StackSlot, to: StackSlot) => boolean,
+  onlySide?: -1 | 1,
 ): StackSlot[] {
   const off = portal.width / 2 + stackOffset;
   const pt = (along: number, back: number): StackSlot => ({
@@ -63,8 +66,14 @@ export function layoutStackSlots(
   const left1 = ok(left1Cand, 0.5) ? left1Cand : pt(-off, 0.62);
   const right1Cand = pt(off, 0.5);
   const right1 = ok(right1Cand, 0.5) ? right1Cand : pt(off, 0.62);
-  const leftOk = ok(left1);
-  const rightOk = ok(right1);
+  let leftOk = ok(left1);
+  let rightOk = ok(right1);
+  // 片側限定: その側に立てるときだけ反対側を候補から外す（中央 = 開口正面への退避も最後にする）
+  const sideLocked = onlySide === -1 ? leftOk : onlySide === 1 ? rightOk : false;
+  if (sideLocked) {
+    if (onlySide === -1) rightOk = false;
+    else leftOk = false;
+  }
   const center1 = pickFallback([pt(0, 0.9), pt(0, 0.65), pt(0, 1.25), pt(0, 0.45)], pt(0, 0.65));
 
   const n = Math.max(1, Math.floor(count));
@@ -101,8 +110,8 @@ export function layoutStackSlots(
       const primary: -1 | 1 = index % 2 === 0 ? -1 : 1;
       return [primary, primary === -1 ? 1 : -1, 0];
     }
-    if (leftOk) return [-1, 0, 1];
-    if (rightOk) return [1, 0, -1];
+    if (leftOk) return sideLocked ? [-1, 0] : [-1, 0, 1];
+    if (rightOk) return sideLocked ? [1, 0] : [1, 0, -1];
     return [0, -1, 1];
   };
 
