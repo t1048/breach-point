@@ -4,7 +4,7 @@ import { SuspectState } from '../../src/core/events';
 import type { PostFX } from '../../src/core/PostFX';
 import type { Suspect } from '../../src/ai/Suspect';
 import { GAIN_AUTOGATE, GAIN_DARK, NightVision } from '../../src/player/NightVision';
-import { BEAM_LEN, FlashlightSystem } from '../../src/world/Flashlights';
+import { FlashlightSystem } from '../../src/world/Flashlights';
 import { RoomLightPool, type LightSpot } from '../../src/world/RoomLightPool';
 import { WorldBuilder, type Collider } from '../../src/world/WorldBuilder';
 
@@ -108,10 +108,9 @@ describe('FlashlightSystem: 壁貫通防止とシャドウマップ', () => {
     expect(fl.litCount).toBe(1);
 
     const holder = suspect.body.group.children[0]!;
-    const beam = holder.children[0] as THREE.Mesh;
-    expect(beam.visible).toBe(true);
-    // レンズから 2.0m 先の壁に合わせてコーンが短縮されている（8.8m 貫通しない）
-    expect(beam.scale.x).toBeCloseTo((2.0 - 0.02) / BEAM_LEN, 2);
+    // 光芒メッシュは持たない（壁を貫通して見えるため）。レンズの発光球のみ
+    expect(holder.children.length).toBe(1);
+    expect((holder.children[0] as THREE.Mesh).visible).toBe(true);
     expect(poolSpots[0]!.intensity).toBeGreaterThan(0);
     expect(poolSpots[0]!.shadow.needsUpdate).toBe(true);
     expect(poolSpots[0]!.distance).toBeLessThan(3.0);
@@ -129,7 +128,7 @@ describe('FlashlightSystem: 壁貫通防止とシャドウマップ', () => {
     fl.dispose();
   });
 
-  it('レンズ自体が壁にめり込む距離では光芒もレンズも非表示になる', () => {
+  it('レンズ自体が壁にめり込む距離ではレンズも照射も止まる', () => {
     const scene = new THREE.Scene();
     const cam = new THREE.PerspectiveCamera(75, 16 / 9, 0.1, 100);
     const suspect = makeSuspect('s1', 0, 0, 0);
@@ -149,10 +148,9 @@ describe('FlashlightSystem: 壁貫通防止とシャドウマップ', () => {
     fl.update(2.0);
 
     const holder = suspect.body.group.children[0]!;
-    const beam = holder.children[0] as THREE.Mesh;
-    const lens = holder.children[1] as THREE.Mesh;
-    expect(beam.visible).toBe(false);
+    const lens = holder.children[0] as THREE.Mesh;
     expect(lens.visible).toBe(false);
+    expect(fl.glareInfo({ x: 0, y: 1.24, z: -3 }, { x: 0, y: 0, z: 1 }, cam).intensity).toBe(0);
 
     fl.dispose();
   });

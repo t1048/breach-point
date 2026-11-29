@@ -13,10 +13,11 @@ export const DARK_RANGE_MUL = 0.3;
 /** 容疑者のライトの円錐（半角）と届く距離 */
 export const BEAM_HALF_DEG = 24;
 export const BEAM_RANGE = 16;
-/** 光芒コーンメッシュの最大長（m） */
-export const BEAM_LEN = BEAM_RANGE * 0.55;
-/** 実際に照らす SpotLight の数（固定。ライト数が変わるとシェーダが作り直しになる） */
-const POOL_SIZE = 2;
+/**
+ * 実際に照らす SpotLight の数（固定。ライト数が変わるとシェーダが作り直しになる）。
+ * 光芒メッシュを使わず光そのものだけで向きを見せるため、分隊 4 名ぶんは確保する。
+ */
+const POOL_SIZE = 4;
 const SHADOW_MAP = 512;
 const DEG2RAD = Math.PI / 180;
 
@@ -49,7 +50,6 @@ export function allyDarkModeFor(playerLightOn: boolean, playerNvgOn: boolean): A
 interface NpcLight {
   readonly body: HumanoidBody;
   readonly holder: THREE.Group;
-  readonly beam: THREE.Mesh;
   readonly lens: THREE.Mesh;
   lit: boolean;
   /** レンズが壁にめり込んでいるか */
@@ -105,7 +105,8 @@ function configureSpotShadow(s: THREE.SpotLight, far: number): void {
  * - 容疑者 NPC: 異変に気付くと（または暗闇に慣れていれば最初から）ライトを点ける。点けると円錐の中は遠くまで見えるが、
  *   光の筋とレンズの光で居場所がバレ、SWAT の暗視装置にハローとオートゲート減光を起こす。
  * - プレイヤー（容疑者モード）: V で点灯 / 消灯。
- * 光の筋は加算合成の円錐メッシュ（壁・ドア手前でクリップ）、実際に周囲を照らすのはカメラに近い POOL_SIZE 本だけ（影付き SpotLight）。
+ * 光芒メッシュは描かず（壁を貫通して見えるため）、カメラに近い POOL_SIZE 本の影付き SpotLight で照らすだけ。
+ * 光源そのものはレンズの小さな発光球で示す。
  */
 export class FlashlightSystem implements DarknessView {
   dark = false;
@@ -125,9 +126,7 @@ export class FlashlightSystem implements DarknessView {
   private readonly pool: THREE.SpotLight[] = [];
   private readonly playerSpot: THREE.SpotLight | null = null;
   private playerOn = false;
-  private readonly beamGeo: THREE.ConeGeometry;
   private readonly lensGeo: THREE.SphereGeometry;
-  private readonly beamMat: THREE.MeshBasicMaterial;
   private readonly lensMat: THREE.MeshBasicMaterial;
   private readonly cosHalf = Math.cos(BEAM_HALF_DEG * DEG2RAD);
   private readonly tmpA = new THREE.Vector3();
@@ -140,19 +139,7 @@ export class FlashlightSystem implements DarknessView {
   private readonly dirTmp: Vec3 = { x: 0, y: 0, z: 0 };
 
   constructor(private readonly o: FlashlightOptions) {
-    this.beamGeo = new THREE.ConeGeometry(Math.tan(BEAM_HALF_DEG * DEG2RAD) * BEAM_LEN, BEAM_LEN, 20, 1, true);
-    // 頂点をレンズ位置に、-Z（体の前）へ伸ばす
-    this.beamGeo.translate(0, -BEAM_LEN / 2, 0);
-    this.beamGeo.rotateX(Math.PI / 2);
     this.lensGeo = new THREE.SphereGeometry(0.035, 10, 8);
-    this.beamMat = new THREE.MeshBasicMaterial({
-      color: 0xfff1d2,
-      transparent: true,
-      opacity: 0.07,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
     this.lensMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     this.nvgBodyGeo = new THREE.BoxGeometry(0.11, 0.045, 0.05);
     this.nvgTubeGeo = new THREE.CylinderGeometry(0.019, 0.021, 0.07, 10).rotateX(Math.PI / 2);
@@ -259,20 +246,16 @@ export class FlashlightSystem implements DarknessView {
   private makeLight(body: HumanoidBody, fumble: number): NpcLight {
     const holder = new THREE.Group();
     holder.position.set(0.16, 1.24, -0.42);
-    const beam = new THREE.Mesh(this.beamGeo, this.beamMat);
     const lens = new THREE.Mesh(this.lensGeo, this.lensMat);
-    beam.raycast = () => {};
     lens.raycast = () => {};
-    beam.userData.noShadow = true;
     lens.userData.noShadow = true;
-    beam.castShadow = lens.castShadow = false;
-    holder.add(beam, lens);
+    lens.castShadow = false;
+    holder.add(lens);
     holder.visible = false;
     body.group.add(holder);
     return {
       body,
       holder,
-      beam,
       lens,
       lit: false,
       blocked: false,
@@ -396,7 +379,6 @@ export class FlashlightSystem implements DarknessView {
       l.blocked = blocked;
       if (blocked) {
         l.hitDist = 0;
-        l.beam.visible = false;
         l.lens.visible = false;
       } else {
         l.lens.visible = true;
@@ -407,15 +389,7 @@ export class FlashlightSystem implements DarknessView {
         this.dirTmp.x = this.fwd.x;
         this.dirTmp.y = this.fwd.y;
         this.dirTmp.z = this.fwd.z;
-        const wallDist = raycastColliders(this.o.colliders, this.lensTmp, this.dirTmp, BEAM_RANGE);
-        l.hitDist = wallDist;
-        const coneLen = Math.min(BEAM_LEN, Math.max(0, wallDist - 0.02));
-        if (coneLen < 0.05) {
-          l.beam.visible = false;
-        } else {
-          l.beam.visible = true;
-          l.beam.scale.setScalar(coneLen / BEAM_LEN);
-        }
+        l.hitDist = raycastColliders(this.o.colliders, this.lensTmp, this.dirTmp, BEAM_RANGE);
         lit.push(l);
       }
     }
@@ -507,9 +481,7 @@ export class FlashlightSystem implements DarknessView {
       this.playerSpot.removeFromParent();
       this.playerSpot.target.removeFromParent();
     }
-    this.beamGeo.dispose();
     this.lensGeo.dispose();
-    this.beamMat.dispose();
     this.lensMat.dispose();
   }
 }
