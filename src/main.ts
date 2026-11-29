@@ -61,6 +61,7 @@ import {
   isStageUnlocked,
   isSuspectModeUnlocked,
   recordMissionResult,
+  unlockLevel,
 } from './rules/Progression';
 import { computeSuspectScore } from './rules/SuspectScore';
 import { PowerGrid, type PowerChange } from './rules/Power';
@@ -239,7 +240,7 @@ class App {
   private readonly panelRoomName: string | null = null;
   /** 停電中のライト（容疑者 NPC・容疑者モードのプレイヤー） */
   private readonly flashlights: FlashlightSystem;
-  /** 暗視装置（SWAT モードのみ、進行度 Lv.3 で解放） */
+  /** 暗視装置（SWAT モードのみ、進行度で解放: UNLOCK_ROADMAP の gadget:nvg） */
   private nightVision: NightVision | null = null;
   private readonly equipLights: { light: THREE.Light; color: number; intensity: number }[] = [];
   /** 通電時の霧色（停電時に暗くし、復旧時に戻す） */
@@ -918,6 +919,8 @@ class App {
       seedShareInfo,
       onBackToTitle,
       mode,
+      textures: this.textures,
+      playUnlockSound: (first) => this.audio.playUnlockJingle(first),
     });
 
     this.unsubSettings = subscribeSettings((s, prev) => {
@@ -1527,7 +1530,7 @@ class App {
       const fl = this.flashlights.playerLightOn ? 'ON' : 'OFF';
       if (!this.nightVision) {
         text = dark
-          ? t(`🌑 停電中 ・ V ライト ${fl} ・ 🔒暗視(Lv.3)`, `🌑 POWER OUT · V Light ${fl} · 🔒NVG (Lv.3)`)
+          ? t(`🌑 停電中 ・ V ライト ${fl} ・ 🔒暗視(Lv.${unlockLevel('swat', 'gadget:nvg')})`, `🌑 POWER OUT · V Light ${fl} · 🔒NVG (Lv.${unlockLevel('swat', 'gadget:nvg')})`)
           : this.flashlights.playerLightOn
             ? t(`💡 通電中 ・ V ライト ${fl}`, `💡 POWER ON · V Light ${fl}`)
             : '';
@@ -1576,7 +1579,7 @@ class App {
         this.refreshPowerChip();
       } else {
         this.subtitle.show(
-          t('暗視装置 (NVG) は SWAT Lv.3 で解放されます', 'Night Vision (NVG) unlocks at SWAT Lv.3'),
+          t(`暗視装置 (NVG) は SWAT Lv.${unlockLevel('swat', 'gadget:nvg')} で解放されます`, `Night Vision (NVG) unlocks at SWAT Lv.${unlockLevel('swat', 'gadget:nvg')}`),
           2.0,
         );
       }

@@ -16,6 +16,9 @@ import {
   LEVEL_XP_THRESHOLDS,
   levelForXp,
   LV1_SMALL_MOTIFS,
+  MAX_PROGRESSION_LEVEL,
+  UNLOCK_ROADMAP,
+  unlockLevel,
   PROGRESSION_STORAGE_KEY,
   recordMissionResult,
   resetProgression,
@@ -59,7 +62,20 @@ function installMockStorage(search = ''): Map<string, string> {
   return store;
 }
 
-describe('Progression (SWAT & Suspect independent Lv.1-5)', () => {
+/** 指定モードを「指定レベルに到達した直後」の XP に設定する（他モードはそのまま）。 */
+function setLevel(mode: 'swat' | 'suspect', level: number): void {
+  const xp = LEVEL_XP_THRESHOLDS[level - 1]!;
+  const cur = JSON.parse(JSON.stringify(getProgression()));
+  cur[mode].xp = xp;
+  (globalThis as unknown as { window: { localStorage: Storage } }).window.localStorage.setItem(
+    PROGRESSION_STORAGE_KEY,
+    JSON.stringify(cur),
+  );
+  _resetProgressionCacheForTest();
+  expect(getProgression()[mode].level).toBe(level);
+}
+
+describe('Progression (SWAT & Suspect independent Lv.1-12)', () => {
   let store: Map<string, string>;
 
   beforeEach(() => {
@@ -106,13 +122,13 @@ describe('Progression (SWAT & Suspect independent Lv.1-5)', () => {
     expect(reloaded.suspect.level).toBe(1);
   });
 
-  it('accumulates XP across clears and failures up to Lv.5', () => {
+  it('accumulates XP across clears and failures up to the max level, one level per mission', () => {
     expect(levelForXp(0)).toBe(1);
-    expect(levelForXp(LEVEL_XP_THRESHOLDS[1])).toBe(2);
-    expect(levelForXp(LEVEL_XP_THRESHOLDS[2])).toBe(3);
-    expect(levelForXp(LEVEL_XP_THRESHOLDS[3])).toBe(4);
-    expect(levelForXp(LEVEL_XP_THRESHOLDS[4])).toBe(5);
-    expect(levelForXp(9999)).toBe(5);
+    for (let i = 1; i < LEVEL_XP_THRESHOLDS.length; i++) {
+      expect(levelForXp(LEVEL_XP_THRESHOLDS[i]!)).toBe(i + 1);
+      expect(levelForXp(LEVEL_XP_THRESHOLDS[i]! - 1)).toBe(i);
+    }
+    expect(levelForXp(999_999)).toBe(MAX_PROGRESSION_LEVEL);
 
     // Failure gives participation XP + capped score bonus
     expect(calculateMissionXp({ mode: 'swat', cleared: false, rank: 'D', score: 0 })).toBe(25);
@@ -122,22 +138,54 @@ describe('Progression (SWAT & Suspect independent Lv.1-5)', () => {
     // Clear with S rank on large map: 100 + 80 + 60 = 240 XP
     expect(calculateMissionXp({ mode: 'suspect', cleared: true, rank: 'S', score: 400, stageId: 'random_embassy' })).toBe(240);
 
-    // Advance Suspect independently to Lv.5
-    recordMissionResult({ mode: 'suspect', cleared: true, rank: 'S', score: 300, stageId: 'random_small' }); // 180 XP -> Lv.2
-    recordMissionResult({ mode: 'suspect', cleared: true, rank: 'S', score: 300, stageId: 'random_small' }); // 360 XP -> Lv.3
-    recordMissionResult({ mode: 'suspect', cleared: true, rank: 'S', score: 400, stageId: 'random_house' }); // 570 XP -> Lv.4
-    const finalRes = recordMissionResult({ mode: 'suspect', cleared: true, rank: 'S', score: 500, stageId: 'random_embassy' }); // 810 XP -> Lv.5
+    // A single mission never grants more than one level (excess XP is dropped)
+    recordMissionResult({ mode: 'suspect', cleared: false, rank: 'D', score: 5000 }); // 45
+    recordMissionResult({ mode: 'suspect', cleared: false, rank: 'D', score: 5000 }); // 90
+    const first = recordMissionResult({ mode: 'suspect', cleared: true, rank: 'S', score: 300, stageId: 'random_embassy' });
+    expect(first.newLevel).toBe(2);
+    expect(first.newXp).toBe(LEVEL_XP_THRESHOLDS[2] - 1);
+    expect(first.xpGained).toBe(LEVEL_XP_THRESHOLDS[2] - 1 - 90); // 240 raw -> capped
 
-    expect(finalRes.newLevel).toBe(5);
-    expect(finalRes.nextLevelXp).toBeNull();
-    expect(getProgression().suspect.level).toBe(5);
+    let guard = 0;
+    let prevLevel = getProgression().suspect.level;
+    while (getProgression().suspect.level < MAX_PROGRESSION_LEVEL && guard++ < 200) {
+      const r = recordMissionResult({ mode: 'suspect', cleared: true, rank: 'S', score: 300, stageId: 'random_embassy' });
+      expect(r.newLevel - r.prevLevel).toBeLessThanOrEqual(1);
+      expect(r.newLevel).toBeGreaterThanOrEqual(prevLevel);
+      prevLevel = r.newLevel;
+    }
+    // Pacing: even with S-rank large-map clears it takes a while to max out
+    expect(guard).toBeGreaterThanOrEqual(12);
+    expect(getProgression().suspect.level).toBe(MAX_PROGRESSION_LEVEL);
     expect(getProgression().suspect.bestRank).toBe('S');
     expect(getProgression().swat.level).toBe(1);
+
+    const atMax = recordMissionResult({ mode: 'suspect', cleared: true, rank: 'A', score: 300 });
+    expect(atMax.nextLevelXp).toBeNull();
+    expect(atMax.xpGained).toBe(155); // no cap at max level
 
     const progBar = xpProgressInLevel(getProgression().suspect.xp);
     expect(progBar.isMax).toBe(true);
     expect(progBar.ratio).toBe(1);
     expect(getNextUnlockPreview('suspect')).toEqual([]);
+  });
+
+  it('roadmap unlocks at most two items per level and every entry has a description', () => {
+    for (const mode of ['swat', 'suspect'] as const) {
+      for (let lv = 2; lv <= MAX_PROGRESSION_LEVEL; lv++) {
+        const n = UNLOCK_ROADMAP.filter((e) => e.mode === mode && e.level === lv).length;
+        expect(n, `${mode} Lv.${lv}`).toBeGreaterThanOrEqual(1);
+        expect(n, `${mode} Lv.${lv}`).toBeLessThanOrEqual(2);
+      }
+    }
+    for (const e of UNLOCK_ROADMAP) {
+      expect(e.level).toBeGreaterThanOrEqual(2);
+      expect(e.level).toBeLessThanOrEqual(MAX_PROGRESSION_LEVEL);
+      expect(e.descJa.length).toBeGreaterThan(0);
+      expect(e.descEn.length).toBeGreaterThan(0);
+    }
+    // Shield member requires squad loadout customization to be selectable
+    expect(unlockLevel('swat', 'squad:shield')).toBeGreaterThanOrEqual(unlockLevel('swat', 'squad:loadout'));
   });
 
   it('supports unlockAll toggle, URL flag, subscribers, and resetProgression()', () => {
@@ -192,8 +240,10 @@ describe('Map size, motif, weapon, vest, squad, negotiation, and fortify unlock 
 
   it('gates map sizes and small-map motifs by mode level', () => {
     expect(getStageUnlockLevel('random_small')).toBe(1);
-    expect(getStageUnlockLevel('random_house')).toBe(3);
-    expect(getStageUnlockLevel('random_embassy')).toBe(5);
+    const houseLv = getStageUnlockLevel('random_house');
+    const embassyLv = getStageUnlockLevel('random_embassy');
+    expect(houseLv).toBeGreaterThan(2);
+    expect(embassyLv).toBe(MAX_PROGRESSION_LEVEL);
 
     // Lv.1 SWAT: only random_small, restricted to residence & japanese_house
     expect(isStageUnlocked('swat', 'random_small')).toBe(true);
@@ -201,24 +251,24 @@ describe('Map size, motif, weapon, vest, squad, negotiation, and fortify unlock 
     expect(isStageUnlocked('swat', 'random_embassy')).toBe(false);
     expect(getAllowedMotifsForStage('swat', 'random_small')).toEqual(LV1_SMALL_MOTIFS);
 
-    // Lv.2 SWAT: all small motifs unlocked, medium still locked
-    recordMissionResult({ mode: 'swat', cleared: true, rank: 'D', score: 100 }); // 110 XP -> Lv.2
+    // Lv.2 SWAT (first clear): all small motifs unlocked, medium still locked
+    recordMissionResult({ mode: 'swat', cleared: true, rank: 'D', score: 100 });
+    expect(getProgression().swat.level).toBe(2);
     expect(getAllowedMotifsForStage('swat', 'random_small')).toBeUndefined();
     expect(isStageUnlocked('swat', 'random_house')).toBe(false);
 
-    // Lv.3 SWAT: random_house unlocked
-    recordMissionResult({ mode: 'swat', cleared: true, rank: 'S', score: 300 }); // +180 = 290 XP -> Lv.3
+    setLevel('swat', houseLv - 1);
+    expect(isStageUnlocked('swat', 'random_house')).toBe(false);
+    setLevel('swat', houseLv);
     expect(isStageUnlocked('swat', 'random_house')).toBe(true);
     expect(isStageUnlocked('swat', 'random_embassy')).toBe(false);
+    expect(isStageUnlocked('suspect', 'random_house')).toBe(false);
 
-    // Lv.5 SWAT: random_embassy unlocked
-    recordMissionResult({ mode: 'swat', cleared: true, rank: 'S', score: 300, stageId: 'random_house' }); // +210 = 500 -> Lv.4
-    recordMissionResult({ mode: 'swat', cleared: true, rank: 'S', score: 300, stageId: 'random_house' }); // +210 = 710 -> Lv.4
-    recordMissionResult({ mode: 'swat', cleared: true, rank: 'D', score: 100 }); // +110 = 820 -> Lv.5
+    setLevel('swat', embassyLv);
     expect(isStageUnlocked('swat', 'random_embassy')).toBe(true);
   });
 
-  it('gates SWAT weapons, vests, stealth entry, gadgets, squad loadouts, and negotiation cards across Lv.1-5', () => {
+  it('gates SWAT weapons, vests, stealth entry, gadgets, squad loadouts, and negotiation cards', () => {
     // Lv.1
     let u = getSwatUnlocks();
     expect(u.weapons).toEqual({ rifle: true, smg: false, suppressed_rifle: false, shotgun: false });
@@ -247,50 +297,55 @@ describe('Map size, motif, weapon, vest, squad, negotiation, and fortify unlock 
     expect(eff.vest).toBe('standard');
     expect(eff.squad[0]).toEqual({ weapon: 'rifle', vest: 'standard', flashbangs: 1, gas: 0 });
 
-    // Lv.2: SMG, light vest, teargas, optiwand, intel card
-    recordMissionResult({ mode: 'swat', cleared: true, rank: 'D', score: 100 }); // 110 XP -> Lv.2
+    // Lv.2 (first clear) only opens Suspect mode + motifs; gear stays locked
+    const r2 = recordMissionResult({ mode: 'swat', cleared: true, rank: 'D', score: 100 });
+    expect(r2.unlockedItems.map((i) => i.id).sort()).toEqual(['mode:suspect', 'motifs:small_all']);
     u = getSwatUnlocks();
-    expect(u.weapons.smg).toBe(true);
-    expect(u.vests.light).toBe(true);
-    expect(u.teargas).toBe(true);
-    expect(u.optiwand).toBe(true);
-    expect(u.nvg).toBe(false);
-    expect(u.negotiationCards.intel).toBe(true);
-    expect(u.stealthEntry).toBe(false);
+    expect(u.weapons.smg).toBe(false);
+    expect(u.optiwand).toBe(false);
 
-    // Lv.3: stealth entry, nvg, suppressed_rifle, shieldMember, squadLoadoutCustom, ultimatum
-    const r3 = recordMissionResult({ mode: 'swat', cleared: true, rank: 'S', score: 300 }); // 290 XP -> Lv.3
-    expect(r3.unlockedItems.some((item) => item.id === 'gadget:nvg')).toBe(true);
-    u = getSwatUnlocks();
-    expect(u.stealthEntry).toBe(true);
-    expect(u.nvg).toBe(true);
-    expect(u.c2Breach).toBe(true);
-    expect(u.weapons.suppressed_rifle).toBe(true);
-    expect(u.shieldMember).toBe(true);
-    expect(u.squadLoadoutCustom).toBe(true);
-    expect(u.squadGadgetCustom).toBe(false);
-    expect(u.negotiationCards.ultimatum).toBe(true);
+    // Each gate flips exactly at its roadmap level
+    const gates: [string, (x: ReturnType<typeof getSwatUnlocks>) => boolean][] = [
+      ['weapon:smg', (x) => x.weapons.smg],
+      ['gadget:optiwand', (x) => x.optiwand],
+      ['vest:light', (x) => x.vests.light],
+      ['gadget:teargas', (x) => x.teargas],
+      ['neg:intel', (x) => x.negotiationCards.intel],
+      ['weapon:suppressed_rifle', (x) => x.weapons.suppressed_rifle],
+      ['entry:stealth', (x) => x.stealthEntry],
+      ['gadget:nvg', (x) => x.nvg],
+      ['breach:c2', (x) => x.c2Breach],
+      ['neg:ultimatum', (x) => x.negotiationCards.ultimatum],
+      ['squad:loadout', (x) => x.squadLoadoutCustom],
+      ['squad:shield', (x) => x.shieldMember],
+      ['weapon:shotgun', (x) => x.weapons.shotgun],
+      ['vest:heavy', (x) => x.vests.heavy],
+      ['squad:gadgets', (x) => x.squadGadgetCustom],
+    ];
+    for (const [id, get] of gates) {
+      const lv = unlockLevel('swat', id);
+      setLevel('swat', lv - 1);
+      expect(get(getSwatUnlocks()), `${id} before Lv.${lv}`).toBe(false);
+      setLevel('swat', lv);
+      expect(get(getSwatUnlocks()), `${id} at Lv.${lv}`).toBe(true);
+    }
 
+    // Shield & custom gear available but heavy / gadget custom still locked
+    setLevel('swat', unlockLevel('swat', 'squad:shield'));
     eff = getEffectiveSwatLoadout();
     expect(eff.squad[0].weapon).toBe('shield');
-    expect(eff.squad[0].vest).toBe('standard'); // heavy still locked until Lv.4
-    expect(eff.squad[0].flashbangs).toBe(1); // gadget custom locked until Lv.4
+    expect(eff.squad[0].vest).toBe('standard');
+    expect(eff.squad[0].flashbangs).toBe(1);
     expect(eff.squad[0].gas).toBe(1);
 
-    // Lv.4: shotgun, heavy vest, squadGadgetCustom
-    recordMissionResult({ mode: 'swat', cleared: true, rank: 'S', score: 300, stageId: 'random_house' }); // 500 XP -> Lv.4
-    u = getSwatUnlocks();
-    expect(u.weapons.shotgun).toBe(true);
-    expect(u.vests.heavy).toBe(true);
-    expect(u.squadGadgetCustom).toBe(true);
-
+    setLevel('swat', MAX_PROGRESSION_LEVEL);
     eff = getEffectiveSwatLoadout();
     expect(eff.primaryWeapon).toBe('shotgun');
     expect(eff.vest).toBe('heavy');
     expect(eff.squad[0]).toEqual({ weapon: 'shield', vest: 'heavy', flashbangs: 3, gas: 2 });
   });
 
-  it('gates Suspect weapons, vests, ally policy, fortify options, and negotiation cards across Lv.1-5', () => {
+  it('gates Suspect weapons, vests, ally policy, fortify options, and negotiation cards', () => {
     // Lv.1
     let u = getSuspectUnlocks();
     expect(u.weapons).toEqual({
@@ -326,46 +381,37 @@ describe('Map size, motif, weapon, vest, squad, negotiation, and fortify unlock 
       allyPolicy: 'balanced',
     });
 
-    // Lv.2: suspect_smg, light/standard vest, windowBarricade, trade_vest, rally
-    recordMissionResult({ mode: 'suspect', cleared: true, rank: 'D', score: 100 }); // 110 XP -> Lv.2
-    u = getSuspectUnlocks();
-    expect(u.weapons.suspect_smg).toBe(true);
-    expect(u.vests.light).toBe(true);
-    expect(u.vests.standard).toBe(true);
-    expect(u.vests.heavy).toBe(false);
-    expect(u.fortify.windowBarricade).toBe(true);
-    expect(u.fortify.doorTrap).toBe(false);
-    expect(u.negotiationCards.trade_vest).toBe(true);
-    expect(u.negotiationCards.rally).toBe(true);
+    const gates: [string, (x: ReturnType<typeof getSuspectUnlocks>) => boolean][] = [
+      ['fortify:window', (x) => x.fortify.windowBarricade],
+      ['weapon:suspect_smg', (x) => x.weapons.suspect_smg],
+      ['vest:light', (x) => x.vests.light],
+      ['neg:trade_vest', (x) => x.negotiationCards.trade_vest],
+      ['neg:rally', (x) => x.negotiationCards.rally],
+      ['vest:standard', (x) => x.vests.standard],
+      ['fortify:trap', (x) => x.fortify.doorTrap],
+      ['weapon:suspect_shotgun', (x) => x.weapons.suspect_shotgun],
+      ['ally:policy', (x) => x.allyPolicyCustom],
+      ['neg:threaten', (x) => x.negotiationCards.threaten],
+      ['fortify:arch_plank', (x) => x.fortify.archPlankBarricade],
+      ['weapon:suspect_ar', (x) => x.weapons.suspect_ar],
+      ['vest:heavy', (x) => x.vests.heavy],
+      ['fortify:arch_oneway', (x) => x.fortify.archOneWayBarricade],
+      ['stage:random_embassy', (x) => x.stages.random_embassy],
+    ];
+    for (const [id, get] of gates) {
+      const lv = unlockLevel('suspect', id);
+      setLevel('suspect', lv - 1);
+      expect(get(getSuspectUnlocks()), `${id} before Lv.${lv}`).toBe(false);
+      setLevel('suspect', lv);
+      expect(get(getSuspectUnlocks()), `${id} at Lv.${lv}`).toBe(true);
+    }
 
-    // Lv.3: suspect_shotgun, doorTrap, allyPolicyCustom, threaten
-    recordMissionResult({ mode: 'suspect', cleared: true, rank: 'S', score: 300 }); // 290 XP -> Lv.3
-    u = getSuspectUnlocks();
-    expect(u.weapons.suspect_shotgun).toBe(true);
-    expect(u.fortify.doorTrap).toBe(true);
-    expect(u.allyPolicyCustom).toBe(true);
-    expect(u.negotiationCards.threaten).toBe(true);
-    expect(getEffectiveSuspectLoadout().allyPolicy).toBe('fortify');
-
-    // Lv.4: suspect_ar, heavy vest, archPlankBarricade
-    recordMissionResult({ mode: 'suspect', cleared: true, rank: 'S', score: 300, stageId: 'random_house' }); // 500 XP -> Lv.4
-    u = getSuspectUnlocks();
-    expect(u.weapons.suspect_ar).toBe(true);
-    expect(u.vests.heavy).toBe(true);
-    expect(u.fortify.archPlankBarricade).toBe(true);
-    expect(u.fortify.archOneWayBarricade).toBe(false);
+    setLevel('suspect', MAX_PROGRESSION_LEVEL);
     expect(getEffectiveSuspectLoadout()).toEqual({
       primaryWeapon: 'suspect_ar',
       vest: 'heavy',
       allyPolicy: 'fortify',
     });
-
-    // Lv.5: archOneWayBarricade, random_embassy
-    recordMissionResult({ mode: 'suspect', cleared: true, rank: 'S', score: 300, stageId: 'random_house' }); // 710 XP -> Lv.4
-    recordMissionResult({ mode: 'suspect', cleared: true, rank: 'D', score: 100 }); // 820 XP -> Lv.5
-    u = getSuspectUnlocks();
-    expect(u.fortify.archOneWayBarricade).toBe(true);
-    expect(u.stages.random_embassy).toBe(true);
   });
 });
 

@@ -9,6 +9,8 @@ import {
   type ProgressionReward,
 } from '../rules/Progression';
 import { isEn, t, tRoeLabel, tStageDesc, tStageName } from '../core/i18n';
+import type { TextureLibrary } from '../world/Materials';
+import { UnlockShowcase } from './UnlockShowcase';
 import { buildSeedShareUrl, copyToClipboard, KOFI_URL, type SeedShareInfo } from './shareLinks';
 
 const ROW_STYLE = 'display:flex;justify-content:space-between;gap:24px;padding:2px 0';
@@ -72,6 +74,10 @@ export interface ResultScreenOptions {
   onBackToTitle?: () => void;
   /** 現在のゲームモード（ステージ解放判定に使用） */
   mode?: GameMode;
+  /** 解放演出で武器 3D モデルを描くためのテクスチャ（未指定ならカード表示で代用） */
+  textures?: TextureLibrary;
+  /** 解放演出の SE（first=true で「デデーン」、以降は短い「デン」） */
+  playUnlockSound?: (first: boolean) => void;
 }
 
 /** ミッション終了時のリザルト画面。リトライボタン / R / Enter で onRetry、または別ステージへ切替。 */
@@ -80,6 +86,7 @@ export class ResultScreen {
   private stageSectionEl: HTMLElement | null = null;
   private readonly cleanups: (() => void)[] = [];
   private disposed = false;
+  private showcase: UnlockShowcase | null = null;
 
   constructor(
     private readonly parent: HTMLElement,
@@ -269,7 +276,7 @@ export class ResultScreen {
       for (const stage of stages) {
         const active = stage.id === currentId;
         const locked = !isStageUnlocked(mode, stage.id);
-        const reqLv = getStageUnlockLevel(stage.id);
+        const reqLv = getStageUnlockLevel(stage.id, mode);
         const sBtn = document.createElement('button');
         sBtn.type = 'button';
         const sName = tStageName(stage.id, stage.name);
@@ -308,6 +315,14 @@ export class ResultScreen {
     this.el = el;
     window.addEventListener('keydown', this.onKey);
     btn.focus();
+
+    // レベルアップで新規解放があれば、アーケード風の「NEW UNLOCK!」演出を上に重ねる
+    if (reward && reward.unlockedItems.length > 0) {
+      this.showcase = new UnlockShowcase(this.parent, reward.unlockedItems, this.options?.textures, () => {
+        this.showcase = null;
+        if (!this.disposed) btn.focus();
+      }, this.options?.playUnlockSound);
+    }
   }
 
   private buildProgressionBox(reward: ProgressionReward): HTMLElement {
@@ -374,13 +389,19 @@ export class ResultScreen {
       uTitle.style.cssText = 'font:bold 12px sans-serif;color:#ffd24d;margin-bottom:5px;letter-spacing:.05em';
       unlockBox.appendChild(uTitle);
       const ul = document.createElement('div');
-      ul.style.cssText = 'display:flex;flex-wrap:wrap;gap:5px';
+      ul.style.cssText = 'display:flex;flex-direction:column;gap:6px';
       for (const item of reward.unlockedItems) {
-        const chip = document.createElement('span');
-        chip.textContent = `✦ ${isEn() ? item.labelEn : item.labelJa}`;
-        chip.style.cssText =
-          'font:bold 12px sans-serif;padding:3px 8px;border-radius:4px;background:rgba(255,210,77,.18);color:#fff2bd;border:1px solid rgba(255,210,77,.4)';
-        ul.appendChild(chip);
+        const row = document.createElement('div');
+        row.style.cssText =
+          'padding:5px 8px;border-radius:4px;background:rgba(255,210,77,.12);border:1px solid rgba(255,210,77,.35)';
+        const name = document.createElement('div');
+        name.textContent = `✦ ${isEn() ? item.labelEn : item.labelJa}`;
+        name.style.cssText = 'font:bold 13px sans-serif;color:#fff2bd';
+        const desc = document.createElement('div');
+        desc.textContent = isEn() ? item.descEn : item.descJa;
+        desc.style.cssText = 'font:12px sans-serif;color:#e8dcb0;opacity:.9;margin-top:2px;line-height:1.4';
+        row.append(name, desc);
+        ul.appendChild(row);
       }
       unlockBox.appendChild(ul);
       box.appendChild(unlockBox);
@@ -394,7 +415,7 @@ export class ResultScreen {
   };
 
   private onKey = (e: KeyboardEvent): void => {
-    if (this.disposed || e.repeat) return;
+    if (this.disposed || e.repeat || this.showcase) return;
     if (e.code === 'KeyR' || e.code === 'Enter') {
       if (e.code === 'Enter' && e.target instanceof Node && this.stageSectionEl?.contains(e.target)) return;
       e.preventDefault();
@@ -405,6 +426,8 @@ export class ResultScreen {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.showcase?.dispose();
+    this.showcase = null;
     for (const cleanup of this.cleanups) cleanup();
     this.cleanups.length = 0;
     window.removeEventListener('keydown', this.onKey);

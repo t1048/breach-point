@@ -67,6 +67,8 @@ export class ViewModel {
   }
   private bob = 0;
   private disposed = false;
+  /** 解放演出用: 手・袖を描かず装備だけを組む */
+  private noHands = false;
 
   constructor(private readonly textures: TextureLibrary) {
     this.root.name = 'viewmodel';
@@ -90,6 +92,17 @@ export class ViewModel {
     this.doorKickDuration = Math.max(0.2, durationSec);
     this.doorKickT = 0;
     this.doorKickActive = true;
+  }
+
+  /**
+   * リザルトの解放演出用。手を描かずに装備モデルだけを組み、そのグループを返す
+   * （呼び出し側のシーンへ付け替えてよい。ジオメトリ・マテリアルの解放は dispose()）。
+   */
+  buildShowcase(style: string): THREE.Group {
+    this.noHands = true;
+    this.rebuild(style);
+    this.offHand.visible = false;
+    return this.gun;
   }
 
   setStyle(style: string): void {
@@ -467,6 +480,7 @@ export class ViewModel {
 
   /** 左手: 弾倉の下側を握る。手首から先と袖。 */
   private buildOffHand(): void {
+    if (this.noHands) return;
     const glove = this.glove();
     const sleeve = new THREE.MeshStandardMaterial({ color: 0x465044, map: this.textures.get('fabric'), roughness: 0.92 });
     this.mats.push(sleeve);
@@ -535,7 +549,7 @@ export class ViewModel {
     this.buildHand(0.015, -0.078, 0.024);
   }
 
-  /** 軍用アサルトライフル（容疑者 Lv.4 用） */
+  /** 軍用アサルトライフル（容疑者モードの進行度解放武器） */
   private buildSuspectAr(): void {
     const steel = this.metal(0x343a40);
     const dark = this.metal(0x23272b);
@@ -659,6 +673,7 @@ export class ViewModel {
   }
 
   private buildHand(x: number, y: number, z: number): void {
+    if (this.noHands) return;
     const glove = this.glove();
     const sleeve = new THREE.MeshStandardMaterial({
       color: 0x465044, map: this.textures.get('fabric'), roughness: 0.92,

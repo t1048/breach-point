@@ -10,6 +10,7 @@ import type { GameMode } from '../modes/SuspectMode';
 import { disposeObject } from '../core/dispose';
 import {
   getStageUnlockLevel,
+  unlockLevel,
   isStageUnlocked,
   isSuspectModeUnlocked,
   subscribeProgression,
@@ -1383,7 +1384,7 @@ export class TitleScreen {
         mode: 'suspect',
         name: suspectUnlocked ? t('🔫 容疑者（籠城側）', '🔫 Suspect (Defend)') : t('🔒 容疑者（籠城側）', '🔒 Suspect (Defend)'),
         desc: t('立てこもり犯として突入してくる SWAT をしのぐ', 'Hold out against an incoming SWAT raid'),
-        lockedReason: suspectUnlocked ? undefined : t('🔒 SWAT Lv.2 で解放（初回クリア）', '🔒 Unlocks at SWAT Lv.2 (1st clear)'),
+        lockedReason: suspectUnlocked ? undefined : t(`🔒 SWAT Lv.${unlockLevel('swat', 'mode:suspect')} で解放（初回クリア）`, `🔒 Unlocks at SWAT Lv.${unlockLevel('swat', 'mode:suspect')} (1st clear)`),
       },
     ];
     for (const item of items) {
@@ -1437,7 +1438,7 @@ export class TitleScreen {
     const modeLabel = this.mode === 'suspect' ? t('容疑者', 'Suspect') : 'SWAT';
     for (const st of this.stages) {
       const unlocked = isStageUnlocked(this.mode, st.id);
-      const reqLv = getStageUnlockLevel(st.id);
+      const reqLv = getStageUnlockLevel(st.id, this.mode);
       const lockedReason = unlocked ? undefined : t(`🔒 ${modeLabel} Lv.${reqLv} で解放`, `🔒 Unlocks at ${modeLabel} Lv.${reqLv}`);
       const active = unlocked && st.id === this.stageId;
       const btn = this.choice(

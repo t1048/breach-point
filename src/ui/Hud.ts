@@ -8,6 +8,7 @@ import type { Flashbang } from '../weapons/Flashbang';
 import type { Mission } from '../rules/Mission';
 import type { SquadSystem } from '../ai/Squad';
 import { getLocale, isEn, t, tMotifLabel, tWeaponName } from '../core/i18n';
+import { unlockLevel } from '../rules/Progression';
 
 const MAX_DT = 0.05;
 const HIT_MARKER_SEC = 0.2;
@@ -461,7 +462,7 @@ export class Hud {
 
   private applyStaticLabels(): void {
     const wandHint = this.featureLocks.optiwandLocked
-      ? t(' / 🔒ワンド(Lv.2)', ' / 🔒Wand(Lv.2)')
+      ? t(` / 🔒ワンド(Lv.${unlockLevel('swat', 'gadget:optiwand')})`, ` / 🔒Wand(Lv.${unlockLevel('swat', 'gadget:optiwand')})`)
       : t(' / 中クリック・4ワンド', ' / MMB·4 Wand');
     this.rosterTitleEl.textContent = t(
       `SQUAD [右クリック指示 / Z簡易 / X集合${wandHint}]`,
@@ -553,7 +554,7 @@ export class Hud {
         const part = (label: string, n: number, max: number): string =>
           `${label} <b class="${n <= 0 ? 'out' : ''}">${n}</b>/${max}`;
         const gasHtml = gasLocked
-          ? `${t('ガス', 'Gas')} <span style="opacity:.65">🔒 Lv.2</span>`
+          ? `${t('ガス', 'Gas')} <span style="opacity:.65">🔒 Lv.${unlockLevel('swat', 'gadget:teargas')}</span>`
           : part(t('ガス', 'Gas'), gear.gas, gear.gasMax);
         this.gearEl.innerHTML = `${part(t('閃光', 'Flash'), gear.flash, gear.flashMax)}　${gasHtml}`;
         this.gearEl.style.display = 'block';
@@ -672,7 +673,7 @@ export class Hud {
         if (entryModeKey !== this.lastEntryMode) {
           this.lastEntryMode = entryModeKey;
           if (stealthLocked) {
-            this.rosterModeEl.textContent = 'DYNAMIC · 🔒STEALTH(Lv.3)';
+            this.rosterModeEl.textContent = `DYNAMIC · 🔒STEALTH(Lv.${unlockLevel('swat', 'entry:stealth')})`;
             this.rosterModeEl.className = 'roster-mode locked';
           } else {
             this.rosterModeEl.textContent = entryMode === 'stealth' ? '[Tab] STEALTH' : '[Tab] DYNAMIC';
