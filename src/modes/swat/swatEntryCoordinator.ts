@@ -231,10 +231,12 @@ export class SwatEntryCoordinator {
     for (const { portal, members } of byPortal.values()) {
       const door = this.host.doorById(portal.id);
       const standable = (x: number, z: number): boolean => !blockedAtFiltered(this.host.d.colliders, x, z, 0.3, portal.sillY);
+      const reachable = (from: { x: number; z: number }, to: { x: number; z: number }): boolean =>
+        pathSegmentClear(this.host.d.colliders, from, to, 0.3, portal.sillY);
       const sp = door ? buildStackSlotPortal(portal, door) : null;
       const cqb = sp ? cqbPortalFromStackSlotPortal(sp, portal.sillY) : null;
       const slots = sp
-        ? layoutStackSlots(sp, members.length, STACK_OFFSET, STACK_PERSONAL_SPACE, standable)
+        ? layoutStackSlots(sp, members.length, STACK_OFFSET, STACK_PERSONAL_SPACE, standable, reachable)
         : [];
       const ranks = cqb && slots.length > 0 ? computeEntryOrder(cqb, slots) : [];
       const assignment = assignSwatStackSlots(

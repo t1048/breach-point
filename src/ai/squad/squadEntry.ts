@@ -392,8 +392,13 @@ export function holdAtPod(ctx: SquadContext, ally: AllyUnit, portal: EntryPortal
 }
 
 export function computeStackSlots(ctx: SquadContext, portal: EntryPortal, count: number): XZ[] {
-  return layoutStackSlots(portal, count, ctx.cfg.stackOffset, ctx.cfg.personalSpace, (x, z) =>
-    isStandable(ctx, x, z, portal.sillY),
+  return layoutStackSlots(
+    portal,
+    count,
+    ctx.cfg.stackOffset,
+    ctx.cfg.personalSpace,
+    (x, z) => isStandable(ctx, x, z, portal.sillY),
+    (from, to) => pathSegmentClear(ctx.colliders, from, to, ctx.cfg.bodyRadius, portal.sillY),
   );
 }
 

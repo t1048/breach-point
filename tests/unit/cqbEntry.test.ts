@@ -11,8 +11,10 @@ import {
   type XZ,
 } from '../../src/ai/cqbEntry';
 import { layoutStackSlots, type StackSlotPortal } from '../../src/ai/stackSlots';
+import { blockedAtFiltered, pathSegmentClear } from '../../src/ai/SquadRoute';
 import { HumanoidBody } from '../../src/ai/HumanoidBody';
 import type { Vec3 } from '../../src/core/types';
+import type { Collider } from '../../src/world/WorldBuilder';
 
 // 南壁 (z=0) 中央のドア。屋内は +z。axis=+x。部屋は x∈[-3,3], z∈[0,6]
 const SP: StackSlotPortal = { centerX: 0, centerZ: 0, intoX: 0, intoZ: 1, axisX: 1, axisZ: 0, width: 0.9 };
@@ -204,6 +206,58 @@ describe('cqbEntry.planEntry', () => {
         for (let j = i + 1; j < slots.length; j++) {
           expect(Math.hypot(slots[i]!.x - slots[j]!.x, slots[i]!.z - slots[j]!.z)).toBeGreaterThanOrEqual(0.68 - 1e-3);
         }
+      }
+    }
+  });
+
+  it('does not place stack slots behind an orthogonal corner wall when reachable is supplied', () => {
+    // 正面ドア (z=0, width=0.9) のすぐ左 x∈[-1.45, -1.25] に直交壁があり、その向こう側 (x < -1.45) は隣の部屋で床がある
+    const colliders: Collider[] = [
+      { kind: 'wall', aabb: { min: { x: -1.45, y: 0, z: -6 }, max: { x: -1.25, y: 3, z: 0 } } },
+      { kind: 'wall', aabb: { min: { x: -6, y: 0, z: -0.1 }, max: { x: -0.45, y: 3, z: 0.1 } } },
+      { kind: 'wall', aabb: { min: { x: 0.45, y: 0, z: -0.1 }, max: { x: 6, y: 3, z: 0.1 } } },
+    ];
+    const r = 0.28;
+    const standable = (x: number, z: number): boolean => !blockedAtFiltered(colliders, x, z, r, 0);
+    const reachable = (a: XZ, b: XZ): boolean => pathSegmentClear(colliders, a, b, r, 0);
+
+    for (const count of [3, 4]) {
+      const slots = layoutStackSlots(SP, count, 0.48, 0.68, standable, reachable);
+      expect(slots).toHaveLength(count);
+      // 全員が直交壁の手前側（x > -1.25）に収まり、壁の向こう側の部屋には置かれない
+      for (const s of slots) {
+        expect(s.x).toBeGreaterThan(-1.25);
+        expect(s.z).toBeLessThan(-0.1);
+      }
+      // 3人目（左側担当）は左壁の向こうではなく左側の後方縦列へ並ぶ
+      const leftSlots = slots.filter((s) => s.x < 0);
+      expect(leftSlots.length).toBeGreaterThanOrEqual(2);
+      expect(Math.min(...leftSlots.map((s) => s.z))).toBeLessThan(-1.0);
+      // 隊員同士の間隔も維持
+      for (let i = 0; i < slots.length; i++) {
+        for (let j = i + 1; j < slots.length; j++) {
+          expect(Math.hypot(slots[i]!.x - slots[j]!.x, slots[i]!.z - slots[j]!.z)).toBeGreaterThanOrEqual(0.68 - 1e-3);
+        }
+      }
+    }
+  });
+
+  it('skips left1 when an orthogonal wall cuts right next to the door jamb', () => {
+    // ドア左端 (-0.45) のすぐ外 x∈[-0.75, -0.55] に壁があり、left1 (-0.93) 自体が壁の向こう側になる配置
+    const colliders: Collider[] = [
+      { kind: 'wall', aabb: { min: { x: -0.75, y: 0, z: -6 }, max: { x: -0.55, y: 3, z: 0 } } },
+      { kind: 'wall', aabb: { min: { x: -6, y: 0, z: -0.1 }, max: { x: -0.45, y: 3, z: 0.1 } } },
+      { kind: 'wall', aabb: { min: { x: 0.45, y: 0, z: -0.1 }, max: { x: 6, y: 3, z: 0.1 } } },
+    ];
+    const r = 0.28;
+    const standable = (x: number, z: number): boolean => !blockedAtFiltered(colliders, x, z, r, 0);
+    const reachable = (a: XZ, b: XZ): boolean => pathSegmentClear(colliders, a, b, r, 0);
+
+    for (const count of [1, 2, 3]) {
+      const slots = layoutStackSlots(SP, count, 0.48, 0.68, standable, reachable);
+      expect(slots).toHaveLength(count);
+      for (const s of slots) {
+        expect(s.x).toBeGreaterThan(-0.55);
       }
     }
   });

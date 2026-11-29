@@ -27,13 +27,31 @@ export function layoutStackSlots(
   stackOffset: number,
   personalSpace: number,
   standable: (x: number, z: number) => boolean,
+  reachable?: (from: StackSlot, to: StackSlot) => boolean,
 ): StackSlot[] {
   const off = portal.width / 2 + stackOffset;
   const pt = (along: number, back: number): StackSlot => ({
     x: portal.centerX + portal.axisX * along - portal.intoX * back,
     z: portal.centerZ + portal.axisZ * along - portal.intoZ * back,
   });
-  const ok = (p: StackSlot): boolean => standable(p.x, p.z);
+  const anchor = (() => {
+    for (const c of [pt(0, 0.55), pt(0, 0.8), pt(0, 0.4), pt(0, 1.1)]) {
+      if (standable(c.x, c.z)) return c;
+    }
+    return pt(0, 0.55);
+  })();
+  const canReach = (p: StackSlot, back: number): boolean => {
+    if (!reachable) return true;
+    if (reachable(anchor, p)) return true;
+    const mid = pt(0, back);
+    return standable(mid.x, mid.z) && reachable(anchor, mid) && reachable(mid, p);
+  };
+  const ok = (p: StackSlot, back?: number): boolean => {
+    if (!standable(p.x, p.z)) return false;
+    if (!reachable) return true;
+    const b = back ?? -(p.x - portal.centerX) * portal.intoX - (p.z - portal.centerZ) * portal.intoZ;
+    return canReach(p, b);
+  };
   const pickFallback = (cands: readonly StackSlot[], lastResort: StackSlot): StackSlot => {
     for (const c of cands) {
       if (ok(c)) return c;
@@ -42,9 +60,9 @@ export function layoutStackSlots(
   };
 
   const left1Cand = pt(-off, 0.5);
-  const left1 = ok(left1Cand) ? left1Cand : pt(-off, 0.62);
+  const left1 = ok(left1Cand, 0.5) ? left1Cand : pt(-off, 0.62);
   const right1Cand = pt(off, 0.5);
-  const right1 = ok(right1Cand) ? right1Cand : pt(off, 0.62);
+  const right1 = ok(right1Cand, 0.5) ? right1Cand : pt(off, 0.62);
   const leftOk = ok(left1);
   const rightOk = ok(right1);
   const center1 = pickFallback([pt(0, 0.9), pt(0, 0.65), pt(0, 1.25), pt(0, 0.45)], pt(0, 0.65));
@@ -94,8 +112,12 @@ export function layoutStackSlots(
     for (const sign of sideOrder(chosen.length)) {
       if (sign !== 0) {
         // 壁沿いカバー優先（ドア射線外）。back は 1 列目 (0.50/0.62) より大きくして rank=0 先頭を保証
+        // 途中で壁を跨ぐ（到達不能）位置に当たったら、その先の壁裏候補は追加しない
         for (let step = 1; step <= 4; step++) {
-          cands.push(pt(sign * (off + step * 0.45), 0.64 + step * 0.08));
+          const back = 0.64 + step * 0.08;
+          const cand = pt(sign * (off + step * 0.45), back);
+          if (reachable && !canReach(cand, back)) break;
+          cands.push(cand);
         }
       }
       for (let step = 1; step <= maxStep; step++) {
@@ -111,7 +133,11 @@ export function layoutStackSlots(
     }
     const pick = (min: number, mustStand: boolean): StackSlot | null => {
       for (const c of cands) {
-        if (mustStand && !ok(c)) continue;
+        if (mustStand) {
+          if (!ok(c)) continue;
+        } else if (reachable && !canReach(c, -(c.x - portal.centerX) * portal.intoX - (c.z - portal.centerZ) * portal.intoZ)) {
+          continue;
+        }
         if (separated(c, min)) return c;
       }
       return null;
