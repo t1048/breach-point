@@ -4,7 +4,7 @@ import { PostFX } from './core/PostFX';
 import { GameLoop } from './core/GameLoop';
 import { InputManager } from './core/InputManager';
 import { disposeObject } from './core/dispose';
-import type { AIProfile, AimSettleParams, DoorConfig, MapData, PerceptionConfig, PlayerConfig, RoeConfig, RoomDef, NightVisionConfig, NvgGeneration, SiegeConfig, SquadConfig, StageEntry, SuspectAlertConfig, Vec3, WeaponDef } from './core/types';
+import type { AIProfile, AimSettleParams, DoorConfig, MapData, PerceptionConfig, PlayerConfig, RoeConfig, RoomDef, NightVisionConfig, NvgGeneration, SiegeConfig, SquadConfig, StageEntry, StageThreat, SuspectAlertConfig, Vec3, WeaponDef } from './core/types';
 import { CivilianState, SuspectState, createGameEventBus, type GameEventBus } from './core/events';
 import type { Civilian } from './ai/Civilian';
 import type { AudioEngine } from './core/Audio';
@@ -49,6 +49,7 @@ import { MedkitUse } from './player/Medkit';
 import { ScoutIntel } from './ai/ScoutIntel';
 import { SuspectAlert, type NegotiationAlertInfo } from './ai/SuspectAlert';
 import { HostageThreat } from './ai/HostageThreat';
+import { stageThreatOf } from './core/DataLoader';
 import { DoorTrapSystem, rigCount, type BlastVictim } from './world/DoorTraps';
 import { SquadSystem, scaleInventory, type Cell } from './ai/Squad';
 import { SwatTeam } from './modes/SwatTeam';
@@ -208,6 +209,8 @@ export class App {
   private negotiationApplied = false;
   /** SWAT モード: 交渉が長引いて犯人が追加で仕掛けたドアの罠 */
   private extraDoorTraps = 0;
+  /** ステージ規模による脅威（待ち伏せ・不意の接敵・罠の数） */
+  private readonly stageThreat: StageThreat;
   /** SWAT モード: 交渉で犯人に渡った救急キット */
   private suspectSelfAid: SuspectSelfAid | null = null;
   /** 電源の約束の時計を動かしたか（突入開始で動く） */
@@ -272,6 +275,7 @@ export class App {
       });
     }
     this.mapId = map.id;
+    this.stageThreat = stageThreatOf(stages, map.id);
     this.initialHostageCount = map.entities.filter((e) => e.type === 'civilian').length;
     const initialSettings = getSettings();
     // 画質プリセットはミッション中は固定（ライト本数・MSAA が変わるとシェーダ再コンパイル / バッファ再確保になる）
@@ -512,6 +516,7 @@ export class App {
           weapons: this.weapons,
           host: document.body,
           allyFeed: () => this.squad.getScoutFeed(),
+          traps: this.doorTraps,
         });
         // 停電中のワンド映像に向けられた容疑者のライト（旧世代の暗視映像なら白飛び）
         this.optiwand.glareProvider = (eye, dir, cam) => this.flashlights.glareInfo(eye, dir, cam);
@@ -564,6 +569,10 @@ export class App {
         this.negotiationBaseline,
       );
       this.entities.attachAlert(this.suspectAlert);
+      // 建物の規模が大きいほど容疑者は待ち構え、偵察なしの突入は不利になる
+      this.entities.ambushChanceMul = this.stageThreat.ambushChanceMul;
+      this.squad.unscoutedReactionMul = this.stageThreat.unscoutedReactionMul;
+      this.squad.wandHintAvailable = swatUnlocks.optiwand;
       this.hostageThreat = new HostageThreat({
         cfg: suspectAlertCfg,
         alert: this.suspectAlert,
@@ -1816,7 +1825,8 @@ export class App {
       this.suspectAlert.add('breach', 0.8);
     }
     // 交渉が長引いた分、犯人は罠を増やしている
-    const n = rigCount(this.squadCfg.doorTrap, this.negotiationBaseline) + this.extraDoorTraps;
+    // 大きい建物ほど仕掛ける扉の候補が多い（規模の追加枠も警戒度・基礎確率で抽選）
+    const n = rigCount(this.squadCfg.doorTrap, this.negotiationBaseline, Math.random, this.stageThreat.trapBonus) + this.extraDoorTraps;
     const p = this.player.position;
     this.doorTraps.rig(n, { x: p.x, y: p.y, z: p.z });
   }

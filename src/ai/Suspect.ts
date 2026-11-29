@@ -898,7 +898,9 @@ export class Suspect implements HitTarget {
     // 乱数は 1 つの物音エピソードにつき一度だけ（足音ごとの再抽選で確率が上振れしない）
     this.ambushRollCd = 8;
     const av = this.ctx.alert?.() ?? null;
-    const ambushMul = av && av.tier >= 2 ? av.cfg.effects.ambushChanceMul : 1;
+    const stageMul = this.ctx.ambushChanceMul?.() ?? 1;
+    const tierMul = !av ? 1 : av.tier >= 2 ? av.cfg.effects.ambushChanceMul : av.tier === 1 ? (av.cfg.effects.ambushChanceMulPatrol ?? 1) : 1;
+    const ambushMul = tierMul * stageMul;
     if (Math.random() >= Math.min(1, ambushProbability(params, this.profile.aggression) * ambushMul)) return false;
 
     const cand: Doorway[] = doorwaysOfRoom(

@@ -46,13 +46,18 @@ export function applyTrapBlast(
   return hurt;
 }
 
-/** 設置数: 基礎確率で 1 個、警戒度ベースラインが閾値以上なら追加（上限 maxCount）。 */
-export function rigCount(cfg: DoorTrapConfig, baselineAlert: number, rand: () => number = Math.random): number {
-  let n = rand() < cfg.baseChance ? 1 : 0;
+/**
+ * 設置数: 基礎確率で 1 個、警戒度ベースラインが閾値以上なら追加（上限 maxCount）。
+ * extraSlots: 建物の規模による追加枠（stages.json の threat.trapBonus）。枠ごとに基礎確率で抽選し、上限も同じだけ増える。
+ */
+export function rigCount(cfg: DoorTrapConfig, baselineAlert: number, rand: () => number = Math.random, extraSlots = 0): number {
+  const slots = Math.max(0, Math.floor(extraSlots));
+  let n = 0;
+  for (let i = 0; i <= slots; i++) if (rand() < cfg.baseChance) n++;
   if (baselineAlert >= cfg.alertBonusAt) n += cfg.alertBonus;
   // 交渉が大きくこじれた場合は最低 1 個は仕掛けられている
   if (baselineAlert >= cfg.alertBonusAt + 15) n = Math.max(n, 1);
-  return Math.max(0, Math.min(cfg.maxCount, n));
+  return Math.max(0, Math.min(cfg.maxCount + slots, n));
 }
 
 interface RiggedTrap {

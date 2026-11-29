@@ -84,6 +84,8 @@ export interface CombatContext {
   ignorePlayer?: boolean;
   /** 容疑者側の警戒度（SWAT モードのみ）。未設定/null なら従来どおり */
   alert?: () => AlertView | null;
+  /** ステージ規模による待ち伏せ確率の倍率（SWAT モードのみ。未設定なら 1） */
+  ambushChanceMul?: () => number;
   /** ブービートラップが仕掛けられたドアか（容疑者は自分で仕掛けた罠を避ける） */
   isDoorTrapped?: (doorId: string) => boolean;
 }
@@ -1012,6 +1014,10 @@ export class EngageBehavior {
   /** 待ち伏せ（pre-aim）: 次の enter() で遮蔽へ退避せず即射撃する発数（0=無効） */
   private preAimShots = 0;
   private preAimSpreadMul = 1;
+  /** 不意の接敵: 次の enter() の即時射撃で初弾を遅らせる秒数・拡散倍率・拡散が広がる発数（0=無効） */
+  private surpriseDelaySec = 0;
+  private surpriseSpreadMul = 1;
+  private surpriseShots = 0;
   /** 初弾バーストの残り発数（この間は拡散を preAimSpreadMul 倍にする） */
   private spreadBurstLeft = 0;
   /** 照準の収束: 現在の標的（threat.isPlayer のみ）・撃ち始めからの経過・連続で見失った秒数・待ち伏せ初弾の保留 */
@@ -1079,10 +1085,28 @@ export class EngageBehavior {
     this.preAimSpreadMul = spreadMul;
   }
 
+  /**
+   * 不意の接敵（偵察していない敵に突入中に出くわした）: 次の enter() の即時射撃で、初弾を delaySec 遅らせ、
+   * 初めの shots 発の拡散を spreadMul 倍にする。enter() で一度だけ消費される。armPreAim とは排他（後勝ち）。
+   */
+  armSurprise(delaySec: number, spreadMul: number, shots: number): void {
+    this.preAimShots = 0;
+    this.preAimSpreadMul = 1;
+    this.surpriseDelaySec = Math.max(0, delaySec);
+    this.surpriseSpreadMul = spreadMul;
+    this.surpriseShots = Math.max(0, Math.floor(shots));
+  }
+
   /** ENGAGE に入った。弾切れなら遮蔽でリロード、そうでなければ遮蔽へ退避→ピーク。 */
   enter(known: Vec3 | null): void {
     const preAimShots = this.preAimShots;
     const preAimMul = this.preAimSpreadMul;
+    const surpriseDelay = this.surpriseDelaySec;
+    const surpriseMul = this.surpriseSpreadMul;
+    const surpriseShots = this.surpriseShots;
+    this.surpriseDelaySec = 0;
+    this.surpriseSpreadMul = 1;
+    this.surpriseShots = 0;
     this.preAimShots = 0;
     this.preAimSpreadMul = 1;
     this.spreadBurstLeft = 0;
@@ -1117,6 +1141,13 @@ export class EngageBehavior {
         this.timer = Math.min(this.p.peekSecMax, this.p.fireInterval * (this.burstLimit + 1));
         this.shots = 0;
         this.fireCd = 0;
+        if (preAimShots <= 0 && (surpriseDelay > 0 || surpriseShots > 0)) {
+          // 不意を突かれた: 構え直すまで撃てず、初めの数発はばらつく
+          this.fireCd = surpriseDelay;
+          this.timer += surpriseDelay;
+          this.spreadBurstLeft = surpriseShots;
+          this.preAimSpreadMul = surpriseMul;
+        }
         return;
       }
     }

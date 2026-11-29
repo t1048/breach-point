@@ -49,6 +49,8 @@ export class ScoutIntel {
   reportContact(roomId: string, contact: ScoutContact, source: 'player' | 'ally' = 'player'): void {
     const r = this.ensure(roomId, source);
     r.scouted = true;
+    // 別の部屋へ移った対象は古い部屋の記録から外す（1 人につき最新の 1 件だけ持つ）
+    for (const other of this.rooms.values()) if (other !== r) other.contacts.delete(contact.id);
     r.contacts.set(contact.id, { ...contact });
     this.version++;
     this.onContact?.(contact, source);
@@ -76,6 +78,15 @@ export class ScoutIntel {
     return r ? [...r.contacts.values()] : [];
   }
 
+  /** ID で接触を引く（全部屋を横断。reportContact が 1 人 1 件に保つ）。 */
+  knownContact(id: string): ScoutContact | null {
+    for (const r of this.rooms.values()) {
+      const c = r.contacts.get(id);
+      if (c) return c;
+    }
+    return null;
+  }
+
   all(): ScoutContact[] {
     const out: ScoutContact[] = [];
     for (const r of this.rooms.values()) for (const c of r.contacts.values()) out.push(c);
@@ -98,4 +109,19 @@ export class ScoutIntel {
     this.rooms.clear();
     this.version++;
   }
+}
+
+/**
+ * 「予期した接敵」か: 偵察（視認・ワンド・ミラー・交渉の情報）でその敵の位置を把握していて、
+ * 確認した位置から今の位置まで toleranceM 以内（動いていなければ待ち伏せの隅も分かっている）。
+ */
+export function isAnticipatedContact(
+  intel: Pick<ScoutIntel, 'knownContact'>,
+  id: string,
+  pos: { x: number; z: number },
+  toleranceM: number,
+): boolean {
+  const c = intel.knownContact(id);
+  if (!c || c.kind !== 'suspect') return false;
+  return Math.hypot(c.x - pos.x, c.z - pos.z) <= toleranceM;
 }

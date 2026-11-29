@@ -271,6 +271,14 @@ function recommendText(ctx: SquadContext, info: QuickOrderInfo): string {
   return `  ${t('推奨', 'Rec')}: ${label}（${who}${out ? t('・在庫なし', ' · out of stock') : ''}${how}）`;
 }
 
+/** 突入段階で向こう側が未偵察なら警告を添える（偵察なしの突入は隊員の初弾が遅れる）。 */
+export function unscoutedText(ctx: Pick<SquadContext, 'wandHintAvailable'>, info: Pick<QuickOrderInfo, 'stage' | 'scouted'>): string {
+  if (info.stage !== 'entry' || info.scouted !== false) return '';
+  return ctx.wandHintAvailable
+    ? t('  ⚠ 未偵察（4: ワンドで確認）', '  ⚠ Unscouted (4: check with wand)')
+    : t('  ⚠ 未偵察（右クリック: ミラー確認）', '  ⚠ Unscouted (RMB: mirror check)');
+}
+
 /** 画面下部に出す「Z : 〜〜」の文言。指示不可の状況では空文字。 */
 export function quickOrderHint(ctx: SquadContext, dt: number): string {
   ctx.quickHintTimer -= dt;
@@ -300,7 +308,7 @@ export function quickOrderHint(ctx: SquadContext, dt: number): string {
     } else {
       text = `Z : ${orderLabelText(ctx.cfg, info.order)}`;
     }
-    ctx.quickHintCache = text + (info.busy ? '' : recommendText(ctx, info));
+    ctx.quickHintCache = text + (info.busy ? '' : recommendText(ctx, info) + unscoutedText(ctx, info));
   }
   return ctx.quickHintCache;
 }

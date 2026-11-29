@@ -126,6 +126,7 @@ export class EntityManager {
                 stairs: nav?.stairs,
                 rooms,
                 alert: () => this.alert,
+                ambushChanceMul: () => this.ambushChanceMul,
                 isDoorTrapped: (doorId) => this.isDoorTrappedFn?.(doorId) === true,
               }
             : null,
@@ -218,6 +219,9 @@ export class EntityManager {
   }
 
   /** 容疑者側の警戒度を接続する（SWAT モード）。容疑者 AI が巡回・待ち伏せ・人質盾などに反映する。 */
+  /** ステージ規模による待ち伏せ確率の倍率（SWAT モードのみ App が設定） */
+  ambushChanceMul = 1;
+
   attachAlert(alert: AlertView | null): void {
     this.alert = alert;
   }

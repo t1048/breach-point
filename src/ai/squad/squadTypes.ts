@@ -489,6 +489,12 @@ export interface SquadContext {
   lockedDoorsEncountered: number;
   radioSpeakGap: number;
   simTime: number;
+  /** ステージ規模による、不意の接敵で初弾が遅れる秒数の倍率（stages.json の threat） */
+  unscoutedReactionMul: number;
+  /** HUD のヒントに「4: ワンドで確認」を添えるか（オプティワンド解放済み） */
+  wandHintAvailable: boolean;
+  /** プレイヤー視認の偵察登録の間隔タイマー */
+  sightTimer: number;
   followHeading: XZ;
   lastPlayerPos: XZ;
   entryMode: EntryMode;

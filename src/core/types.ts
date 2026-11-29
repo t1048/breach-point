@@ -202,6 +202,18 @@ export interface StageEntry {
    * 省略時は generator だけを使い、モチーフは全種から均等。
    */
   variants?: StageVariant[];
+  /** 規模ごとの脅威の強さ（SWAT モードのみ。省略時は既定値） */
+  threat?: StageThreat;
+}
+
+/** ステージ規模ごとの脅威（stages.json の threat）。大きい建物ほど容疑者が待ち構えている。 */
+export interface StageThreat {
+  /** 容疑者が待ち伏せを選ぶ確率の倍率 */
+  ambushChanceMul: number;
+  /** 未偵察の部屋で不意に接敵したとき、隊員の初弾が遅れる秒数の倍率 */
+  unscoutedReactionMul: number;
+  /** ドア・ブービートラップの追加の設置枠（枠ごとに基礎確率で抽選。上限 maxCount も同じだけ増える） */
+  trapBonus: number;
 }
 
 /** ステージ内の建物候補: 生成器と、その生成器で出す施設モチーフの重み */
@@ -1540,6 +1552,8 @@ export interface SquadConfig {
   doorCheck: DoorCheckConfig;
   /** SWAT モードのドア・ブービートラップ設定 */
   doorTrap: DoorTrapConfig;
+  /** 突入時の接敵: 偵察済み（予期した接敵）と未偵察（不意の接敵）の差 */
+  entryContact: EntryContactConfig;
   orderLabels: Record<SquadOrder, string>;
   elementLabels: Record<SquadElement, string>;
 }
@@ -1592,6 +1606,28 @@ export interface AllyWoundsConfig {
   woundBelow: number;
   /** 負傷時の移動速度倍率 */
   speedMul: number;
+}
+
+/**
+ * 突入時の接敵（squad.json の entryContact）。
+ * 偵察（プレイヤーの視認・オプティワンド・ミラー・交渉の情報）で位置が分かっている敵には即座に精度よく撃ち、
+ * 知らない敵が突入中に現れると初弾が遅れ、ばらつく。
+ */
+export interface EntryContactConfig {
+  /** 不意の接敵で初弾が遅れる秒数（ステージの unscoutedReactionMul を掛ける） */
+  unscoutedReactionSec: number;
+  /** 不意の接敵の初めの数発の拡散倍率 */
+  unscoutedSpreadMul: number;
+  /** 拡散が広がる発数 */
+  unscoutedShots: number;
+  /** 予期した接敵の初めの数発の拡散倍率（1 未満で精度が上がる） */
+  scoutedSpreadMul: number;
+  /** 予期した接敵で即座に撃ち込む発数 */
+  scoutedShots: number;
+  /** 偵察で確認した位置と今の位置がこの距離以内なら「予期した接敵」（m） */
+  intelPosToleranceM: number;
+  /** プレイヤーの視認を偵察情報として扱う最大距離（m） */
+  playerSightRangeM: number;
 }
 
 /** 隊員のミラー確認（squad.json の mirror）。 */
@@ -1841,6 +1877,8 @@ export interface SuspectAlertConfig {
     investigateAdd: number;
     /** ambush 段階: 待ち伏せ基礎確率の倍率 / 待ち伏せのない容疑者が遮蔽へ隠れる確率 */
     ambushChanceMul: number;
+    /** 巡回活発（patrol 段階）での待ち伏せ確率の倍率（ambush 段階以上は ambushChanceMul） */
+    ambushChanceMulPatrol: number;
     hideChance: number;
     /** shield 段階: 人質を探して盾にする距離(m) / 人質部屋へ向かう確率 */
     shieldRange: number;

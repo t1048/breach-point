@@ -1,5 +1,5 @@
 import { ScoutIntel } from './ScoutIntel';
-import { refreshScoutIntel } from './squad/squadScout';
+import { refreshScoutIntel, updatePlayerSightings } from './squad/squadScout';
 import * as THREE from 'three';
 import type { GameEventBus } from '../core/events';
 import { t } from '../core/i18n';
@@ -226,6 +226,9 @@ export class SquadSystem implements SquadContext {
   readonly muzzleOriginTmp: Vec3 = { x: 0, y: 0, z: 0 };
   readonly muzzleDirTmp: Vec3 = { x: 0, y: 0, z: -1 };
   simTime = 0;
+  unscoutedReactionMul = 1;
+  wandHintAvailable = false;
+  sightTimer = 0;
   followHeading: XZ = { x: 0, z: -1 };
   lastPlayerPos: XZ = { x: 0, z: 0 };
   readonly portalGroups = new Map<string, PortalGroup>();
@@ -785,6 +788,11 @@ export class SquadSystem implements SquadContext {
     this.simTime += dt;
     updateFollowHeading(this, dt);
     updatePortalGroups(this, dt);
+    this.sightTimer -= dt;
+    if (this.sightTimer <= 0) {
+      this.sightTimer = 0.2;
+      updatePlayerSightings(this);
+    }
     this.intelTimer -= dt;
     if (this.intelTimer <= 0) {
       this.intelTimer = 0.5;

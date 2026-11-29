@@ -11,6 +11,7 @@ import { stepWhiteout } from './NightVision';
 import type { Subtitle } from '../ui/Subtitle';
 import type { WeaponSystem } from '../weapons/WeaponSystem';
 import type { Door, DoorSystem } from '../world/Door';
+import type { DoorTrapSystem } from '../world/DoorTraps';
 import type { Collider } from '../world/WorldBuilder';
 import {
   FreeLook,
@@ -136,6 +137,8 @@ export interface OptiwandDeps {
   hideDuringRender?: THREE.Object3D[];
   /** 隊員がドア下ワンド（ミラー確認）で偵察中の情報。あればプレイヤー非使用時にその映像を PiP に出す */
   allyFeed?: () => AllyScoutFeed | null;
+  /** ドア・ブービートラップ（ドア下から見れば仕掛けのワイヤーを確実に見つけられる） */
+  traps?: Pick<DoorTrapSystem, 'isRigged' | 'isDiscovered' | 'discover'> | null;
 }
 
 /** 隊員のドア下ワンド偵察（映像中継用）。progress は 0→1 で首振りの進行に使う */
@@ -748,6 +751,9 @@ export class Optiwand {
       else this.batch.unarmed++;
     }
 
+    // ドア下から見上げれば、扉の裏の仕掛け（ワイヤー・起爆装置）は見落とさない
+    if (pose.mode === 'door' && pose.doorId) this.checkDoorTrap(dt, pose.doorId);
+
     // 部屋の滞在（人物が映らなくても、しばらく見渡せば「確認済み・空」になる）
     const fx = pose.mode === 'door' ? pose.farX : -Math.sin(pose.yaw);
     const fz = pose.mode === 'door' ? pose.farZ : -Math.cos(pose.yaw);
@@ -763,6 +769,17 @@ export class Optiwand {
         }
       }
     }
+  }
+
+  private checkDoorTrap(dt: number, doorId: string): void {
+    const traps = this.d.traps;
+    if (!traps || !traps.isRigged(doorId) || traps.isDiscovered(doorId)) return;
+    const key = `trap:${doorId}`;
+    const total = (this.dwell.get(key) ?? 0) + dt;
+    this.dwell.set(key, total);
+    if (total < this.d.cfg.scoutDwellSec) return;
+    traps.discover(doorId);
+    this.d.subtitle.show(t('ワンド: 扉の裏にワイヤー——ブービートラップだ', 'Wand: tripwire behind the door — booby trap'), 2.4);
   }
 
   private updateNotices(dt: number, pose: WandPose): void {

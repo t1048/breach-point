@@ -1,4 +1,6 @@
-import { DEFAULT_ALLY_WOUNDS } from '../../core/DataLoader';
+import { DEFAULT_ALLY_WOUNDS, DEFAULT_ENTRY_CONTACT } from '../../core/DataLoader';
+import { isAnticipatedContact } from '../ScoutIntel';
+import { reportSighting } from './squadScout';
 import * as THREE from 'three';
 import type { GameEventBus } from '../../core/events';
 import { SuspectState } from '../../core/events';
@@ -471,6 +473,39 @@ export function syncAnchorConstraints(ally: AllyUnit): void {
 /** 隊員ごとの直前の標的（撃てずに構えているだけの相手も含む） */
 const lastTargetId = new WeakMap<AllyUnit, string>();
 
+export type EntryContactKind = 'anticipated' | 'surprise' | 'none';
+
+/** 突入・部屋クリア中（扉のパイ切り〜室内の掃討）か。不意の接敵の対象になる場面。 */
+export function isClearingEntry(ally: Pick<AllyUnit, 'targetRoom' | 'phase'>): boolean {
+  return ally.targetRoom !== null && (ally.phase === 'pieing' || ally.phase === 'entering' || ally.phase === 'sweeping' || ally.phase === 'secured');
+}
+
+/**
+ * 接敵の種類を決める（純粋関数）。
+ * - anticipated: 偵察で位置を把握している敵 → 即座に精度よく撃つ
+ * - surprise: 知らない敵に突入中に出くわした（閃光・ガスで無力な相手は除く）→ 初弾が遅れ、ばらつく
+ */
+export function classifyEntryContact(anticipated: boolean, clearing: boolean, targetStunned: boolean): EntryContactKind {
+  if (anticipated) return 'anticipated';
+  if (clearing && !targetStunned) return 'surprise';
+  return 'none';
+}
+
+/** 初めて敵を捉えたときに、偵察の有無に応じた初弾の構えを EngageBehavior に仕込む。 */
+function armEntryContact(ctx: SquadContext, ally: AllyUnit, best: { id: string; x: number; z: number; stunned: boolean }): EntryContactKind {
+  const ec = ctx.cfg.entryContact ?? DEFAULT_ENTRY_CONTACT;
+  const kind = classifyEntryContact(
+    isAnticipatedContact(ctx.intel, best.id, best, ec.intelPosToleranceM),
+    isClearingEntry(ally),
+    best.stunned,
+  );
+  if (kind === 'anticipated') ally.engage.armPreAim(ec.scoutedShots, ec.scoutedSpreadMul);
+  else if (kind === 'surprise') {
+    ally.engage.armSurprise(ec.unscoutedReactionSec * (ctx.unscoutedReactionMul ?? 1), ec.unscoutedSpreadMul, ec.unscoutedShots);
+  }
+  return kind;
+}
+
 export function tryEngage(ctx: SquadContext, ally: AllyUnit, dt: number): void {
   const hadPepper = ally.pepperTarget !== null;
   // 直前の標的を少し優先する（似た距離の 2 人の間で毎フレーム狙いが往復しない）
@@ -481,7 +516,7 @@ export function tryEngage(ctx: SquadContext, ally: AllyUnit, dt: number): void {
   ally.holdingFire = false;
   const from = ally.body.chestPos();
 
-  let best: { id: string; x: number; z: number; footY: number; pos: Vec3; state: SuspectState } | null = null;
+  let best: { id: string; x: number; z: number; footY: number; pos: Vec3; state: SuspectState; stunned: boolean } | null = null;
   let bestD = ally.combat.engageRange;
   for (const s of ctx.entities.suspects.values()) {
     if (!s.alive) continue;
@@ -501,7 +536,7 @@ export function tryEngage(ctx: SquadContext, ally: AllyUnit, dt: number): void {
     const scoreD = s.id === prevTargetId ? d - TARGET_STICK_M : d;
     if (d > ally.combat.engageRange || scoreD > bestD || !hasLineOfSight(ctx.colliders, from, c)) continue;
     bestD = scoreD;
-    best = { id: s.id, x: s.body.px, z: s.body.pz, footY: s.body.footY, pos: c, state: s.state };
+    best = { id: s.id, x: s.body.px, z: s.body.pz, footY: s.body.footY, pos: c, state: s.state, stunned: s.isFlashed || s.isCoughing };
   }
 
   if (best) {
@@ -536,7 +571,11 @@ export function tryEngage(ctx: SquadContext, ally: AllyUnit, dt: number): void {
     if (!wasEngaging) {
       syncAnchorConstraints(ally);
       ally.engageActive = true;
+      armEntryContact(ctx, ally, best);
       ally.engage.enter(ally.known);
+      // 目視した敵は無線で共有する（後続の隊員にとっては予期した接敵になる）
+      const seen = ctx.entities.suspects.get(best.id);
+      if (seen) reportSighting(ctx, seen, 'ally');
       if (ctx.contactRadioCd <= 0) {
         ctx.contactRadioCd = 6.0;
         const [ja, en] = pickRadio(CONTACT);
