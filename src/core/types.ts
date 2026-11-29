@@ -510,6 +510,13 @@ export interface ModularDoorConfigDef {
   archMargin: number;
   /** >= 0.80m */
   archClearance: number;
+  /**
+   * 閉路（2 本目の動線）の開口にアーチを使うか。既定 false: 規則が arch でも扉にする。
+   * 実在の建物で 2 本目の動線は勝手口・裏の扉であり、開口が連なると部屋をまたいで射線が通り抜けるため。
+   */
+  loopArch: boolean;
+  /** 廊下以外の 1 室が持てるアーチの上限（超える分は扉にする）。既定 1。開口の連鎖による射線の通り抜けを防ぐ */
+  maxArchPerRoom: number;
 }
 
 export interface ModularWindowConfigDef {

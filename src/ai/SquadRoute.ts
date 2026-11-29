@@ -43,6 +43,18 @@ type Bounds = { width: number; depth: number };
  * passableDoors に含まれるコライダを除き、歩行高さ帯の壁・遮蔽物・施錠ドアと干渉するか判定する。
  * 非レガシーマップ（floors / B1 付き）では床支持面が無い点も通行不能とみなす。
  */
+/** 平面経路探索のオプション */
+export interface RouteOptions {
+  /**
+   * 階段の段を「足元より上なら壁」とみなす（段差許容 STEP_HEIGHT を段には適用しない）。
+   * 昇降中でない移動体が、階段の下端の数段を斜めに横切る経路を引いて段に乗り上げ、昇降口で往復し続けるのを防ぐ。
+   */
+  solidStairs?: boolean;
+}
+
+/** solidStairs 時に段を足元と同じ高さとみなす許容差（m） */
+const SOLID_STAIR_TOL = 0.05;
+
 export function blockedAtFiltered(
   colliders: readonly Collider[],
   x: number,
@@ -50,12 +62,14 @@ export function blockedAtFiltered(
   r: number,
   feetY: number,
   passableDoors?: ReadonlySet<Collider>,
+  opts?: RouteOptions,
 ): boolean {
   const r2 = r * r;
+  const stairTol = opts?.solidStairs ? SOLID_STAIR_TOL : STEP_HEIGHT;
   for (const c of collidersNear(colliders, x - r, z - r, x + r, z + r)) {
     if (passableDoors?.has(c)) continue;
     const a = c.aabb;
-    if (a.max.y <= feetY + STEP_HEIGHT) continue;
+    if (a.max.y <= feetY + (c.kind === 'stair' ? stairTol : STEP_HEIGHT)) continue;
     if (a.min.y >= feetY + 1.6) continue;
     const cx = Math.max(a.min.x, Math.min(x, a.max.x));
     const cz = Math.max(a.min.z, Math.min(z, a.max.z));
@@ -77,12 +91,13 @@ export function pathSegmentClear(
   radius: number,
   feetY: number,
   passableDoors?: ReadonlySet<Collider>,
+  opts?: RouteOptions,
 ): boolean {
   const d = Math.hypot(b.x - a.x, b.z - a.z);
   const steps = Math.max(1, Math.ceil(d / 0.16));
   for (let i = 1; i <= steps; i++) {
     const t = i / steps;
-    if (blockedAtFiltered(colliders, a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, radius, feetY, passableDoors)) {
+    if (blockedAtFiltered(colliders, a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, radius, feetY, passableDoors, opts)) {
       return false;
     }
   }
@@ -199,11 +214,12 @@ export function squadRoute(
   bounds: Bounds,
   radius: number,
   passableDoors?: ReadonlySet<Collider>,
+  opts?: RouteOptions,
 ): XZ[] {
   if (Math.hypot(goal.x - start.x, goal.z - start.z) < 0.1) return [];
   if (
-    !blockedAtFiltered(colliders, goal.x, goal.z, radius, feet, passableDoors) &&
-    pathSegmentClear(colliders, start, goal, radius, feet, passableDoors)
+    !blockedAtFiltered(colliders, goal.x, goal.z, radius, feet, passableDoors, opts) &&
+    pathSegmentClear(colliders, start, goal, radius, feet, passableDoors, opts)
   ) {
     return [{ x: goal.x, z: goal.z }];
   }
@@ -245,7 +261,7 @@ export function squadRoute(
     const bad =
       Math.abs(px) > halfW ||
       Math.abs(pz) > halfD ||
-      blockedAtFiltered(colliders, px, pz, gridRadius, feet, passableDoors);
+      blockedAtFiltered(colliders, px, pz, gridRadius, feet, passableDoors, opts);
     blockGen[id] = gen;
     blockVal[id] = bad ? -1 : 1;
     return bad;
@@ -334,7 +350,7 @@ export function squadRoute(
     raw.push(point(id % cols, Math.floor(id / cols)));
   }
   raw.reverse();
-  if (!blockedAtFiltered(colliders, goal.x, goal.z, radius, feet, passableDoors) && bestDist <= GRID * 1.4) {
+  if (!blockedAtFiltered(colliders, goal.x, goal.z, radius, feet, passableDoors, opts) && bestDist <= GRID * 1.4) {
     raw.push({ x: goal.x, z: goal.z });
   }
   if (raw.length <= 1) return raw;
@@ -353,7 +369,7 @@ export function squadRoute(
     let far = idx;
     // 先読みは SMOOTH_LOOKAHEAD 点までに制限（長大な経路で O(n^2) の線分検査になるのを防ぐ）
     for (let j = Math.min(raw.length - 1, idx + SMOOTH_LOOKAHEAD); j > idx; j--) {
-      if (pathSegmentClear(colliders, anchor, raw[j]!, radius, feet, passableDoors)) {
+      if (pathSegmentClear(colliders, anchor, raw[j]!, radius, feet, passableDoors, opts)) {
         far = j;
         break;
       }

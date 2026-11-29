@@ -365,6 +365,16 @@ export function coreParts(R: Rect, g: StairCoreGeometry, storyRise: number): Cor
     doorBlocked.push({ level: -1, rect: mid });
     landings.push({ level: -1, rect: band(iz0, zF0) }, { level: -1, rect: band(zF1, iz1) });
   }
+  // 段の上り口・下り口の前（レーン幅 × flightWidth）に面する壁へは扉を付けない。開き戸の扉板が段の口を塞ぐと昇降できなくなる
+  const C = g.flightWidth;
+  if (g.hasUpper) {
+    doorBlocked.push({ level: 0, rect: { x0: laneW.x0, z0: zF1, x1: laneW.x1, z1: zF1 + C } });
+    doorBlocked.push({ level: 1, rect: { x0: laneW.x0, z0: zF0 - C, x1: laneW.x1, z1: zF0 } });
+  }
+  if (g.hasBasement) {
+    doorBlocked.push({ level: 0, rect: { x0: laneE.x0, z0: zF1, x1: laneE.x1, z1: zF1 + C } });
+    doorBlocked.push({ level: -1, rect: { x0: laneE.x0, z0: zF0 - C, x1: laneE.x1, z1: zF0 } });
+  }
   doorBlocked.push({ level: 0, rect: mid });
   if (g.hasUpper && g.hasBasement) {
     // 3 層時の 1F 北帯は段と穴に挟まれ南踊り場と繋がらない → 扉を付けない
@@ -865,7 +875,34 @@ export function solveSpatialLayout(tpl: ModularGeneratorTemplate, plan: Building
   const doubleWidth = templateDoubleDoorWidth(tpl);
   const doublePassMin = doubleWidth !== undefined ? doubleWidth + t + 2 * tpl.door.margin : Infinity;
 
+  /**
+   * 動線空間（廊下・階段室）。廊下の続き・折れや階段ホールへの開口はアーチが自然で、開口の連鎖にも数えない。
+   * 階段室は開き戸の開き代が階段の上り口・吹き抜けと干渉しやすいため、規則どおりのアーチを保つ。
+   */
+  const isCirculation = (r: PlacedRoom): boolean => r.category === 'corridor' || r.coreId !== undefined;
+  /** 動線空間以外の室が既に持つアーチ数 */
+  const archCountOf = (r: PlacedRoom): number =>
+    openings.reduce((n, o) => n + (o.style === 'arch' && (o.roomA === r.id || o.roomB === r.id) ? 1 : 0), 0);
+  const archCapped = (r: PlacedRoom): boolean => !isCirculation(r) && archCountOf(r) >= tpl.door.maxArchPerRoom;
+  /**
+   * 規則上はアーチの接続を扉に置き換えるべきか。閉路（2 本目の動線）と、アーチの連鎖（ある室に 2 つ目のアーチ）は扉にする。
+   * ドアの無い開口が連なると、突入した先で部屋をまたいだ射線が通り抜けてしまうため。
+   */
+  const archToDoor = (ra: PlacedRoom, rb: PlacedRoom, kind: OpeningKind): boolean => {
+    if (ra.coreId !== undefined || rb.coreId !== undefined) return false;
+    return (kind === 'loop' && !tpl.door.loopArch) || archCapped(ra) || archCapped(rb);
+  };
+
   const tryOpen = (ra: PlacedRoom, rb: PlacedRoom, style: ModularEdgeStyle, kind: OpeningKind, alwaysUnlocked: boolean): boolean => {
+    if (style === 'arch' && archToDoor(ra, rb, kind)) {
+      if (tryOpenAs(ra, rb, 'door', kind, alwaysUnlocked)) return true;
+      // 扉が収まらない短い共有辺: 閉路は諦める。木辺・サブ室間は連結を優先してアーチのまま開ける
+      if (kind === 'loop') return false;
+    }
+    return tryOpenAs(ra, rb, style, kind, alwaysUnlocked);
+  };
+
+  const tryOpenAs = (ra: PlacedRoom, rb: PlacedRoom, style: ModularEdgeStyle, kind: OpeningKind, alwaysUnlocked: boolean): boolean => {
     const subs = usableEdges(shapeOf(ra), shapeOf(rb)).filter((e) => e.hi - e.lo >= needLen(style) - EPS);
     if (subs.length === 0) return false;
     rng.shuffle(subs);

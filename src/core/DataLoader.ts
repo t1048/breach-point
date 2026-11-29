@@ -826,6 +826,8 @@ function validateModularTemplate(r: Reader, o: Record<string, unknown>): Modular
     archHeight,
     archMargin: r.num(dr, 'archMargin', 'door', 0.1, 2),
     archClearance: r.num(dr, 'archClearance', 'door', 0.8, 5),
+    loopArch: optBool(r, dr, 'loopArch', 'door', false),
+    maxArchPerRoom: dr.maxArchPerRoom === undefined ? 1 : int(r, dr, 'maxArchPerRoom', 'door', 0, 8),
   };
   const doorPassMin = doorWidth + wallThickness + 2 * doorMargin;
 

@@ -69,11 +69,11 @@
   "circulation": {
     "allowedEdges": [
       { "from": "entry", "to": "corridor", "style": "door", "weight": 4 },
-      { "from": "entry", "to": "living_hub", "style": "arch", "weight": 2 },
+      { "from": "entry", "to": "living_hub", "style": "door", "weight": 2 },
       { "from": "entry", "to": "garage", "style": "door", "weight": 1 },
       { "from": "corridor", "to": "corridor", "style": "arch", "weight": 1.5 },
       { "from": "corridor", "to": "stair_core", "style": "door", "weight": 4 },
-      { "from": "corridor", "to": "living_hub", "style": "arch", "weight": 3 },
+      { "from": "corridor", "to": "living_hub", "style": "door", "weight": 3 },
       { "from": "corridor", "to": "wing_private", "style": "door", "weight": 4 },
       { "from": "corridor", "to": "study_office", "style": "door", "weight": 3 },
       { "from": "corridor", "to": "garage", "style": "door", "weight": 1.2 },
@@ -113,7 +113,7 @@
     "swingClearance": 0.35,
     "lockedChance": 0.25,
     "maxLocked": 2,
-    "archWidth": 2.4,
+    "archWidth": 1.7,
     "archHeight": 2.3,
     "archMargin": 0.15,
     "archClearance": 0.9
