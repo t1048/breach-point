@@ -177,6 +177,64 @@ describe('cqbEntry.planEntry', () => {
     expect(new Set(used).size).toBe(4);
   });
 
+  it('never takes a fallback PoD from the opposite side', () => {
+    // 自サイド（左 = x<0）の候補が無く、反対サイドの候補だけが近くにある
+    const fallbackPods: Vec3[] = [
+      { x: 0.6, y: 0, z: 1.1 },
+      { x: 1.3, y: 0, z: 1.9 },
+    ];
+    const plans = planEntry(portal, room, slots4, {
+      // 左半分の全候補が立てない／届かない状況
+      isStandable: (p) => inRoom(p) && p.x > 0,
+      reachable: (_a, b) => b.x > 0,
+      fallbackPods,
+    });
+    for (const p of plans) {
+      expect(toPortalFrame(portal, p.pod).u * p.side).toBeGreaterThan(-0.05);
+    }
+    const left = plans.filter((p) => p.side === -1);
+    expect(left.length).toBeGreaterThan(0);
+    for (const p of left) expect(fallbackPods.some((f) => f.x === p.pod.x && f.z === p.pod.z)).toBe(false);
+  });
+
+  it('prefers a same-side fallback PoD over a closer opposite-side one', () => {
+    const sameSide: Vec3 = { x: -0.4, y: 0, z: 3.5 };
+    const fallbackPods: Vec3[] = [{ x: 0.3, y: 0, z: 1.2 }, sameSide];
+    const plans = planEntry(portal, room, slots4, {
+      isStandable: (p) => inRoom(p) && p.x > 0,
+      reachable: (_a, b) => b.x > 0,
+      fallbackPods,
+    });
+    const l0 = plans.find((p) => p.side === -1 && p.rank === 0)!;
+    expect(l0.pod).toEqual(sameSide);
+  });
+
+  it('routes around an inward-swung door leaf via a deeper waypoint on its own side', () => {
+    // ヒンジ側（左 x=-0.45）から室内へ 1.0m 張り出した扉板。半径込みで x∈[-0.8,-0.1], z∈[0,1.3] を塞ぐ
+    const leafBlocks = (p: XZ): boolean => p.x > -0.8 && p.x < -0.1 && p.z < 1.3;
+    const segClear = (a: XZ, b: XZ): boolean => {
+      for (let i = 0; i <= 40; i++) {
+        const t = i / 40;
+        if (leafBlocks({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t })) return false;
+      }
+      return true;
+    };
+    const plans = planEntry(portal, room, slots4, {
+      isStandable: (p) => inRoom(p) && !leafBlocks(p),
+      reachable: segClear,
+      fallbackPods: [{ x: 0.5, y: 0, z: 1.0 }, { x: 1, y: 0, z: 2 }],
+    });
+    const l1 = plans.find((p) => p.side === -1 && p.rank === 1)!;
+    const pod = toPortalFrame(portal, l1.pod);
+    expect(pod.u).toBeLessThan(-0.8);
+    // 敷居点 → 奥の経由点 → PoD。各区間が扉板に当たらない
+    expect(l1.waypoints.length).toBe(3);
+    for (let i = 1; i < l1.waypoints.length; i++) {
+      expect(segClear(l1.waypoints[i - 1]!, l1.waypoints[i]!)).toBe(true);
+    }
+    for (const w of l1.waypoints) expect(toPortalFrame(portal, w).u * l1.side).toBeGreaterThan(-0.05);
+  });
+
   it('narrow room (halfL < 0.5) skips the wall waypoint for rank0', () => {
     const narrow = cqbRoomFromRoomDef({ x: 0, z: 3, width: 2, depth: 6 }); // halfL = 1 - 0.65 = 0.35
     const plans = planEntry(portal, narrow, slots4, {
