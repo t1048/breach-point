@@ -33,6 +33,14 @@ interface Grenade {
   mesh: THREE.Mesh;
   /** 投擲者 id（'player' または AI の id） */
   thrower: string;
+  /** ケミカルライト（起爆せず、着弾後も光り続ける） */
+  chem?: ChemStick;
+}
+
+/** 投げたケミカルライト */
+interface ChemStick {
+  /** 残り発光時間 s */
+  life: number;
 }
 
 interface Burst {
@@ -125,8 +133,15 @@ export class Flashbang {
   private count: number;
   private readonly gasDef: WeaponDef | null;
   private gasCount: number;
-  /** 構え中の投擲物。flash=フラッシュバン / gas=CS ガス */
-  private mode: 'flash' | 'gas' = 'flash';
+  /** 構え中の投擲物。flash=フラッシュバン / gas=CS ガス / chem=ケミカルライト（容疑者モード） */
+  private mode: 'flash' | 'gas' | 'chem' = 'flash';
+  private readonly chemDef: WeaponDef | null;
+  private chemCount = 0;
+  /** 投げたケミカルライト（新しい順に maxLit 本だけ PointLight で周囲を照らす） */
+  private readonly chems: Grenade[] = [];
+  private readonly chemPool: THREE.PointLight[] = [];
+  private chemGeo: THREE.CylinderGeometry | null = null;
+  private chemMat: THREE.MeshBasicMaterial | null = null;
   private cooldown = 0;
   private isEquipped = false;
   private prevMouse = true; // 構え直後のクリック持ち越しで即投擲しない
@@ -153,6 +168,8 @@ export class Flashbang {
     const gas = weapons.find((w) => w.category === 'throwable' && w.id === 'teargas');
     this.gasDef = tearGas && gas?.throwable ? gas : null;
     this.gasCount = this.gasDef ? this.gasDef.magazineSize : 0;
+    const chem = weapons.find((w) => w.category === 'throwable' && w.id === 'chemlight');
+    this.chemDef = chem?.throwable?.glow ? chem : null;
     this.geo = new THREE.CylinderGeometry(this.cfg.ballRadius, this.cfg.ballRadius, this.cfg.ballRadius * 3, 10);
     this.mat = new THREE.MeshStandardMaterial({ color: 0x2d3a52, roughness: 0.6 });
     this.burstGeo = new THREE.SphereGeometry(1, 12, 8);
@@ -166,22 +183,72 @@ export class Flashbang {
     return this.gasCount;
   }
   get remaining(): number {
-    return this.mode === 'gas' ? this.gasCount : this.count;
+    return this.mode === 'gas' ? this.gasCount : this.mode === 'chem' ? this.chemCount : this.count;
+  }
+
+  /** ケミカルライトの所持数 */
+  get remainingChem(): number {
+    return this.chemCount;
+  }
+
+  /** 光っているケミカルライトの数（テスト・HUD 用） */
+  get activeChemCount(): number {
+    return this.chems.length;
+  }
+
+  /**
+   * ケミカルライトの所持数を設定（容疑者モードで支給）。
+   * 初めて 1 本以上になったとき、周囲を照らす PointLight を maxLit 本だけ確保する（以後ライト数は固定）。
+   */
+  setChemCount(n: number): void {
+    const glow = this.chemDef?.throwable?.glow;
+    this.chemCount = glow ? Math.max(0, Math.floor(n)) : 0;
+    if (glow && this.chemCount > 0 && this.chemPool.length === 0) {
+      for (let i = 0; i < glow.maxLit; i++) {
+        const l = new THREE.PointLight(glow.color, 0, glow.distance, 1.6);
+        l.name = 'chemlight-pool';
+        this.root.add(l);
+        this.chemPool.push(l);
+      }
+      const r = this.chemDef!.throwable!.ballRadius;
+      this.chemGeo = new THREE.CylinderGeometry(r * 0.45, r * 0.45, r * 5, 8).rotateZ(Math.PI / 2);
+      this.chemMat = new THREE.MeshBasicMaterial({ color: glow.color });
+    }
+    if (this.count === 0 && this.gasCount === 0 && this.chemCount === 0 && this.isEquipped) this.setEquipped(false);
+  }
+
+  /**
+   * point がいずれかの光っているケミカルライトの照らす範囲内か。
+   * 容疑者モードで、光の中に立つプレイヤーは SWAT の暗視装置に見つかりやすくなる。
+   */
+  chemLitAt(point: Vec3): boolean {
+    const glow = this.chemDef?.throwable?.glow;
+    if (!glow) return false;
+    const r = glow.distance * 0.6;
+    for (const g of this.chems) {
+      if (!g.chem || g.chem.life <= 0) continue;
+      const dx = g.pos.x - point.x;
+      const dz = g.pos.z - point.z;
+      if (dx * dx + dz * dz > r * r || Math.abs(g.pos.y - point.y) > 2.2) continue;
+      if (hasLineOfSight(this.colliders, { x: g.pos.x, y: g.pos.y + 0.1, z: g.pos.z }, point)) return true;
+    }
+    return false;
   }
 
   /** 所持数を設定（容疑者モードでは 0 = 所持なし） */
   setCount(n: number): void {
     this.count = Math.max(0, Math.floor(n));
-    if (this.count === 0 && this.gasCount === 0 && this.isEquipped) this.setEquipped(false);
+    if (this.count === 0 && this.gasCount === 0 && this.chemCount === 0 && this.isEquipped) this.setEquipped(false);
   }
 
   /** CS ガスの所持数を設定（容疑者モードでは 0 = 所持なし） */
   setGasCount(n: number): void {
     this.gasCount = this.gasDef ? Math.max(0, Math.floor(n)) : 0;
-    if (this.count === 0 && this.gasCount === 0 && this.isEquipped) this.setEquipped(false);
+    if (this.count === 0 && this.gasCount === 0 && this.chemCount === 0 && this.isEquipped) this.setEquipped(false);
   }
   /** 構え中（または次に構える）投擲物の定義 */
   get weapon(): WeaponDef {
+    if (this.mode === 'chem' && this.chemDef) return this.chemDef;
     return this.mode === 'gas' && this.gasDef ? this.gasDef : this.def;
   }
 
@@ -201,6 +268,8 @@ export class Flashbang {
     const mouse = this.input.isPointerLocked && this.input.isMouseDown(0);
     if (this.isEquipped && mouse && !this.prevMouse && this.cooldown <= 0 && this.remaining > 0) this.throwGrenade();
     this.prevMouse = mouse;
+
+    this.updateChems(dt);
 
     for (let i = this.grenades.length - 1; i >= 0; i--) {
       const g = this.grenades[i];
@@ -230,11 +299,39 @@ export class Flashbang {
     this.overlay.update(dt);
   }
 
-  /** 3 キー: 解除 → フラッシュバン → CS ガス → 解除。所持数 0 のものは飛ばす */
+  /** ケミカルライト: 転がして着地させ、新しい順に maxLit 本だけ PointLight を割り当てる。寿命が近づくとフェード */
+  private updateChems(dt: number): void {
+    if (this.chems.length === 0 && this.chemPool.length === 0) return;
+    const glow = this.chemDef?.throwable?.glow;
+    for (let i = this.chems.length - 1; i >= 0; i--) {
+      const g = this.chems[i]!;
+      g.chem!.life -= dt;
+      this.simulate(g, dt);
+      g.mesh.position.copy(g.pos);
+      if (g.chem!.life <= 0) {
+        this.root.remove(g.mesh);
+        this.chems.splice(i, 1);
+      }
+    }
+    for (let i = 0; i < this.chemPool.length; i++) {
+      const l = this.chemPool[i]!;
+      const g = this.chems[this.chems.length - 1 - i];
+      if (!g || !glow) {
+        l.intensity = 0;
+        continue;
+      }
+      l.position.set(g.pos.x, g.pos.y + 0.06, g.pos.z);
+      // 最後の 30 秒で暗くなる
+      l.intensity = glow.intensity * Math.min(1, g.chem!.life / 30);
+    }
+  }
+
+  /** 3 キー: 解除 → フラッシュバン → CS ガス → ケミカルライト → 解除。所持数 0 のものは飛ばす */
   private cycleThrowable(): void {
-    const order: Array<'flash' | 'gas'> = [];
+    const order: Array<'flash' | 'gas' | 'chem'> = [];
     if (this.count > 0) order.push('flash');
     if (this.gasCount > 0) order.push('gas');
+    if (this.chemCount > 0) order.push('chem');
     if (!this.isEquipped) {
       if (order.length === 0) return;
       this.mode = order[0]!;
@@ -258,6 +355,10 @@ export class Flashbang {
   }
 
   private throwGrenade(): void {
+    if (this.mode === 'chem') {
+      this.throwChem();
+      return;
+    }
     const gas = this.mode === 'gas' && this.gasDef?.throwable && this.tearGas ? this.gasDef : null;
     if (this.mode === 'gas' && !gas) return;
     if (gas ? this.gasCount <= 0 : this.count <= 0) return;
@@ -292,6 +393,38 @@ export class Flashbang {
       mesh,
       thrower: 'player',
     });
+  }
+
+  /** ケミカルライトを折って投げる（起爆せず、転がって止まった場所で光り続ける） */
+  private throwChem(): void {
+    const def = this.chemDef;
+    const c = def?.throwable;
+    if (!def || !c?.glow || this.chemCount <= 0 || !this.chemGeo || !this.chemMat) return;
+    this.chemCount--;
+    this.cooldown = 1 / def.fireRate;
+    this.player.getEyePosition(this.eye);
+    const pitch = this.player.pitchRad + c.upwardBiasDeg * DEG2RAD;
+    const yaw = this.player.yawRad;
+    this.fwd.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)).normalize();
+    const pos = this.eye.clone().addScaledVector(this.fwd, SPAWN_FORWARD);
+    if (!hasLineOfSight(this.colliders, this.eye, pos)) pos.copy(this.eye);
+    const mesh = new THREE.Mesh(this.chemGeo, this.chemMat);
+    mesh.name = 'chemlight';
+    mesh.rotation.y = yaw;
+    mesh.position.copy(pos);
+    mesh.raycast = () => {};
+    mesh.userData.noShadow = true;
+    this.root.add(mesh);
+    this.chems.push({
+      pos,
+      vel: this.fwd.clone().multiplyScalar(c.throwSpeed),
+      fuse: Infinity,
+      resting: false,
+      mesh,
+      thrower: 'player',
+      chem: { life: c.glow.durationSec },
+    });
+    if (this.chemCount === 0) this.setEquipped(false);
   }
 
   /**
@@ -516,6 +649,10 @@ export class Flashbang {
     for (const b of this.bursts) (b.mesh.material as THREE.Material).dispose();
     this.bursts.length = 0;
     this.grenades.length = 0;
+    this.chems.length = 0;
+    this.chemPool.length = 0;
+    this.chemGeo?.dispose();
+    this.chemMat?.dispose();
     this.geo.dispose();
     this.mat.dispose();
     this.burstGeo.dispose();

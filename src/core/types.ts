@@ -781,6 +781,22 @@ export interface ThrowableDef {
   afterglowSec: number;
   /** 残光開始時の不透明度 (0〜1) */
   afterglowOpacity: number;
+  /** ケミカルライト: 着弾後に光り続ける（起爆しない） */
+  glow?: ChemGlowDef;
+}
+
+/** ケミカルライトの発光（weapons.json の throwable.glow） */
+export interface ChemGlowDef {
+  /** 発光色（0xRRGGBB） */
+  color: number;
+  /** PointLight の強さ */
+  intensity: number;
+  /** 照らす距離 m（この範囲内にいると SWAT から見えやすい） */
+  distance: number;
+  /** 発光時間 s（これを過ぎるとフェードして消える） */
+  durationSec: number;
+  /** 同時に周囲を照らせる本数（それ以上は棒自体が光るだけ。ライト数を固定してシェーダの作り直しを防ぐ） */
+  maxLit: number;
 }
 
 export interface WeaponDef {

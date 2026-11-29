@@ -615,6 +615,8 @@ class App {
     if (suspect) {
       this.flashbang.setCount(0); // 容疑者は閃光弾・CS ガスを持たない
       this.flashbang.setGasCount(0);
+      // 代わりにケミカルライト（3 キーで構えて投げる。停電中でも周囲を照らせる）
+      this.flashbang.setChemCount(weaponDefs.find((w) => w.id === 'chemlight')?.magazineSize ?? 0);
       // 容疑者モード: 部隊指揮メニュー（Tab / 右クリック）を無効化
       this.input.orderMenuEnabled = false;
       this.input.onOrderMenu = undefined;
@@ -882,6 +884,11 @@ class App {
       suspect ? undefined : () => this.minimapVisibleEnemies(),
     );
     this.minimap.setVisible(false);
+    // 配電盤の位置を両モードのミニマップに表示（落ちていれば赤く点滅）
+    if (this.breakerMesh) {
+      const at = this.breakerMesh.at;
+      this.minimap.breakerProvider = () => ({ x: at.x, z: at.z, floorY: at.room.floorY ?? 0, on: this.power.breaker });
+    }
 
     const seedShareInfo: SeedShareInfo | undefined =
       map.seed !== undefined
@@ -1626,7 +1633,9 @@ class App {
     // 停電中のオプティワンド映像はプレイヤーの暗視装置と同じ世代の暗視画面
     this.optiwand?.setNightMode(dark ? this.nvgCfg[this.nvgGeneration()] : null);
     if (this.swatTeam) {
-      this.swatTeam.setDarkness(dark, this.flashlights.playerLightOn);
+      // ケミカルライトの光の中に立つと、ライトを点けているのと同じく SWAT の暗視装置に見つかりやすい
+      const chemLit = dark && this.flashbang.chemLitAt(eye);
+      this.swatTeam.setDarkness(dark, this.flashlights.playerLightOn || chemLit);
       this.dazzleSayCd = Math.max(0, this.dazzleSayCd - dt);
       for (const [id, cd] of this.dazzleCd) this.dazzleCd.set(id, cd - dt);
       if (dark && this.flashlights.playerLightOn) {

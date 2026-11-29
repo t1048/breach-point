@@ -1413,6 +1413,19 @@ export function validateWeapons(raw: unknown, source = 'weapons'): WeaponDef[] {
         afterglowSec: r.num(t, 'afterglowSec', tp, 0),
         afterglowOpacity: r.num(t, 'afterglowOpacity', tp, 0, 1),
       };
+      if (t.glow !== undefined) {
+        const gp = `${tp}.glow`;
+        const g = r.obj(t.glow, gp);
+        const maxLit = r.num(g, 'maxLit', gp, 1, 6);
+        if (!Number.isInteger(maxLit)) r.fail(`${gp}.maxLit`, '整数が必要です');
+        throwable.glow = {
+          color: r.num(g, 'color', gp, 0, 0xffffff),
+          intensity: r.num(g, 'intensity', gp, 0, 50),
+          distance: r.num(g, 'distance', gp, 0.5, 20),
+          durationSec: r.num(g, 'durationSec', gp, 1, 36000),
+          maxLit,
+        };
+      }
     }
     const moveSpeedMul = r.optNum(e, 'moveSpeedMul', p, 0.3, 2);
     const pellets = r.optNum(e, 'pellets', p, 1, 32);

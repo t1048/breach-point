@@ -416,6 +416,10 @@ export class BriefingScreen {
           [t('ホイール', 'Wheel'), t('ドア段階開閉', 'Incremental Door Open')],
           [t('Space / Space 長押し', 'Space / Hold Space'), t('準備完了（即突入）・投降中の仲間を復帰 / 長押しで投降', 'Ready Up · Rally Surrendered Allies / Hold: Surrender')],
           ['V', t('ライト（停電中に視界を確保。SWAT に位置がバレるが、暗視装置を照らすと目眩まし）', 'Flashlight (see in a blackout; gives you away, but dazzles SWAT night vision)')],
+          [
+            t('3 → 左クリック', '3 → LMB'),
+            t('ケミカルライトを投げる（停電中も落ちた場所の周りを照らし続ける。光の中に立つと SWAT に見つかりやすい）', 'Throw a chem light (keeps lighting the spot in a blackout; standing in its glow makes you easier for SWAT to spot)'),
+          ],
           [t('配電盤で F 長押し', 'Hold F at Breaker'), t('メインブレーカーを落とす / 上げる', 'Cut / Restore the Main Breaker')],
           ['M / ESC', t('マップ切替 / ポーズ・設定', 'Toggle Map / Pause & Settings')],
         ]

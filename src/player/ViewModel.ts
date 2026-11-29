@@ -439,6 +439,7 @@ export class ViewModel {
     else if (style === 'radio') this.buildRadio();
     else if (style === 'flashbang') this.buildFlash();
     else if (style === 'teargas') this.buildGas();
+    else if (style === 'chemlight') this.buildChem();
     else if (style === 'taser') this.buildTaser();
     else if (style === 'pepperball') this.buildPepper();
     else if (style === 'smg' || style === 'suspect_smg') this.buildGun(0.28, 0.16);
@@ -702,6 +703,16 @@ export class ViewModel {
     this.add(new THREE.CylinderGeometry(0.043, 0.043, 0.13, 12), this.metal(0x6882a6), 0, -0.02, -0.16);
     this.add(new THREE.BoxGeometry(0.045, 0.024, 0.045), this.metal(0xb0b8c0), 0, 0.05, -0.16);
     this.buildHand(0.036, -0.075, -0.135);
+  }
+
+  /** ケミカルライト: 折って光らせた細長い緑の棒（自発光）と吊り下げ用のリング */
+  private buildChem(): void {
+    const glow = new THREE.MeshBasicMaterial({ color: 0x78ff66 });
+    this.mats.push(glow);
+    this.add(new THREE.CylinderGeometry(0.009, 0.009, 0.15, 10), glow, 0, 0.0, -0.17);
+    this.add(new THREE.CylinderGeometry(0.0105, 0.0105, 0.018, 10), this.metal(0x2a2f33), 0, 0.083, -0.17);
+    this.add(new THREE.TorusGeometry(0.01, 0.002, 6, 12), this.metal(0x9aa3ab), 0, 0.1, -0.17);
+    this.buildHand(0.02, -0.06, -0.15);
   }
 
   /** CS ガス弾: フラッシュバンより細長いオリーブ色の缶に黄色い帯とピン */
