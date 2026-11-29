@@ -2,6 +2,7 @@ import { getSettings, resetSettings, subscribeSettings, updateSettings, type Gam
 import { isUnlockAll, resetProgression, setUnlockAll, subscribeProgression } from '../rules/Progression';
 import { t } from '../core/i18n';
 import { buildSeedShareUrl, copyToClipboard, KOFI_URL, type SeedShareInfo } from './shareLinks';
+import { createFavoriteButton, type FavoriteButton } from './favoriteButton';
 
 export type PauseMenuMode = 'pause' | 'settings';
 
@@ -259,6 +260,7 @@ export class PauseMenu {
   private unsubSettings: (() => void) | null = null;
   private unsubProgression: (() => void) | null = null;
   private copyTimer: ReturnType<typeof setTimeout> | null = null;
+  private favBtn: FavoriteButton | null = null;
   private resetConfirmTimer: ReturnType<typeof setTimeout> | null = null;
   private resetConfirmArmed = false;
   private resetDoneFlash = false;
@@ -574,7 +576,11 @@ export class PauseMenu {
         });
       });
       this.copySeedBtn = btn;
-      this.footEl.appendChild(btn);
+      const seedBtns = document.createElement('span');
+      seedBtns.style.cssText = 'display:inline-flex;gap:6px;flex-wrap:wrap';
+      this.favBtn = createFavoriteButton(opts.seedInfo, { className: 'cqb-foot-link', compact: true });
+      seedBtns.append(btn, this.favBtn.el);
+      this.footEl.appendChild(seedBtns);
     } else {
       this.footEl.appendChild(document.createElement('span'));
     }
@@ -726,6 +732,8 @@ export class PauseMenu {
 
   dispose(): void {
     if (this.copyTimer) clearTimeout(this.copyTimer);
+    this.favBtn?.dispose();
+    this.favBtn = null;
     if (this.resetConfirmTimer) clearTimeout(this.resetConfirmTimer);
     this.unsubSettings?.();
     this.unsubSettings = null;

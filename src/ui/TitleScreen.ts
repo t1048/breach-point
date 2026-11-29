@@ -2,7 +2,16 @@ import * as THREE from 'three';
 import { HumanoidBody } from '../ai/HumanoidBody';
 import type { AudioEngine } from '../core/Audio';
 import type { StageEntry, Vec3 } from '../core/types';
-import { getLocale, setLocale, onLocaleChange, t, tStageSize, tStageTagline } from '../core/i18n';
+import { getLocale, setLocale, onLocaleChange, t, tMotifLabel, tStageName, tStageSize, tStageTagline } from '../core/i18n';
+import {
+  getFavorites,
+  removeFavorite,
+  subscribeFavorites,
+  MAX_FAVORITES,
+  type SeedFavorite,
+  type FirstClearMemorial,
+} from '../rules/SeedFavorites';
+import { buildSeedShareUrl, copyToClipboard } from './shareLinks';
 import { getSettings, subscribeSettings, updateSettings } from '../core/Settings';
 import { TitleAudio } from './TitleAudio';
 import { PauseMenu } from './PauseMenu';
@@ -33,6 +42,8 @@ export interface TitleScreenOptions {
   initialStageId: string | null;
   /** モード・広さが決まった。ここからマップ生成が始まる */
   onStart: (mode: GameMode, stageId: string) => void;
+  /** お気に入り / 初クリア記念のシードで開始する（共有 URL と同じく解放判定はスキップ） */
+  onStartSeed?: (mode: GameMode, stageId: string, seed: number) => void;
 }
 
 const STYLE_ID = 'title-screen-style';
@@ -82,7 +93,27 @@ const CSS = `
 .tts-loading-text{font:bold 18px sans-serif;letter-spacing:.18em;color:#f2f6fb;text-shadow:0 2px 8px #000}
 .tts-spinner{width:44px;height:44px;border-radius:50%;border:4px solid rgba(255,255,255,.18);border-top-color:#ffd24d;animation:tts-spin .8s linear infinite}
 @keyframes tts-spin{to{transform:rotate(360deg)}}
-@media (max-width:820px){.tts-panel{grid-template-columns:1fr;bottom:44px;gap:10px;padding:10px;max-height:calc(100vh - 220px);overflow:auto}.tts-start{min-height:52px}.tts-hero{top:64px}.tts-kicker{display:none}.tts-sub{letter-spacing:.12em;padding:0 12px}.tts-choice-desc{display:none}.tts-choices{gap:6px}.tts-top{padding:10px 12px}.tts-live{font-size:10px;letter-spacing:.08em}.tts-btn{padding:5px 9px;font-size:11px}}
+.tts-fav-btn{border-color:rgba(255,210,77,.55);color:#ffe9a8}
+.tts-fav{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(3,6,10,.6);pointer-events:auto;z-index:2}
+.tts-fav.on{display:flex}
+.tts-fav-card{width:min(640px,calc(100vw - 32px));max-height:calc(100vh - 80px);overflow:auto;padding:16px 18px;border-radius:12px;background:rgba(10,16,24,.96);border:1px solid rgba(120,160,200,.4);box-shadow:0 18px 50px rgba(0,0,0,.7);user-select:text}
+.tts-fav-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.tts-fav-title{font:bold 18px sans-serif;color:#f4f8fc}
+.tts-fav-sec{font:bold 12px sans-serif;letter-spacing:.12em;color:#9fb2c6;margin:12px 0 6px}
+.tts-fav-list{display:flex;flex-direction:column;gap:6px}
+.tts-fav-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;background:rgba(25,37,52,.85);border:1px solid #34495f;min-width:0}
+.tts-fav-row.memorial{border-color:rgba(255,210,77,.55);background:linear-gradient(90deg,rgba(255,210,77,.13),rgba(25,37,52,.85))}
+.tts-fav-row.empty{border-style:dashed;color:#7f93a8;font-size:12.5px}
+.tts-fav-tag{flex:none;font:bold 10.5px monospace;letter-spacing:.08em;padding:2px 6px;border-radius:3px;color:#0a121a}
+.tts-fav-info{flex:1;min-width:0;display:flex;flex-direction:column}
+.tts-fav-name{font:bold 14px sans-serif;color:#f4f8fc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tts-fav-meta{font:11.5px monospace;color:#9fb2c6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tts-fav-acts{flex:none;display:flex;gap:6px}
+.tts-fav-acts button{padding:5px 9px;border-radius:6px;border:1px solid rgba(120,160,200,.35);background:rgba(18,28,40,.9);color:#dce6f2;font:bold 12px sans-serif;cursor:pointer}
+.tts-fav-acts button:hover{background:rgba(36,54,76,.95);border-color:#7fb4ec}
+.tts-fav-acts button.play{background:linear-gradient(180deg,#ffe07a,#f2b630);color:#0a121a;border:none}
+.tts-fav-hint{font:12px/1.5 sans-serif;color:#7f93a8;margin-top:10px}
+@media (max-width:820px){.tts-fav-row{flex-wrap:wrap}.tts-fav-acts{width:100%;justify-content:flex-end}.tts-panel{grid-template-columns:1fr;bottom:44px;gap:10px;padding:10px;max-height:calc(100vh - 220px);overflow:auto}.tts-start{min-height:52px}.tts-hero{top:64px}.tts-kicker{display:none}.tts-sub{letter-spacing:.12em;padding:0 12px}.tts-choice-desc{display:none}.tts-choices{gap:6px}.tts-top{padding:10px 12px}.tts-live{font-size:10px;letter-spacing:.08em}.tts-btn{padding:5px 9px;font-size:11px}}
 `;
 
 // ---------------------------------------------------------------------------
@@ -1121,6 +1152,11 @@ export class TitleScreen {
   private readonly loadingEl = document.createElement('div');
   private readonly loadingText = document.createElement('div');
   private readonly tickerTrack = document.createElement('div');
+  private readonly favBtn = document.createElement('button');
+  private readonly favEl = document.createElement('div');
+  private readonly favCard = document.createElement('div');
+  private readonly unsubFav: () => void;
+  private copyTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly staticTexts: (() => void)[] = [];
   private readonly sceneView: StandoffScene;
   private readonly renderer: THREE.WebGLRenderer;
@@ -1246,7 +1282,15 @@ export class TitleScreen {
       }
     });
     this.staticTexts.push(renderSound);
-    topBtns.append(soundBtn, settingsBtn, langBtn);
+    this.favBtn.type = 'button';
+    this.favBtn.className = 'tts-btn tts-fav-btn';
+    this.favBtn.dataset.action = 'favorites';
+    this.favBtn.addEventListener('click', () => {
+      if (this.disposed || this.loading) return;
+      this.audio?.unlock();
+      this.openFavorites();
+    });
+    topBtns.append(this.favBtn, soundBtn, settingsBtn, langBtn);
     top.append(live, topBtns);
 
     const hero = document.createElement('div');
@@ -1293,7 +1337,14 @@ export class TitleScreen {
     this.loadingText.className = 'tts-loading-text';
     this.loadingEl.append(spinner, this.loadingText);
 
-    this.root.append(top, hero, panel, ticker, this.loadingEl);
+    this.favEl.className = 'tts-fav';
+    this.favCard.className = 'tts-fav-card';
+    this.favEl.appendChild(this.favCard);
+    this.favEl.addEventListener('click', (e) => {
+      if (e.target === this.favEl) this.closeFavorites();
+    });
+
+    this.root.append(top, hero, panel, ticker, this.favEl, this.loadingEl);
     parent.appendChild(this.root);
 
     const renderTexts = (): void => {
@@ -1319,6 +1370,8 @@ export class TitleScreen {
       this.renderModes();
       this.renderSizes();
       this.renderStartLabel();
+      this.renderFavButton();
+      if (this.favoritesOpen) this.renderFavorites();
       for (const f of this.staticTexts) if (f !== renderTexts) f();
     };
     this.staticTexts.push(renderTexts);
@@ -1333,6 +1386,12 @@ export class TitleScreen {
       this.renderModes();
       this.renderSizes();
       this.renderStartLabel();
+    });
+
+    this.unsubFav = subscribeFavorites(() => {
+      if (this.disposed) return;
+      this.renderFavButton();
+      if (this.favoritesOpen) this.renderFavorites();
     });
 
     this.loadStages();
@@ -1352,6 +1411,7 @@ export class TitleScreen {
         this.ensureValidStageSelection();
         this.renderSizes();
         this.renderStartLabel();
+        if (this.favoritesOpen) this.renderFavorites();
       },
       (err: unknown) => {
         if (this.disposed) return;
@@ -1529,19 +1589,197 @@ export class TitleScreen {
     if (this.disposed || this.loading || !this.stageId) return;
     if (this.mode === 'suspect' && !isSuspectModeUnlocked()) return;
     if (!isStageUnlocked(this.mode, this.stageId)) return;
+    const mode = this.mode;
+    const stageId = this.stageId;
+    this.beginLoading(() => this.opts.onStart(mode, stageId));
+  };
+
+  private beginLoading(run: () => void): void {
     this.audio?.unlock();
     this.loading = true;
     this.loadingEl.classList.add('on');
     this.renderStartLabel();
-    const mode = this.mode;
-    const stageId = this.stageId;
     // 「生成中」を一度描画してから重いマップ生成に入る
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
-        if (!this.disposed) this.opts.onStart(mode, stageId);
+        if (!this.disposed) run();
       }),
     );
-  };
+  }
+
+  // ---- お気に入りマップ / 初クリア記念 ----
+
+  private favoritesOpen = false;
+
+  private renderFavButton(): void {
+    const n = getFavorites().favorites.length;
+    this.favBtn.textContent = n > 0 ? t(`★ お気に入りマップ (${n})`, `★ Favorite Maps (${n})`) : t('★ お気に入りマップ', '★ Favorite Maps');
+  }
+
+  private openFavorites(): void {
+    this.favoritesOpen = true;
+    this.renderFavorites();
+    this.favEl.classList.add('on');
+    this.favCard.querySelector<HTMLButtonElement>('button')?.focus();
+  }
+
+  private closeFavorites(): void {
+    this.favoritesOpen = false;
+    this.favEl.classList.remove('on');
+  }
+
+  private playSeed(entry: SeedFavorite): void {
+    if (this.disposed || this.loading) return;
+    const onStartSeed = this.opts.onStartSeed;
+    if (!onStartSeed) return;
+    this.closeFavorites();
+    this.beginLoading(() => onStartSeed(entry.mode, entry.stage, entry.seed));
+  }
+
+  private renderFavorites(): void {
+    const card = this.favCard;
+    card.innerHTML = '';
+    const state = getFavorites();
+
+    const head = document.createElement('div');
+    head.className = 'tts-fav-head';
+    const title = document.createElement('div');
+    title.className = 'tts-fav-title';
+    title.textContent = t('★ お気に入りマップ', '★ Favorite Maps');
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'tts-btn';
+    close.dataset.action = 'close-favorites';
+    close.textContent = t('✕ 閉じる (Esc)', '✕ Close (Esc)');
+    close.addEventListener('click', () => this.closeFavorites());
+    head.append(title, close);
+    card.appendChild(head);
+
+    const memSec = document.createElement('div');
+    memSec.className = 'tts-fav-sec';
+    memSec.textContent = t('🏅 初クリア記念（自動保存）', '🏅 FIRST CLEAR KEEPSAKES (AUTO-SAVED)');
+    card.appendChild(memSec);
+    const memList = document.createElement('div');
+    memList.className = 'tts-fav-list';
+    for (const mode of ['swat', 'suspect'] as const) {
+      const m = state.firstClears[mode];
+      if (m) {
+        memList.appendChild(this.favRow(m, true));
+      } else {
+        const empty = document.createElement('div');
+        empty.className = 'tts-fav-row empty';
+        empty.appendChild(this.modeTag(mode));
+        const txt = document.createElement('span');
+        txt.textContent =
+          mode === 'suspect'
+            ? t('容疑者モードを初めてクリアしたマップがここに残ります', 'Your first Suspect-mode clear will be kept here')
+            : t('SWAT モードを初めてクリアしたマップがここに残ります', 'Your first SWAT-mode clear will be kept here');
+        empty.appendChild(txt);
+        memList.appendChild(empty);
+      }
+    }
+    card.appendChild(memList);
+
+    const favSec = document.createElement('div');
+    favSec.className = 'tts-fav-sec';
+    favSec.textContent = t(
+      `★ お気に入り (${state.favorites.length}/${MAX_FAVORITES})`,
+      `★ FAVORITES (${state.favorites.length}/${MAX_FAVORITES})`,
+    );
+    card.appendChild(favSec);
+    const favList = document.createElement('div');
+    favList.className = 'tts-fav-list';
+    if (state.favorites.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'tts-fav-row empty';
+      empty.textContent = t('まだ登録されていません', 'No favorites yet');
+      favList.appendChild(empty);
+    }
+    for (const f of state.favorites) favList.appendChild(this.favRow(f, false));
+    card.appendChild(favList);
+
+    const hint = document.createElement('div');
+    hint.className = 'tts-fav-hint';
+    hint.textContent = t(
+      'ブリーフィング・ポーズメニュー・リザルト画面の「☆ お気に入り」で、今のマップ（シード）を登録できます。お気に入りから始めた場合は同じ間取りがそのまま生成されます。',
+      'Use "☆ Favorite" on the briefing, pause menu, or results screen to save the current map seed. Starting from a favorite regenerates the exact same layout.',
+    );
+    card.appendChild(hint);
+  }
+
+  private modeTag(mode: GameMode): HTMLElement {
+    const tag = document.createElement('span');
+    tag.className = 'tts-fav-tag';
+    tag.textContent = mode === 'suspect' ? 'SUSPECT' : 'SWAT';
+    tag.style.background = MODE_COLORS[mode];
+    return tag;
+  }
+
+  private favRow(entry: SeedFavorite | FirstClearMemorial, memorial: boolean): HTMLElement {
+    const row = document.createElement('div');
+    row.className = memorial ? 'tts-fav-row memorial' : 'tts-fav-row';
+    row.dataset.mode = entry.mode;
+    row.dataset.seed = String(entry.seed);
+    row.appendChild(this.modeTag(entry.mode));
+
+    const info = document.createElement('div');
+    info.className = 'tts-fav-info';
+    const name = document.createElement('div');
+    name.className = 'tts-fav-name';
+    const st = this.stages.find((s) => s.id === entry.stage);
+    const stageLabel = st ? (st.size ? tStageSize(st.id, st.size) : tStageName(st.id, st.name)) : entry.stage;
+    const motif = entry.motif ? tMotifLabel(entry.motif, entry.motif) : '';
+    name.textContent = motif ? `${stageLabel} · ${motif}` : stageLabel;
+    const meta = document.createElement('div');
+    meta.className = 'tts-fav-meta';
+    const parts = [`SEED ${entry.seed}`];
+    if (memorial && 'rank' in entry && entry.rank) parts.push(`RANK ${entry.rank}`);
+    if (entry.savedAt > 0) parts.push(new Date(entry.savedAt).toLocaleDateString(getLocale() === 'en' ? 'en-US' : 'ja-JP'));
+    meta.textContent = parts.join('  ·  ');
+    info.append(name, meta);
+    row.appendChild(info);
+
+    const acts = document.createElement('div');
+    acts.className = 'tts-fav-acts';
+    if (this.opts.onStartSeed) {
+      const play = document.createElement('button');
+      play.type = 'button';
+      play.className = 'play';
+      play.dataset.action = 'play-favorite';
+      play.textContent = entry.mode === 'suspect' ? t('▶ 籠城', '▶ Hold') : t('▶ 出動', '▶ Deploy');
+      play.addEventListener('click', () => this.playSeed(entry));
+      acts.appendChild(play);
+    }
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.dataset.action = 'copy-favorite';
+    copy.textContent = '📋';
+    copy.title = t('シードURLをコピー', 'Copy seed URL');
+    copy.addEventListener('click', () => {
+      void copyToClipboard(buildSeedShareUrl(entry)).then((ok) => {
+        if (!ok || this.disposed) return;
+        copy.textContent = '✓';
+        if (this.copyTimer) clearTimeout(this.copyTimer);
+        this.copyTimer = setTimeout(() => {
+          copy.textContent = '📋';
+        }, 1600);
+      });
+    });
+    acts.appendChild(copy);
+    if (!memorial) {
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.dataset.action = 'remove-favorite';
+      del.textContent = '✕';
+      del.title = t('お気に入りから外す', 'Remove from favorites');
+      del.addEventListener('click', () => {
+        if (!this.disposed) removeFavorite(entry);
+      });
+      acts.appendChild(del);
+    }
+    row.appendChild(acts);
+    return row;
+  }
 
   /** 生成に失敗したときなど、選択画面へ戻す */
   cancelLoading(): void {
@@ -1556,6 +1794,13 @@ export class TitleScreen {
       if (e.code === 'Escape') {
         e.preventDefault();
         this.settingsMenu.hide();
+      }
+      return;
+    }
+    if (this.favoritesOpen) {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        this.closeFavorites();
       }
       return;
     }
@@ -1606,6 +1851,8 @@ export class TitleScreen {
     this.unsubLocale();
     this.unsubSound();
     this.unsubProg();
+    this.unsubFav();
+    if (this.copyTimer) clearTimeout(this.copyTimer);
     this.settingsMenu.dispose();
     this.titleAudio.dispose();
     this.sceneView.onShot = null;

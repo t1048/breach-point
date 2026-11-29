@@ -12,6 +12,8 @@ import { isEn, t, tRoeLabel, tStageDesc, tStageName } from '../core/i18n';
 import type { TextureLibrary } from '../world/Materials';
 import { UnlockShowcase } from './UnlockShowcase';
 import { buildSeedShareUrl, copyToClipboard, KOFI_URL, type SeedShareInfo } from './shareLinks';
+import { createFavoriteButton } from './favoriteButton';
+import type { FirstClearMemorial } from '../rules/SeedFavorites';
 
 const ROW_STYLE = 'display:flex;justify-content:space-between;gap:24px;padding:2px 0';
 
@@ -95,8 +97,11 @@ export class ResultScreen {
     private readonly options?: ResultScreenOptions,
   ) {}
 
-  /** report 指定時（容疑者モード）は RoE スコアの代わりにその内容を表示する。reward 指定時は XP・レベルアップ・新規解放を表示。 */
-  show(failed = false, report?: ResultReport, reward?: ProgressionReward): void {
+  /**
+   * report 指定時（容疑者モード）は RoE スコアの代わりにその内容を表示する。reward 指定時は XP・レベルアップ・新規解放を表示。
+   * memorial 指定時は「初クリア記念にこのマップを保存した」旨を表示する。
+   */
+  show(failed = false, report?: ResultReport, reward?: ProgressionReward, memorial?: FirstClearMemorial | null): void {
     if (this.el || this.disposed) return;
     const b = this.roe.board;
     const el = document.createElement('div');
@@ -142,6 +147,10 @@ export class ResultScreen {
     rank.style.cssText = `font:bold 30px sans-serif;color:${report ? report.rankColor : failed ? '#ff6b6b' : '#ffd24d'}`;
     summary.append(score, rank);
     panel.appendChild(summary);
+
+    if (memorial) {
+      panel.appendChild(this.buildMemorialBox(memorial));
+    }
 
     if (reward) {
       panel.appendChild(this.buildProgressionBox(reward));
@@ -246,6 +255,13 @@ export class ResultScreen {
         if (timer) clearTimeout(timer);
       });
       shareBar.appendChild(copyBtn);
+      const fav = createFavoriteButton(seedInfo, {
+        compact: true,
+        style:
+          'padding:6px 11px;font:12px sans-serif;color:#cfe2f5;background:#1b2633;border:1px solid #3c526b;border-radius:5px;cursor:pointer',
+      });
+      this.cleanups.push(() => fav.dispose());
+      shareBar.appendChild(fav.el);
     }
 
     const kofi = document.createElement('a');
@@ -323,6 +339,27 @@ export class ResultScreen {
         if (!this.disposed) btn.focus();
       }, this.options?.playUnlockSound);
     }
+  }
+
+  private buildMemorialBox(m: FirstClearMemorial): HTMLElement {
+    const box = document.createElement('div');
+    box.dataset.role = 'first-clear-memorial';
+    box.style.cssText =
+      'margin-bottom:14px;padding:10px 14px;background:linear-gradient(90deg,rgba(255,210,77,.16),rgba(255,210,77,.04));border:1px solid rgba(255,210,77,.6);border-radius:7px';
+    const head = document.createElement('div');
+    head.textContent =
+      m.mode === 'suspect'
+        ? t('🏅 容疑者モード 初クリア！', '🏅 First Suspect Mode Clear!')
+        : t('🏅 SWAT モード 初クリア！', '🏅 First SWAT Mode Clear!');
+    head.style.cssText = 'font:bold 15px sans-serif;color:#ffd24d;margin-bottom:3px';
+    const body = document.createElement('div');
+    body.textContent = t(
+      `記念にこのマップ（SEED ${m.seed}）を保存しました。タイトル画面の「★ お気に入りマップ」からいつでも同じ間取りで遊べます。`,
+      `This map (SEED ${m.seed}) has been saved as a keepsake. Replay it anytime from "★ Favorite Maps" on the title screen.`,
+    );
+    body.style.cssText = 'font:12.5px/1.5 sans-serif;color:#f3e6bd';
+    box.append(head, body);
+    return box;
   }
 
   private buildProgressionBox(reward: ProgressionReward): HTMLElement {
