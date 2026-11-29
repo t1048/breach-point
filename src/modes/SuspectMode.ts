@@ -86,7 +86,7 @@ export function prepareSuspectMode(map: MapData): SuspectModeSetup {
       `突入から ${holdMin} 分間持ちこたえるか、SWAT を全員無力化せよ。` +
       '武器は改造フルオート拳銃のみ。' +
       `建物の規模に合わせて予備マガジン ${loadout.reserveMagazines} 本・トラップ部材 ${loadout.trapKits} 個${medJa}を持ち込んでいる。` +
-      '突入前の交渉で時間を稼いだり、人質と防弾チョッキ・弾薬を交換できる。' +
+      '突入前の交渉で時間を稼いだり、人質と防弾ベスト（着ていれば一段階上へ強化）・弾薬を交換できる。' +
       'ドアを施錠（F 長押し）、窓を板で塞ぎ（窓の前で F 長押し）、ドアにトラップを仕掛けろ（C でしゃがんだ状態で F 長押し）。時間を稼げば仲間が補強・武器改造を進める。' +
       '人質を盾にもできる（民間人の前で F 長押し）が、人質は暴れて振りほどこうとし、SWAT はペッパーボールで盾ごと崩してくる。',
     'You are a barricaded suspect. ' +
@@ -95,7 +95,7 @@ export function prepareSuspectMode(map: MapData): SuspectModeSetup {
       `Hold out for ${holdMin} minutes after the breach, or neutralize all SWAT officers. ` +
       'Your only weapon is a modded auto pistol. ' +
       `Sized to the building, you brought ${loadout.reserveMagazines} spare magazines, ${loadout.trapKits} trap kits${medEn}. ` +
-      'Negotiate before the breach to buy time, or trade hostages for body armor and ammo. ' +
+      'Negotiate before the breach to buy time, or trade hostages for body armor (or a one-tier vest upgrade) and ammo. ' +
       'Lock doors (Hold F), board up windows (Hold F at a window), and rig door traps (Crouch with C, then Hold F). Buying time lets your accomplices craft traps and upgrade weapons. ' +
       'You can also take a hostage as a human shield (Hold F near a civilian), but they will struggle to break free and SWAT will use pepperballs to disrupt your grip.',
   );

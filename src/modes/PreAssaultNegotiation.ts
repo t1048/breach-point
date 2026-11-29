@@ -2,7 +2,7 @@ import type { Civilian } from '../ai/Civilian';
 import type { Suspect } from '../ai/Suspect';
 import { SuspectState } from '../core/events';
 import { t, tRoomName } from '../core/i18n';
-import type { SuspectAlertConfig } from '../core/types';
+import type { SuspectAlertConfig, VestTier } from '../core/types';
 import { negotiationAlertBaseline, type NegotiationAlertInfo } from '../ai/SuspectAlert';
 import type {
   NegotiationLine,
@@ -44,11 +44,12 @@ export interface SuspectNegotiationContext {
   /** 交渉決裂: 準備時間を短縮して即突入 */
   breakdown(): void;
   prepSec(): number;
-  /** 防弾チョッキを渡す（耐久値は player.json の armor.suspectVest） */
-  giveArmor(): void;
-  hasArmor(): boolean;
-  /** 防弾チョッキの仕様（説明文を設定値から作るため） */
-  vestSpec(): { durability: number; absorbPct: number; speedMul: number; footstepRadiusMul: number; leanSpeedMul: number };
+  /** いま着ている防弾ベストの段階（未着用は 'none'。ブリーフィングのロードアウトで決まる） */
+  vestTier(): VestTier;
+  /** 指定段階の防弾ベストに新品で着替える（仕様は player.json の armor.vests.suspect） */
+  equipVestTier(tier: UpgradeVestTier): void;
+  /** 防弾ベストの段階ごとの仕様（説明文を設定値から作るため） */
+  vestSpec(tier: UpgradeVestTier): { durability: number; absorbPct: number; speedMul: number; footstepRadiusMul: number; leanSpeedMul: number };
   giveMagazines(n: number): void;
   /** 救急キットを n 個渡す（容疑者モードだけ） */
   giveMedkit(n: number): void;
@@ -81,10 +82,38 @@ export interface SuspectNegotiationContext {
   power?: NegotiationPowerCtl;
 }
 
+export type UpgradeVestTier = Exclude<VestTier, 'none'>;
+
+/**
+ * 人質と交換で受け取る防弾ベストの段階。
+ * 持っていなければ軽量、持っていれば一段階上（重装ならそれ以上は無い = null）。
+ */
+export function nextVestTier(tier: VestTier): UpgradeVestTier | null {
+  switch (tier) {
+    case 'none':
+      return 'light';
+    case 'light':
+      return 'standard';
+    case 'standard':
+      return 'heavy';
+    case 'heavy':
+      return null;
+  }
+}
+
+const vestTierName = (tier: VestTier): string =>
+  tier === 'light'
+    ? t('軽量ベスト', 'Light Vest')
+    : tier === 'standard'
+      ? t('標準ベスト', 'Standard Vest')
+      : tier === 'heavy'
+        ? t('重装ベスト', 'Heavy Vest')
+        : t('ベストなし', 'No Vest');
+
 const FATIGUE_COLORS = ['#5cd67d', '#f2c14e', '#ff5555'] as const;
 
 /**
- * 時間稼ぎ・水食料の要求・人質交換（防弾チョッキ / 弾薬 / 時間）・脅迫。
+ * 時間稼ぎ・水食料の要求・人質交換（防弾ベスト強化 / 弾薬 / 時間）・脅迫。
  * SWAT 側の「忍耐」が 0 になると交渉決裂で即突入。人質を手放すほど盾が減るトレードオフ。
  */
 export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): NegotiationScenario {
@@ -105,6 +134,8 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Negotia
   let rallyCount = 0;
   let suppliesReceived = false;
   let medkitReceived = false;
+  /** 防弾ベストの交換は 1 回だけ（強化を重ねて一気に重装まで上げることはできない） */
+  let vestTraded = false;
   const activeAllies = (): Suspect[] =>
     ctx.allies().filter((s) => s.alive && s.state !== SuspectState.SURRENDER && s.state !== SuspectState.ARRESTED);
   const teamMorale = (): number => {
@@ -420,44 +451,75 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Negotia
     {
       group: 'trade',
       icon: '🦺',
-      label: t('人質と交換: 防弾チョッキ', 'Trade Hostage: Body Armor'),
+      // ブリーフィングでベストを着替えると段階が変わるので、表示文は開くたびに作り直す
+      get label(): string {
+        const cur = ctx.vestTier();
+        const next = nextVestTier(cur);
+        if (cur === 'none' || next === null) return t('人質と交換: 防弾ベスト', 'Trade Hostage: Body Armor');
+        return t(`人質と交換: ベスト強化（→${vestTierName(next)}）`, `Trade Hostage: Armor Upgrade (→ ${vestTierName(next)})`);
+      },
       lockedReason:
         ctx.unlockedCards?.trade_vest === false ? t(`容疑者 Lv.${unlockLevel('suspect', 'neg:trade_vest')} で解放`, `Unlocks at Suspect Lv.${unlockLevel('suspect', 'neg:trade_vest')}`) : undefined,
-      desc: (() => {
-        const v = ctx.vestSpec();
+      get desc(): string {
+        const cur = ctx.vestTier();
+        const next = nextVestTier(cur);
+        if (next === null) {
+          return t('すでに最も硬い重装ベストを着ている。これ以上の防弾ベストは無い', 'You already wear the heaviest vest. There is nothing better to ask for.');
+        }
+        const v = ctx.vestSpec(next);
         const move = Math.round((1 - v.speedMul) * 100);
         const noise = Math.round((v.footstepRadiusMul - 1) * 100);
-        return t(
-          `被弾ダメージの ${v.absorbPct}% を肩代わり（耐久 ${v.durability}）。重いので移動 −${move}%・足音が ${noise}% 遠くまで届き・リーンが遅くなる。人質を手放すので盾が減り、仲間も動揺する`,
-          `Absorbs ${v.absorbPct}% of incoming damage (${v.durability} durability). Heavy: move -${move}%, footsteps carry ${noise}% farther, slower leaning. Costs a hostage and shakes crew morale.`,
+        const head =
+          cur === 'none'
+            ? t(`${vestTierName(next)}を受け取る。`, `Receive a ${vestTierName(next)}. `)
+            : t(`${vestTierName(cur)}を${vestTierName(next)}に交換する（新品）。`, `Swap your ${vestTierName(cur)} for a fresh ${vestTierName(next)}. `);
+        const weight =
+          move > 0 || noise > 0
+            ? t(`移動 −${move}%・足音が ${noise}% 遠くまで届く。`, `Move -${move}%, footsteps carry ${noise}% farther. `)
+            : '';
+        return (
+          head +
+          t(
+            `被弾ダメージの ${v.absorbPct}% を肩代わり（耐久 ${v.durability}）。${weight}人質を手放すので盾が減り、仲間も動揺する`,
+            `Absorbs ${v.absorbPct}% of incoming damage (${v.durability} durability). ${weight}Costs a hostage and shakes crew morale.`,
+          )
         );
-      })(),
+      },
       effects: () => {
-        const v = ctx.vestSpec();
+        const next = nextVestTier(ctx.vestTier());
+        if (next === null) return { gain: [], cost: [] };
+        const v = ctx.vestSpec(next);
+        const move = Math.round((1 - v.speedMul) * 100);
+        const noise = Math.round((v.footstepRadiusMul - 1) * 100);
         return {
-          gain: [t('防弾チョッキ', 'Body Armor'), t('忍耐 +8', 'Patience +8')],
+          gain: [t(`${vestTierName(next)}（耐久 ${v.durability}）`, `${vestTierName(next)} (${v.durability} dur.)`), t('忍耐 +8', 'Patience +8')],
           cost: [
             ...hostageCost(),
-            t(`移動 −${Math.round((1 - v.speedMul) * 100)}%`, `Move -${Math.round((1 - v.speedMul) * 100)}%`),
-            t(
-              `足音 +${Math.round((v.footstepRadiusMul - 1) * 100)}%・リーン遅く`,
-              `Footsteps +${Math.round((v.footstepRadiusMul - 1) * 100)}%, slower lean`,
-            ),
+            ...(move > 0 ? [t(`移動 −${move}%`, `Move -${move}%`)] : []),
+            ...(noise > 0 ? [t(`足音 +${noise}%・リーン遅く`, `Footsteps +${noise}%, slower lean`)] : []),
           ],
         };
       },
       disabledReason: () =>
-        needHostage() ?? (ctx.hasArmor() ? t('すでに防弾チョッキを受け取った', 'Already received body armor') : null),
-      run: () =>
-        trade(
-          t('防弾チョッキ', 'Body Armor'),
-          () => ctx.giveArmor(),
+        needHostage() ??
+        (vestTraded
+          ? t('防弾ベストはもう受け取った', 'Already received body armor')
+          : nextVestTier(ctx.vestTier()) === null
+            ? t('すでに重装ベストを着ている', 'Already wearing the heaviest vest')
+            : null),
+      run: () => {
+        const next = nextVestTier(ctx.vestTier())!;
+        vestTraded = true;
+        return trade(
+          vestTierName(next),
+          () => ctx.equipVestTier(next),
           +8,
           t(
             '交渉人「……いいだろう。玄関前に置く。人質を先に出せ」',
             'Negotiator: "...Fine. Leaving it by the front door. Send the hostage out first."',
           ),
-        ),
+        );
+      },
     },
     {
       group: 'trade',
