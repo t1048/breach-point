@@ -12,12 +12,7 @@ import type { SwatSpawn, SwatTeam } from './SwatTeam';
 import { indoorFloorArea } from '../rules/MissionRoster';
 import { suspectLoadout, type SuspectLoadout } from './SuspectLoadout';
 
-/** ゲームモード: swat = 通常（SWAT 隊長として突入）、suspect = 容疑者として籠城し SWAT と戦う */
-export type GameMode = 'swat' | 'suspect';
-
-export function parseGameMode(v: string | null | undefined): GameMode {
-  return v === 'suspect' ? 'suspect' : 'swat';
-}
+export { parseGameMode, type GameMode } from './gameMode';
 
 /** 容疑者モードのルール定数。人数は MissionRoster（両モード共通）が決める。 */
 export const SUSPECT_MODE = {

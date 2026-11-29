@@ -1,4 +1,5 @@
 import { getSettings, resetSettings, subscribeSettings, updateSettings, type GameSettings, type Locale } from '../core/Settings';
+import { GRAPHICS_QUALITIES, QUALITY_PROFILES, type GraphicsQuality } from '../core/GraphicsQuality';
 import { isUnlockAll, setUnlockAll, subscribeProgression } from '../rules/Progression';
 import { resetSaveData } from '../rules/resetSaveData';
 import { t } from '../core/i18n';
@@ -293,6 +294,9 @@ export class PauseMenu {
   private readonly volInput: HTMLInputElement;
   private readonly volValEl: HTMLSpanElement;
   private readonly muteBtn: HTMLButtonElement;
+  private readonly qualityLabelEl: HTMLSpanElement;
+  private readonly qualityBtns = new Map<GraphicsQuality, HTMLButtonElement>();
+  private readonly qualityNoteEl: HTMLDivElement;
   private readonly aoLabelEl: HTMLSpanElement;
   private readonly aoBtn: HTMLButtonElement;
   private readonly shadowLabelEl: HTMLSpanElement;
@@ -454,6 +458,27 @@ export class PauseMenu {
     });
     volRow.ctrl.append(this.volInput, this.volValEl, this.muteBtn);
     sec.appendChild(volRow.row);
+
+    // 画質プリセット（AO / 影もプリセットの既定へ揃える。個別の切り替えはこの下の行で上書きできる）
+    const qualityRow = this.makeRow();
+    this.qualityLabelEl = qualityRow.label;
+    const qualitySeg = document.createElement('div');
+    qualitySeg.className = 'cqb-seg';
+    for (const q of GRAPHICS_QUALITIES) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.addEventListener('click', () => {
+        const p = QUALITY_PROFILES[q];
+        updateSettings({ graphicsQuality: q, aoEnabled: p.ao, shadowsEnabled: p.shadows });
+      });
+      this.qualityBtns.set(q, btn);
+      qualitySeg.appendChild(btn);
+    }
+    qualityRow.ctrl.append(qualitySeg);
+    sec.appendChild(qualityRow.row);
+    this.qualityNoteEl = document.createElement('div');
+    this.qualityNoteEl.style.cssText = 'font-size:11px;line-height:1.4;color:rgba(200,214,230,.6);margin:-2px 0 4px';
+    sec.appendChild(this.qualityNoteEl);
 
     // AO
     const aoRow = this.makeRow();
@@ -675,6 +700,17 @@ export class PauseMenu {
     this.invertLabelEl.textContent = t('Y軸反転', 'Invert Y-Axis');
     this.fovLabelEl.textContent = t('視野角 (FOV)', 'Field of View (FOV)');
     this.volLabelEl.textContent = t('マスター音量', 'Master Volume');
+    this.qualityLabelEl.textContent = t('画質', 'Graphics Quality');
+    const qualityNames: Record<GraphicsQuality, string> = {
+      low: t('低', 'Low'),
+      medium: t('中', 'Medium'),
+      high: t('高', 'High'),
+    };
+    for (const [q, btn] of this.qualityBtns) btn.textContent = qualityNames[q];
+    this.qualityNoteEl.textContent = t(
+      '動作が重い PC は「低」へ。ライトの数・アンチエイリアス・解像度の上限は次の出動から反映されます',
+      'Choose Low on slower PCs. Light count, anti-aliasing and resolution cap apply from the next deployment',
+    );
     this.aoLabelEl.textContent = t('アンビエントオクルージョン (AO)', 'Ambient Occlusion (AO)');
     this.shadowLabelEl.textContent = t('リアルタイム影', 'Shadows');
     this.langLabelEl.textContent = t('言語 / Language', 'Language');
@@ -715,6 +751,8 @@ export class PauseMenu {
 
     this.muteBtn.textContent = s.muted ? t('🔇 ミュート中', '🔇 Muted') : t('🔊 音声あり', '🔊 Sound');
     this.muteBtn.className = `cqb-toggle-btn${s.muted ? ' warn' : ' active'}`;
+
+    for (const [q, btn] of this.qualityBtns) btn.className = s.graphicsQuality === q ? 'active' : '';
 
     this.aoBtn.textContent = s.aoEnabled ? 'ON' : 'OFF';
     this.aoBtn.className = `cqb-toggle-btn${s.aoEnabled ? ' active' : ''}`;

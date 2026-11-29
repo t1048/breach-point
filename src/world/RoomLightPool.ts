@@ -49,8 +49,11 @@ export class RoomLightPool {
   constructor(
     private readonly spots: readonly LightSpot[],
     parent: THREE.Object3D,
+    /** 割り当てる PointLight の本数・影のシャドウマップ解像度（画質プリセット。既定は「高」） */
+    opts: { slots?: number; shadowMap?: number } = {},
   ) {
-    const n = Math.min(ROOM_LIGHT_SLOTS, Math.max(1, spots.length));
+    const n = Math.min(opts.slots ?? ROOM_LIGHT_SLOTS, Math.max(1, spots.length));
+    const shadowMap = opts.shadowMap ?? SHADOW_MAP;
     for (let i = 0; i < n; i++) {
       const light = new THREE.PointLight(0xffffff, 0, 1, 1);
       light.name = 'room-light';
@@ -59,7 +62,7 @@ export class RoomLightPool {
         light.castShadow = true;
         light.shadow.autoUpdate = false;
         light.shadow.needsUpdate = false;
-        light.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
+        light.shadow.mapSize.set(shadowMap, shadowMap);
         light.shadow.bias = -0.004;
         light.shadow.normalBias = 0.03;
         light.shadow.radius = 3;
