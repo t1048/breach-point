@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { AudioEngine } from './Audio';
+import { getQualityProfile } from './Settings';
 import type { TextureLibrary } from '../world/Materials';
 
 /**
@@ -8,6 +9,7 @@ import type { TextureLibrary } from '../world/Materials';
  * App は動的 import の別チャンクなので、共有状態は両者が静的に読むこの小さなモジュールに置く。
  */
 let sharedRenderer: THREE.WebGLRenderer | null = null;
+let sharedRendererAA = true;
 let sharedEnvTex: THREE.Texture | null = null;
 let sharedTextures: TextureLibrary | null = null;
 let sharedAudio: AudioEngine | null = null;
@@ -16,8 +18,20 @@ export function acquireSharedRenderer(container: HTMLElement): {
   renderer: THREE.WebGLRenderer;
   envTex: THREE.Texture;
 } {
+  // MSAA はコンテキスト生成時にしか決められないため、画質プリセットと食い違ったら作り直す。
+  // 呼ばれるのはタイトル表示・ミッション開始の時点だけで、旧レンダラを使う画面は既に破棄されている
+  const antialias = getQualityProfile().antialias;
+  if (sharedRenderer && sharedRendererAA !== antialias) {
+    sharedEnvTex?.dispose();
+    sharedEnvTex = null;
+    sharedRenderer.dispose();
+    sharedRenderer.forceContextLoss();
+    sharedRenderer.domElement.remove();
+    sharedRenderer = null;
+  }
   if (!sharedRenderer) {
-    sharedRenderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    sharedRenderer = new THREE.WebGLRenderer({ antialias, powerPreference: 'high-performance' });
+    sharedRendererAA = antialias;
     // 室内の明暗差を潰さないトーンマップ + 近傍照明の柔らかい影
     sharedRenderer.toneMapping = THREE.ACESFilmicToneMapping;
     sharedRenderer.shadowMap.type = THREE.PCFShadowMap;

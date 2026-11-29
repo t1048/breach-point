@@ -134,6 +134,8 @@ export class WorldBuilder {
   constructor(
     private readonly map: MapData,
     private readonly textures: TextureLibrary,
+    /** 画質プリセット由来の照明設定（省略時は「高」と同じ従来値） */
+    private readonly lighting: { sunShadowMap?: number; roomLightSlots?: number; localShadowMap?: number } = {},
   ) {
     this.motif = map.motif && map.motif !== 'residence' ? motifById(map.motif) : null;
     this.root.name = `world:${map.id}`;
@@ -818,7 +820,8 @@ export class WorldBuilder {
     this.sunBase = atm?.sunIntensity ?? 2.4;
     const sun = new THREE.DirectionalLight(atm?.sunColor ?? 0xffe6c4, this.sunBase);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    const sunMap = this.lighting.sunShadowMap ?? 2048;
+    sun.shadow.mapSize.set(sunMap, sunMap);
     const cam = sun.shadow.camera;
     cam.left = -SUN_SHADOW_HALF;
     cam.right = SUN_SHADOW_HALF;
@@ -869,7 +872,10 @@ export class WorldBuilder {
       housing.add(diffuser);
       this.root.add(housing);
     });
-    this.lights = new RoomLightPool(spots, this.root);
+    this.lights = new RoomLightPool(spots, this.root, {
+      slots: this.lighting.roomLightSlots,
+      shadowMap: this.lighting.localShadowMap,
+    });
   }
 
   /** 停電中の環境光の倍率（窓から差す微かな月明かり・街明かり程度） */

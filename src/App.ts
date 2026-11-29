@@ -71,7 +71,7 @@ import { NightVision, nvgGenerationFor, selfLightBounce } from './player/NightVi
 import type { NegotiationPowerCtl } from './modes/PreAssaultNegotiation';
 import { PauseMenu } from './ui/PauseMenu';
 import type { SeedShareInfo } from './ui/shareLinks';
-import { getSettings, subscribeSettings } from './core/Settings';
+import { getQualityProfile, getSettings, subscribeSettings } from './core/Settings';
 import { t, tRoomName } from './core/i18n';
 import {
   SuspectMission,
@@ -274,10 +274,12 @@ export class App {
     this.mapId = map.id;
     this.initialHostageCount = map.entities.filter((e) => e.type === 'civilian').length;
     const initialSettings = getSettings();
+    // 画質プリセットはミッション中は固定（ライト本数・MSAA が変わるとシェーダ再コンパイル / バッファ再確保になる）
+    const quality = getQualityProfile();
     const shared = acquireSharedRenderer(container);
     this.renderer = shared.renderer;
     this.envTex = shared.envTex;
-    this.resolution = new AdaptiveResolution(this.renderer, initialSettings.aoEnabled);
+    this.resolution = new AdaptiveResolution(this.renderer, initialSettings.aoEnabled, quality);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.autoClear = true;
     this.renderer.shadowMap.enabled = initialSettings.shadowsEnabled;
@@ -293,11 +295,11 @@ export class App {
     this.renderer.toneMappingExposure = atm?.exposure ?? 1.15;
     this.textures = acquireSharedTextures(() => new TextureLibrary());
     this.textures.bindPalette(visual ? visual.palette : null);
-    this.world = new WorldBuilder(map, this.textures);
+    this.world = new WorldBuilder(map, this.textures, quality);
     this.scene.add(this.world.root);
     this.scene.environment = this.envTex;
     this.scene.environmentIntensity = 0.35;
-    this.postfx = new PostFX(this.renderer, this.scene, this.camera);
+    this.postfx = new PostFX(this.renderer, this.scene, this.camera, quality.msaaSamples);
     this.postfx.setAO(this.resolution.aoActive);
     this.resolution.onChange = (r, aoAllowed) => {
       this.postfx.setPixelRatio(r);
@@ -402,6 +404,8 @@ export class App {
       colliders: this.world.colliders,
       suspects: () => this.entities.suspects.values(),
       playerLight: true,
+      poolSize: quality.flashlightPool,
+      shadowMapSize: quality.localShadowMap,
       // SWAT モードの分隊はプレイヤーの装備方針に合わせてライト / 暗視装置を使う
       allies: suspect ? undefined : () => this.squad.allies,
     });

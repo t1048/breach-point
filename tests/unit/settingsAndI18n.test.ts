@@ -79,6 +79,7 @@ describe('GameSettings (localStorage persistence)', () => {
       aoEnabled: false,
       shadowsEnabled: false,
       language: 'en',
+      graphicsQuality: 'high',
     });
     expect(store.size).toBe(1);
   });

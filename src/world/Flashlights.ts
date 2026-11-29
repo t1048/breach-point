@@ -70,6 +70,10 @@ export interface FlashlightOptions {
   playerLight: boolean;
   /** 分隊の隊員（SWAT モード） */
   allies?: () => Iterable<FlashlightAlly>;
+  /** 容疑者のライトに割り当てる SpotLight の本数（画質プリセット。既定 POOL_SIZE） */
+  poolSize?: number;
+  /** SpotLight のシャドウマップ解像度（画質プリセット。既定 SHADOW_MAP） */
+  shadowMapSize?: number;
 }
 
 const OFF_STATES = new Set<SuspectState>([SuspectState.SURRENDER, SuspectState.ARRESTED, SuspectState.DOWN]);
@@ -89,11 +93,11 @@ function allyFumble(id: string): number {
   return 0.1 + ((h >>> 0) % 1000) / 1000 * 0.3;
 }
 
-function configureSpotShadow(s: THREE.SpotLight, far: number): void {
+function configureSpotShadow(s: THREE.SpotLight, far: number, mapSize: number): void {
   s.castShadow = true;
   s.shadow.autoUpdate = false;
   s.shadow.needsUpdate = false;
-  s.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
+  s.shadow.mapSize.set(mapSize, mapSize);
   s.shadow.bias = -0.001;
   s.shadow.normalBias = 0.03;
   s.shadow.camera.near = 0.15;
@@ -105,7 +109,7 @@ function configureSpotShadow(s: THREE.SpotLight, far: number): void {
  * - 容疑者 NPC: 異変に気付くと（または暗闇に慣れていれば最初から）ライトを点ける。点けると円錐の中は遠くまで見えるが、
  *   光の筋とレンズの光で居場所がバレ、SWAT の暗視装置にハローとオートゲート減光を起こす。
  * - プレイヤー（容疑者モード）: V で点灯 / 消灯。
- * 光芒メッシュは描かず（壁を貫通して見えるため）、カメラに近い POOL_SIZE 本の影付き SpotLight で照らすだけ。
+ * 光芒メッシュは描かず（壁を貫通して見えるため）、カメラに近い POOL_SIZE 本（画質プリセットで減る）の影付き SpotLight で照らすだけ。
  * 光源そのものはレンズの小さな発光球で示す。
  */
 export class FlashlightSystem implements DarknessView {
@@ -145,17 +149,19 @@ export class FlashlightSystem implements DarknessView {
     this.nvgTubeGeo = new THREE.CylinderGeometry(0.019, 0.021, 0.07, 10).rotateX(Math.PI / 2);
     this.nvgBodyMat = new THREE.MeshStandardMaterial({ color: 0x1d2024, roughness: 0.6 });
     this.nvgLensMat = new THREE.MeshBasicMaterial({ color: 0x3dff7a });
-    for (let i = 0; i < POOL_SIZE; i++) {
+    const poolSize = Math.max(1, o.poolSize ?? POOL_SIZE);
+    const shadowMap = o.shadowMapSize ?? SHADOW_MAP;
+    for (let i = 0; i < poolSize; i++) {
       const s = new THREE.SpotLight(0xfff1d2, 0, BEAM_RANGE, BEAM_HALF_DEG * DEG2RAD, 0.5, 1.6);
       s.name = 'flashlight-pool';
-      configureSpotShadow(s, BEAM_RANGE);
+      configureSpotShadow(s, BEAM_RANGE, shadowMap);
       o.scene.add(s, s.target);
       this.pool.push(s);
     }
     if (o.playerLight) {
       const s = new THREE.SpotLight(0xfff4dc, 0, 24, 0.42, 0.45, 1.5);
       s.name = 'player-flashlight';
-      configureSpotShadow(s, 24);
+      configureSpotShadow(s, 24, shadowMap);
       o.scene.add(s, s.target);
       this.playerSpot = s;
     }

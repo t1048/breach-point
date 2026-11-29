@@ -1,8 +1,8 @@
 import type * as THREE from 'three';
 
-/** 解像度倍率の上限（高 DPI でも 1.5 まで。2 倍は描画ピクセル数が 1.8 倍に増える割に見た目の差が小さい）。 */
-const MAX_RATIO = 1.5;
-export const MIN_RATIO = 0.6;
+/** 解像度倍率の既定の上限（高 DPI でも 1.5 まで。2 倍は描画ピクセル数が 1.8 倍に増える割に見た目の差が小さい）。 */
+const DEFAULT_MAX_RATIO = 1.5;
+const DEFAULT_MIN_RATIO = 0.6;
 const STEP = 0.15;
 /** この FPS を下回り続けたら負荷を下げる。 */
 const LOW_FPS = 48;
@@ -38,14 +38,21 @@ export class AdaptiveResolution {
   /** 倍率または AO 許可状態が変わったとき（ポストプロセスのバッファ・AO 追従用） */
   onChange: ((ratio: number, aoAllowed: boolean) => void) | null = null;
 
+  /** 倍率の上限・下限（画質プリセットで変わる） */
+  private readonly maxRatio: number;
+  private readonly minRatio: number;
+
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
     userAoEnabled = true,
+    limits?: { maxPixelRatio: number; minPixelRatio: number },
   ) {
+    this.maxRatio = limits?.maxPixelRatio ?? DEFAULT_MAX_RATIO;
+    this.minRatio = Math.min(this.maxRatio, limits?.minPixelRatio ?? DEFAULT_MIN_RATIO);
     this.userAo = userAoEnabled;
     this.aoAllowed = userAoEnabled;
-    this.ceiling = Math.min(window.devicePixelRatio || 1, MAX_RATIO);
-    this.ratio = Math.round(Math.min(this.ceiling, Math.max(MIN_RATIO, this.ceiling)) * 100) / 100;
+    this.ceiling = Math.min(window.devicePixelRatio || 1, this.maxRatio);
+    this.ratio = Math.round(Math.min(this.ceiling, Math.max(this.minRatio, this.ceiling)) * 100) / 100;
     renderer.setPixelRatio(this.ratio);
   }
 
@@ -65,8 +72,8 @@ export class AdaptiveResolution {
     }
     this.ceiling =
       newCeiling !== undefined
-        ? Math.min(Math.max(MIN_RATIO, newCeiling), MAX_RATIO)
-        : Math.min(window.devicePixelRatio || 1, MAX_RATIO);
+        ? Math.min(Math.max(this.minRatio, newCeiling), this.maxRatio)
+        : Math.min(window.devicePixelRatio || 1, this.maxRatio);
     this.acc = 0;
     this.frames = 0;
     this.fpsBeforeDrop = 0;
@@ -80,7 +87,7 @@ export class AdaptiveResolution {
     this.lastRaise = -Infinity;
     this.lastAoRaise = -Infinity;
     this.aoDropClock = -Infinity;
-    const next = Math.round(Math.min(this.ceiling, Math.max(MIN_RATIO, this.ceiling)) * 100) / 100;
+    const next = Math.round(Math.min(this.ceiling, Math.max(this.minRatio, this.ceiling)) * 100) / 100;
     this.ratio = next;
     this.renderer.setPixelRatio(next);
     this.onChange?.(next, this.aoActive);
@@ -130,7 +137,7 @@ export class AdaptiveResolution {
         this.onChange?.(this.ratio, this.aoActive);
         return;
       }
-      if (this.ratio > MIN_RATIO) {
+      if (this.ratio > this.minRatio) {
         if (this.nonImprovingDrops === 0 && !this.aoActive) {
           this.ratioBeforeStreak = this.ratio;
         }
@@ -138,7 +145,7 @@ export class AdaptiveResolution {
         this.ratioBeforeDrop = this.ratio;
         // 上げた直後の低下ならその倍率は無理と判断して上限を下げる
         if (this.clock - this.lastRaise < WINDOW_SEC * 2.5) {
-          this.ceiling = Math.max(MIN_RATIO, this.ratio - STEP);
+          this.ceiling = Math.max(this.minRatio, this.ratio - STEP);
         }
         const drop = fps < LOW_FPS * 0.6 ? STEP * 2 : STEP;
         // AO がまだ有効な高 DPI 領域ではまず 1.0 に着地させ、次ウィンドウで AO 切断を判定する
@@ -174,7 +181,7 @@ export class AdaptiveResolution {
   }
 
   private set(r: number): void {
-    const next = Math.round(Math.min(this.ceiling, Math.max(MIN_RATIO, r)) * 100) / 100;
+    const next = Math.round(Math.min(this.ceiling, Math.max(this.minRatio, r)) * 100) / 100;
     if (next === this.ratio) return;
     this.ratio = next;
     this.renderer.setPixelRatio(next);

@@ -33,6 +33,7 @@ export class PostFX {
     renderer: THREE.WebGLRenderer,
     scene: THREE.Scene,
     camera: THREE.PerspectiveCamera,
+    msaaSamples = 4,
   ) {
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
@@ -41,7 +42,7 @@ export class PostFX {
     const effH = Math.max(1, Math.floor(h * pr));
     // 1x1 仮ターゲットで生成後、setPixelRatio -> setSize をパス追加後に1回だけ呼んで無駄な再確保を防ぐ
     const rt = new THREE.WebGLRenderTarget(1, 1, {
-      samples: renderer.capabilities.isWebGL2 ? 4 : 0,
+      samples: renderer.capabilities.isWebGL2 ? msaaSamples : 0,
       type: THREE.HalfFloatType,
     });
     this.composer = new EffectComposer(renderer, rt);

@@ -1,3 +1,11 @@
+import {
+  QUALITY_PROFILES,
+  detectDefaultQuality,
+  parseGraphicsQuality,
+  type GraphicsQuality,
+  type QualityProfile,
+} from './GraphicsQuality';
+
 export type Locale = 'ja' | 'en';
 
 export const DEFAULT_FOV = 85;
@@ -21,6 +29,8 @@ export interface GameSettings {
   shadowsEnabled: boolean;
   /** UI・無線字幕の表示言語 */
   language: Locale;
+  /** 画質プリセット（ライト本数・MSAA・解像度上限）。初回は端末から自動判定 */
+  graphicsQuality: GraphicsQuality;
 }
 
 export const SETTINGS_STORAGE_KEY = 'cqb.settings.v1';
@@ -38,16 +48,24 @@ export function detectDefaultLocale(): Locale {
 }
 
 export function createDefaultSettings(): GameSettings {
+  const graphicsQuality = detectDefaultQuality();
+  const profile = QUALITY_PROFILES[graphicsQuality];
   return {
     mouseSensitivity: 1.0,
     invertY: false,
     fov: DEFAULT_FOV,
     masterVolume: 1.0,
     muted: false,
-    aoEnabled: true,
-    shadowsEnabled: true,
+    aoEnabled: profile.ao,
+    shadowsEnabled: profile.shadows,
     language: detectDefaultLocale(),
+    graphicsQuality,
   };
+}
+
+/** 現在の画質プリセットの中身（ミッション開始・レンダラ生成時に読む） */
+export function getQualityProfile(): Readonly<QualityProfile> {
+  return QUALITY_PROFILES[getSettings().graphicsQuality];
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -71,11 +89,19 @@ function sanitize(raw: unknown, fallback: GameSettings): GameSettings {
       ? Math.round(clamp(obj.masterVolume, 0, 1) * 100) / 100
       : fallback.masterVolume;
   const muted = typeof obj.muted === 'boolean' ? obj.muted : fallback.muted;
-  const aoEnabled = typeof obj.aoEnabled === 'boolean' ? obj.aoEnabled : fallback.aoEnabled;
-  const shadowsEnabled = typeof obj.shadowsEnabled === 'boolean' ? obj.shadowsEnabled : fallback.shadowsEnabled;
+  const storedQuality = parseGraphicsQuality(obj.graphicsQuality);
+  const graphicsQuality = storedQuality ?? fallback.graphicsQuality;
+  // 画質プリセット導入前の保存データ: 低性能と判定した端末では AO / 影もプリセットの既定まで下げる
+  const migrateDown = storedQuality === null && graphicsQuality !== 'high';
+  let aoEnabled = typeof obj.aoEnabled === 'boolean' ? obj.aoEnabled : fallback.aoEnabled;
+  let shadowsEnabled = typeof obj.shadowsEnabled === 'boolean' ? obj.shadowsEnabled : fallback.shadowsEnabled;
+  if (migrateDown) {
+    aoEnabled = aoEnabled && QUALITY_PROFILES[graphicsQuality].ao;
+    shadowsEnabled = shadowsEnabled && QUALITY_PROFILES[graphicsQuality].shadows;
+  }
   const language: Locale =
     obj.language === 'ja' || obj.language === 'en' ? obj.language : fallback.language;
-  return { mouseSensitivity, invertY, fov, masterVolume, muted, aoEnabled, shadowsEnabled, language };
+  return { mouseSensitivity, invertY, fov, masterVolume, muted, aoEnabled, shadowsEnabled, language, graphicsQuality };
 }
 
 type Listener = (settings: Readonly<GameSettings>, prev: Readonly<GameSettings>) => void;
