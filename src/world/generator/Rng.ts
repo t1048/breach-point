@@ -69,10 +69,4 @@ export class Rng {
 }
 
 /** UI・URL から受け取るシードの正規化（32bit 符号なし整数）。 */
-export function normalizeSeed(value: number): number {
-  return Math.abs(Math.trunc(value)) >>> 0;
-}
-
-export function randomSeed(): number {
-  return Math.floor(Math.random() * 1_000_000_000);
-}
+export { normalizeSeed, randomSeed } from '../../core/seed';
