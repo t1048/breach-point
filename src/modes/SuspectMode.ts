@@ -123,7 +123,7 @@ export function suspectWeapons(
   reserveMagazines?: number,
   primaryWeaponId?: string,
 ): WeaponDef[] {
-  const own = defs.filter((w) => w.faction === 'suspect');
+  const own = defs.filter((w) => w.faction === 'suspect' && w.category !== 'throwable');
   let list = own.length > 0 ? own : defs.filter((w) => w.category === 'primary');
   if (primaryWeaponId) {
     const picked = list.filter((w) => w.id === primaryWeaponId);

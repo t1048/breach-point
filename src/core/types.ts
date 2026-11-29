@@ -781,6 +781,22 @@ export interface ThrowableDef {
   afterglowSec: number;
   /** 残光開始時の不透明度 (0〜1) */
   afterglowOpacity: number;
+  /** ケミカルライト: 着弾後に光り続ける（起爆しない） */
+  glow?: ChemGlowDef;
+}
+
+/** ケミカルライトの発光（weapons.json の throwable.glow） */
+export interface ChemGlowDef {
+  /** 発光色（0xRRGGBB） */
+  color: number;
+  /** PointLight の強さ */
+  intensity: number;
+  /** 照らす距離 m（この範囲内にいると SWAT から見えやすい） */
+  distance: number;
+  /** 発光時間 s（これを過ぎるとフェードして消える） */
+  durationSec: number;
+  /** 同時に周囲を照らせる本数（それ以上は棒自体が光るだけ。ライト数を固定してシェーダの作り直しを防ぐ） */
+  maxLit: number;
 }
 
 export interface WeaponDef {
@@ -1130,6 +1146,41 @@ export interface PlayerConfig {
   medkit: MedkitConfig;
   /** オプティワンド（鏡/ファイバースコープ型カメラ） */
   optiwand: OptiwandConfig;
+  /** 暗視装置（旧世代 Gen1 緑 / 解放後 Gen3 白色蛍光） */
+  nightVision: NightVisionConfig;
+}
+
+/** 暗視装置の世代。gen1 = 旧世代の緑（オートゲート無し・白飛び）、gen3 = 白色蛍光オートゲート */
+export type NvgGeneration = 'gen1' | 'gen3';
+
+/** 暗視装置 1 世代分の画面パラメータ（player.json の nightVision.gen1 / gen3） */
+export interface NvgGenConfig {
+  /** 停電中の増幅率 */
+  gainDark: number;
+  /** オートゲートで絞り切ったときの増幅率（gen1 は gainDark と同じでよい） */
+  gainAutogate: number;
+  /** 通電中（明るい場所）での増幅率 */
+  gainLit: number;
+  /** 蛍光体の色（線形 RGB） */
+  phosphor: [number, number, number];
+  /** 粒状ノイズの強さ倍率（1 = Gen3 相当） */
+  grain: number;
+  /** オートゲート（ABC）を持つか */
+  autoGate: boolean;
+  /** ライトを浴びたときの全画面白飛びの強さ（0 = 白飛びしない） */
+  whiteoutGain: number;
+  /** 白飛びから見えるまで戻る時間（s） */
+  whiteoutRecoverSec: number;
+  /** 自分のライトの照り返しで白飛びし始める壁までの距離（m、0 = 照り返しで白飛びしない） */
+  selfBounceRange: number;
+  /** 壁に密着したときの照り返しの強さ 0..1 */
+  selfBounceGain: number;
+}
+
+/** 暗視装置（player.json の nightVision） */
+export interface NightVisionConfig {
+  gen1: NvgGenConfig;
+  gen3: NvgGenConfig;
 }
 
 /**

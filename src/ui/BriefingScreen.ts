@@ -416,6 +416,10 @@ export class BriefingScreen {
           [t('ホイール', 'Wheel'), t('ドア段階開閉', 'Incremental Door Open')],
           [t('Space / Space 長押し', 'Space / Hold Space'), t('準備完了（即突入）・投降中の仲間を復帰 / 長押しで投降', 'Ready Up · Rally Surrendered Allies / Hold: Surrender')],
           ['V', t('ライト（停電中に視界を確保。SWAT に位置がバレるが、暗視装置を照らすと目眩まし）', 'Flashlight (see in a blackout; gives you away, but dazzles SWAT night vision)')],
+          [
+            t('3 → 左クリック', '3 → LMB'),
+            t('ケミカルライトを投げる（停電中も落ちた場所の周りを照らし続ける。光の中に立つと SWAT に見つかりやすい）', 'Throw a chem light (keeps lighting the spot in a blackout; standing in its glow makes you easier for SWAT to spot)'),
+          ],
           [t('配電盤で F 長押し', 'Hold F at Breaker'), t('メインブレーカーを落とす / 上げる', 'Cut / Restore the Main Breaker')],
           ['M / ESC', t('マップ切替 / ポーズ・設定', 'Toggle Map / Pause & Settings')],
         ]
@@ -431,8 +435,11 @@ export class BriefingScreen {
           [
             'N',
             getSwatUnlocks().nvg
-              ? t('暗視装置（停電中は増幅して見える。ライトを浴びるとオートゲート減光＋光源周囲にハロー）', 'Night Vision (amplified view in a blackout; autogates with localized halo under bright light)')
-              : t(`🔒 暗視装置（SWAT Lv.${unlockLevel('swat', 'gadget:nvg')} で解放）`, `🔒 Night Vision (Unlocks at SWAT Lv.${unlockLevel('swat', 'gadget:nvg')})`),
+              ? t('暗視装置 Gen3（停電中は増幅して見える。ライトを浴びるとオートゲート減光＋光源周囲にハロー）', 'Gen 3 Night Vision (amplified view in a blackout; autogates with localized halo under bright light)')
+              : t(
+                  `旧世代の緑暗視装置（ライトを浴びると白飛びして見えなくなる。SWAT Lv.${unlockLevel('swat', 'gadget:nvg')} で Gen3 に更新）`,
+                  `Old green-phosphor NVG (flashlights white it out; upgrades to Gen 3 at SWAT Lv.${unlockLevel('swat', 'gadget:nvg')})`,
+                ),
           ],
           ['V', t('ウェポンライト（停電中に視界を確保。暗闇で点けると位置がバレやすい）', 'Weapon Light (see in a blackout; gives away your position in the dark)')],
           [t('配電盤で F 長押し', 'Hold F at Breaker'), t('メインブレーカーを落とす / 上げる', 'Cut / Restore the Main Breaker')],

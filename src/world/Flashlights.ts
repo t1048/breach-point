@@ -3,6 +3,7 @@ import { SuspectState } from '../core/events';
 import type { Vec3 } from '../core/types';
 import type { DarknessView } from '../ai/Perception';
 import type { Suspect } from '../ai/Suspect';
+import type { HumanoidBody } from '../ai/HumanoidBody';
 import { hasLineOfSight } from '../weapons/Flashbang';
 import { raycastColliders } from './ColliderIndex';
 import type { Collider } from './WorldBuilder';
@@ -27,9 +28,26 @@ export interface GlareInfo {
   uvY: number;
 }
 
+/** 分隊の隊員（SWAT モードの味方 NPC）。プレイヤーの装備方針に合わせてライト / 暗視装置を使う */
+export interface FlashlightAlly {
+  readonly id: string;
+  readonly body: HumanoidBody;
+  readonly down: boolean;
+}
+
+/** 分隊の暗闇での装備方針: プレイヤーがライトなら隊員もライト、暗視装置なら隊員も暗視装置（光を出さない） */
+export type AllyDarkMode = 'off' | 'light' | 'nvg';
+
+/** プレイヤーの装備から分隊の方針を決める（ライトを優先: 点けた時点でこちらの位置は割れている） */
+export function allyDarkModeFor(playerLightOn: boolean, playerNvgOn: boolean): AllyDarkMode {
+  if (playerLightOn) return 'light';
+  if (playerNvgOn) return 'nvg';
+  return 'off';
+}
+
 /** 点灯中のライトの状態 */
 interface NpcLight {
-  readonly suspect: Suspect;
+  readonly body: HumanoidBody;
   readonly holder: THREE.Group;
   readonly beam: THREE.Mesh;
   readonly lens: THREE.Mesh;
@@ -50,6 +68,8 @@ export interface FlashlightOptions {
   suspects: () => Iterable<Suspect>;
   /** プレイヤーもライトを持つか（容疑者モード） */
   playerLight: boolean;
+  /** 分隊の隊員（SWAT モード） */
+  allies?: () => Iterable<FlashlightAlly>;
 }
 
 const OFF_STATES = new Set<SuspectState>([SuspectState.SURRENDER, SuspectState.ARRESTED, SuspectState.DOWN]);
@@ -61,6 +81,13 @@ const NOTICE_STATES = new Set<SuspectState>([
   SuspectState.HOSTAGE_SHIELD,
   SuspectState.NEGOTIATION,
 ]);
+
+/** 隊員の点灯の手間取り（0.1〜0.4 秒）。ID から決めて全員同時にならないようにする（Math.random を毎フレーム消費しない） */
+function allyFumble(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return 0.1 + ((h >>> 0) % 1000) / 1000 * 0.3;
+}
 
 function configureSpotShadow(s: THREE.SpotLight, far: number): void {
   s.castShadow = true;
@@ -84,8 +111,17 @@ export class FlashlightSystem implements DarknessView {
   dark = false;
   /** 突入前に停電し、容疑者が暗闇に慣れている（最初からライトを点けて待ち構える） */
   adapted = false;
+  /** 分隊の装備方針（SWAT モード。毎フレーム main が設定） */
+  allyMode: AllyDarkMode = 'off';
   readonly rangeMul = DARK_RANGE_MUL;
   private readonly lights = new Map<string, NpcLight>();
+  private readonly allyLights = new Map<string, NpcLight>();
+  /** 隊員のヘルメットに下ろした暗視装置メッシュ */
+  private readonly allyNvgs = new Map<string, THREE.Group>();
+  private readonly nvgBodyGeo: THREE.BoxGeometry;
+  private readonly nvgTubeGeo: THREE.CylinderGeometry;
+  private readonly nvgBodyMat: THREE.MeshStandardMaterial;
+  private readonly nvgLensMat: THREE.MeshBasicMaterial;
   private readonly pool: THREE.SpotLight[] = [];
   private readonly playerSpot: THREE.SpotLight | null = null;
   private playerOn = false;
@@ -118,6 +154,10 @@ export class FlashlightSystem implements DarknessView {
       side: THREE.DoubleSide,
     });
     this.lensMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    this.nvgBodyGeo = new THREE.BoxGeometry(0.11, 0.045, 0.05);
+    this.nvgTubeGeo = new THREE.CylinderGeometry(0.019, 0.021, 0.07, 10).rotateX(Math.PI / 2);
+    this.nvgBodyMat = new THREE.MeshStandardMaterial({ color: 0x1d2024, roughness: 0.6 });
+    this.nvgLensMat = new THREE.MeshBasicMaterial({ color: 0x3dff7a });
     for (let i = 0; i < POOL_SIZE; i++) {
       const s = new THREE.SpotLight(0xfff1d2, 0, BEAM_RANGE, BEAM_HALF_DEG * DEG2RAD, 0.5, 1.6);
       s.name = 'flashlight-pool';
@@ -157,9 +197,66 @@ export class FlashlightSystem implements DarknessView {
     return n;
   }
 
+  /** いまライトを点けている隊員の数（テスト用） */
+  get allyLitCount(): number {
+    let n = 0;
+    for (const l of this.allyLights.values()) if (l.lit) n++;
+    return n;
+  }
+
+  /** 暗視装置を下ろしている隊員の数（テスト用） */
+  get allyNvgCount(): number {
+    let n = 0;
+    for (const g of this.allyNvgs.values()) if (g.visible) n++;
+    return n;
+  }
+
   private ensure(s: Suspect): NpcLight {
     let l = this.lights.get(s.id);
     if (l) return l;
+    l = this.makeLight(s.body, 0.5 + Math.random() * 0.9);
+    this.lights.set(s.id, l);
+    return l;
+  }
+
+  private ensureAlly(a: FlashlightAlly): NpcLight {
+    let l = this.allyLights.get(a.id);
+    if (l) return l;
+    // 隊員は訓練されているので点灯は素早い（全員同時にならないよう少しだけばらつかせる）
+    l = this.makeLight(a.body, allyFumble(a.id));
+    this.allyLights.set(a.id, l);
+    return l;
+  }
+
+  private ensureAllyNvg(a: FlashlightAlly): THREE.Group {
+    let g = this.allyNvgs.get(a.id);
+    if (g) return g;
+    g = new THREE.Group();
+    g.name = 'ally-nvg';
+    const housing = new THREE.Mesh(this.nvgBodyGeo, this.nvgBodyMat);
+    housing.castShadow = false;
+    g.add(housing);
+    for (const x of [-0.03, 0.03]) {
+      const tube = new THREE.Mesh(this.nvgTubeGeo, this.nvgBodyMat);
+      tube.position.set(x, -0.005, -0.045);
+      const lens = new THREE.Mesh(this.nvgTubeGeo, this.nvgLensMat);
+      lens.scale.set(0.8, 0.8, 0.05);
+      lens.position.set(x, -0.005, -0.081);
+      g.add(tube, lens);
+    }
+    for (const c of g.children) {
+      c.raycast = () => {};
+      c.userData.noShadow = true;
+    }
+    // 目の前（顔の前方 = -Z）に跳ね下ろした位置
+    g.position.set(0, 0.135, -0.125);
+    g.visible = false;
+    a.body.attachToHead(g);
+    this.allyNvgs.set(a.id, g);
+    return g;
+  }
+
+  private makeLight(body: HumanoidBody, fumble: number): NpcLight {
     const holder = new THREE.Group();
     holder.position.set(0.16, 1.24, -0.42);
     const beam = new THREE.Mesh(this.beamGeo, this.beamMat);
@@ -171,20 +268,18 @@ export class FlashlightSystem implements DarknessView {
     beam.castShadow = lens.castShadow = false;
     holder.add(beam, lens);
     holder.visible = false;
-    s.body.group.add(holder);
-    l = {
-      suspect: s,
+    body.group.add(holder);
+    return {
+      body,
       holder,
       beam,
       lens,
       lit: false,
       blocked: false,
       hitDist: BEAM_RANGE,
-      fumble: 0.5 + Math.random() * 0.9,
+      fumble,
       noticed: false,
     };
-    this.lights.set(s.id, l);
-    return l;
   }
 
   update(dt: number): void {
@@ -202,58 +297,30 @@ export class FlashlightSystem implements DarknessView {
           if (l.fumble <= 0) l.lit = true;
         }
       }
-      l.holder.visible = l.lit;
-      if (l.lit) {
-        s.body.group.updateMatrixWorld();
-        const lensPos = l.lens.getWorldPosition(this.tmpB);
-        // 胸中心からレンズまでの間に壁があれば、レンズが壁にめり込んでいるので描画・照射を止める
-        this.chestTmp.x = s.body.px;
-        this.chestTmp.y = s.body.footY + 1.24;
-        this.chestTmp.z = s.body.pz;
-        const clx = lensPos.x - this.chestTmp.x;
-        const cly = lensPos.y - this.chestTmp.y;
-        const clz = lensPos.z - this.chestTmp.z;
-        const clLen = Math.hypot(clx, cly, clz);
-        let blocked = false;
-        if (clLen > 0.02) {
-          this.dirTmp.x = clx / clLen;
-          this.dirTmp.y = cly / clLen;
-          this.dirTmp.z = clz / clLen;
-          const chestHit = raycastColliders(this.o.colliders, this.chestTmp, this.dirTmp, clLen);
-          if (chestHit < clLen - 0.02) blocked = true;
+      this.placeLight(l, lit);
+    }
+    // 分隊の隊員: プレイヤーがライトなら隊員もライト、暗視装置なら隊員も暗視装置を下ろす
+    if (this.o.allies) {
+      for (const a of this.o.allies()) {
+        const l = this.ensureAlly(a);
+        const on = this.dark && !a.down && this.allyMode === 'light';
+        if (!on) {
+          l.lit = false;
+          l.fumble = allyFumble(a.id);
+        } else if (!l.lit) {
+          l.fumble -= dt;
+          if (l.fumble <= 0) l.lit = true;
         }
-        l.blocked = blocked;
-        if (blocked) {
-          l.hitDist = 0;
-          l.beam.visible = false;
-          l.lens.visible = false;
-        } else {
-          l.lens.visible = true;
-          l.holder.getWorldDirection(this.fwd).multiplyScalar(-1); // holder の -Z が前
-          this.lensTmp.x = lensPos.x;
-          this.lensTmp.y = lensPos.y;
-          this.lensTmp.z = lensPos.z;
-          this.dirTmp.x = this.fwd.x;
-          this.dirTmp.y = this.fwd.y;
-          this.dirTmp.z = this.fwd.z;
-          const wallDist = raycastColliders(this.o.colliders, this.lensTmp, this.dirTmp, BEAM_RANGE);
-          l.hitDist = wallDist;
-          const coneLen = Math.min(BEAM_LEN, Math.max(0, wallDist - 0.02));
-          if (coneLen < 0.05) {
-            l.beam.visible = false;
-          } else {
-            l.beam.visible = true;
-            l.beam.scale.setScalar(coneLen / BEAM_LEN);
-          }
-          lit.push(l);
-        }
+        this.placeLight(l, lit);
+        const wantNvg = this.dark && !a.down && this.allyMode === 'nvg';
+        if (wantNvg || this.allyNvgs.has(a.id)) this.ensureAllyNvg(a).visible = wantNvg;
       }
     }
     // 実際に照らすのはカメラに近いライトだけ
     lit.sort(
       (a, b) =>
-        Math.hypot(a.suspect.body.px - camPos.x, a.suspect.body.pz - camPos.z) -
-        Math.hypot(b.suspect.body.px - camPos.x, b.suspect.body.pz - camPos.z),
+        Math.hypot(a.body.px - camPos.x, a.body.pz - camPos.z) -
+        Math.hypot(b.body.px - camPos.x, b.body.pz - camPos.z),
     );
     for (let i = 0; i < this.pool.length; i++) {
       const spot = this.pool[i]!;
@@ -299,6 +366,57 @@ export class FlashlightSystem implements DarknessView {
       } else {
         s.intensity = 0;
         s.shadow.needsUpdate = false;
+      }
+    }
+  }
+
+  /** 点灯判定済みのライトのクリップと光芒の更新。照らせる状態なら lit へ積む */
+  private placeLight(l: NpcLight, lit: NpcLight[]): void {
+    const body = l.body;
+    l.holder.visible = l.lit;
+    if (l.lit) {
+      body.group.updateMatrixWorld();
+      const lensPos = l.lens.getWorldPosition(this.tmpB);
+      // 胸中心からレンズまでの間に壁があれば、レンズが壁にめり込んでいるので描画・照射を止める
+      this.chestTmp.x = body.px;
+      this.chestTmp.y = body.footY + 1.24;
+      this.chestTmp.z = body.pz;
+      const clx = lensPos.x - this.chestTmp.x;
+      const cly = lensPos.y - this.chestTmp.y;
+      const clz = lensPos.z - this.chestTmp.z;
+      const clLen = Math.hypot(clx, cly, clz);
+      let blocked = false;
+      if (clLen > 0.02) {
+        this.dirTmp.x = clx / clLen;
+        this.dirTmp.y = cly / clLen;
+        this.dirTmp.z = clz / clLen;
+        const chestHit = raycastColliders(this.o.colliders, this.chestTmp, this.dirTmp, clLen);
+        if (chestHit < clLen - 0.02) blocked = true;
+      }
+      l.blocked = blocked;
+      if (blocked) {
+        l.hitDist = 0;
+        l.beam.visible = false;
+        l.lens.visible = false;
+      } else {
+        l.lens.visible = true;
+        l.holder.getWorldDirection(this.fwd).multiplyScalar(-1); // holder の -Z が前
+        this.lensTmp.x = lensPos.x;
+        this.lensTmp.y = lensPos.y;
+        this.lensTmp.z = lensPos.z;
+        this.dirTmp.x = this.fwd.x;
+        this.dirTmp.y = this.fwd.y;
+        this.dirTmp.z = this.fwd.z;
+        const wallDist = raycastColliders(this.o.colliders, this.lensTmp, this.dirTmp, BEAM_RANGE);
+        l.hitDist = wallDist;
+        const coneLen = Math.min(BEAM_LEN, Math.max(0, wallDist - 0.02));
+        if (coneLen < 0.05) {
+          l.beam.visible = false;
+        } else {
+          l.beam.visible = true;
+          l.beam.scale.setScalar(coneLen / BEAM_LEN);
+        }
+        lit.push(l);
       }
     }
   }
@@ -373,6 +491,14 @@ export class FlashlightSystem implements DarknessView {
   dispose(): void {
     for (const l of this.lights.values()) l.holder.removeFromParent();
     this.lights.clear();
+    for (const l of this.allyLights.values()) l.holder.removeFromParent();
+    this.allyLights.clear();
+    for (const g of this.allyNvgs.values()) g.removeFromParent();
+    this.allyNvgs.clear();
+    this.nvgBodyGeo.dispose();
+    this.nvgTubeGeo.dispose();
+    this.nvgBodyMat.dispose();
+    this.nvgLensMat.dispose();
     for (const s of this.pool) {
       s.removeFromParent();
       s.target.removeFromParent();

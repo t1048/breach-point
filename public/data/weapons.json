@@ -88,6 +88,20 @@
         "blindMaxSec": 0, "falloffMin": 0, "behindFactor": 0,
         "afterglowSec": 0, "afterglowOpacity": 0
       }
+    },
+    {
+      "id": "chemlight", "name": "ケミカルライト", "category": "throwable", "slot": 3, "faction": "suspect",
+      "damage": 0, "fireRate": 1.2, "magazineSize": 4, "reloadTime": 0, "range": 4.5,
+      "hipSpread": 0, "adsSpread": 0, "adsMoveSpeedMultiplier": 1.0, "moveSpreadPenalty": 0,
+      "recoilPitch": 0, "recoilYawRange": 0, "recoilRecovery": 0,
+      "moraleDamage": 0, "noiseRadius": 3, "unlockLevel": 1,
+      "throwable": {
+        "throwSpeed": 9, "upwardBiasDeg": 8, "gravity": 9.8, "restitution": 0.3, "friction": 0.6,
+        "fuseTime": 0.1, "ballRadius": 0.03, "stopSpeed": 0.4,
+        "blindMaxSec": 0, "falloffMin": 0, "behindFactor": 0,
+        "afterglowSec": 0, "afterglowOpacity": 0,
+        "glow": { "color": 7929702, "intensity": 3.2, "distance": 4.5, "durationSec": 900, "maxLit": 3 }
+      }
     }
   ]
 }

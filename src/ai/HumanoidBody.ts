@@ -527,6 +527,11 @@ export class HumanoidBody {
     return this.group.rotation.y;
   }
 
+  /** 頭（首振りに追従する）にメッシュを付ける。隊員の暗視装置など */
+  attachToHead(obj: THREE.Object3D): void {
+    this.headPivot.add(obj);
+  }
+
   gaze(out: THREE.Vector3): THREE.Vector3 {
     return this.headPivot.getWorldDirection(out).negate();
   }

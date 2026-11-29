@@ -6,7 +6,7 @@ import { GameLoop } from './core/GameLoop';
 import { InputManager } from './core/InputManager';
 import { disposeObject } from './core/dispose';
 import { DataLoader } from './core/DataLoader';
-import type { AIProfile, AimSettleParams, DoorConfig, MapData, PerceptionConfig, PlayerConfig, RoeConfig, RoomDef, SiegeConfig, SquadConfig, StageEntry, SuspectAlertConfig, Vec3, WeaponDef } from './core/types';
+import type { AIProfile, AimSettleParams, DoorConfig, MapData, PerceptionConfig, PlayerConfig, RoeConfig, RoomDef, NightVisionConfig, NvgGeneration, SiegeConfig, SquadConfig, StageEntry, SuspectAlertConfig, Vec3, WeaponDef } from './core/types';
 import { CivilianState, SuspectState, createGameEventBus, type GameEventBus } from './core/events';
 import type { Civilian } from './ai/Civilian';
 import { AudioEngine } from './core/Audio';
@@ -61,13 +61,13 @@ import {
   isStageUnlocked,
   isSuspectModeUnlocked,
   recordMissionResult,
-  unlockLevel,
 } from './rules/Progression';
 import { computeSuspectScore } from './rules/SuspectScore';
 import { PowerGrid, type PowerChange } from './rules/Power';
 import { BreakerControl, BreakerPanelMesh, findPanelPlacement } from './world/BreakerPanel';
-import { FlashlightSystem } from './world/Flashlights';
-import { NightVision } from './player/NightVision';
+import { allyDarkModeFor, FlashlightSystem, type GlareInfo } from './world/Flashlights';
+import { raycastColliders } from './world/ColliderIndex';
+import { NightVision, nvgGenerationFor, selfLightBounce } from './player/NightVision';
 import type { NegotiationPowerCtl } from './modes/PreAssaultNegotiation';
 import { PauseMenu } from './ui/PauseMenu';
 import type { SeedShareInfo } from './ui/shareLinks';
@@ -240,8 +240,9 @@ class App {
   private readonly panelRoomName: string | null = null;
   /** 停電中のライト（容疑者 NPC・容疑者モードのプレイヤー） */
   private readonly flashlights: FlashlightSystem;
-  /** 暗視装置（SWAT モードのみ、進行度で解放: UNLOCK_ROADMAP の gadget:nvg） */
+  /** 暗視装置（SWAT モードのみ。最初は旧世代 Gen1 の緑、UNLOCK_ROADMAP の gadget:nvg で Gen3 白色蛍光へ） */
   private nightVision: NightVision | null = null;
+  private readonly nvgCfg: NightVisionConfig;
   private readonly equipLights: { light: THREE.Light; color: number; intensity: number }[] = [];
   /** 通電時の霧色（停電時に暗くし、復旧時に戻す） */
   private readonly baseFogColor: THREE.Color;
@@ -428,12 +429,15 @@ class App {
         },
       });
     }
+    this.nvgCfg = playerCfg.nightVision;
     this.flashlights = new FlashlightSystem({
       scene: this.scene,
       camera: this.camera,
       colliders: this.world.colliders,
       suspects: () => this.entities.suspects.values(),
       playerLight: true,
+      // SWAT モードの分隊はプレイヤーの装備方針に合わせてライト / 暗視装置を使う
+      allies: suspect ? undefined : () => this.squad.allies,
     });
     this.entities.attachDarkness(this.flashlights);
     this.power.onChange((c) => this.onPowerChange(c));
@@ -539,6 +543,8 @@ class App {
           host: document.body,
           allyFeed: () => this.squad.getScoutFeed(),
         });
+        // 停電中のワンド映像に向けられた容疑者のライト（旧世代の暗視映像なら白飛び）
+        this.optiwand.glareProvider = (eye, dir, cam) => this.flashlights.glareInfo(eye, dir, cam);
       }
       // ワンド映像に映った床も、人の視線と同じく視認済みとしてミニマップを塗りつぶす
       this.squad.extraCoverageViews = () => this.optiwand?.coverageViews() ?? [];
@@ -609,6 +615,8 @@ class App {
     if (suspect) {
       this.flashbang.setCount(0); // 容疑者は閃光弾・CS ガスを持たない
       this.flashbang.setGasCount(0);
+      // 代わりにケミカルライト（3 キーで構えて投げる。停電中でも周囲を照らせる）
+      this.flashbang.setChemCount(weaponDefs.find((w) => w.id === 'chemlight')?.magazineSize ?? 0);
       // 容疑者モード: 部隊指揮メニュー（Tab / 右クリック）を無効化
       this.input.orderMenuEnabled = false;
       this.input.onOrderMenu = undefined;
@@ -876,6 +884,11 @@ class App {
       suspect ? undefined : () => this.minimapVisibleEnemies(),
     );
     this.minimap.setVisible(false);
+    // 配電盤の位置を両モードのミニマップに表示（落ちていれば赤く点滅）
+    if (this.breakerMesh) {
+      const at = this.breakerMesh.at;
+      this.minimap.breakerProvider = () => ({ x: at.x, z: at.z, floorY: at.room.floorY ?? 0, on: this.power.breaker });
+    }
 
     const seedShareInfo: SeedShareInfo | undefined =
       map.seed !== undefined
@@ -1505,22 +1518,33 @@ class App {
     }
   }
 
+  /** 暗視装置の世代（最初から旧世代 Gen1、gadget:nvg 解放で Gen3） */
+  private nvgGeneration(): NvgGeneration {
+    return nvgGenerationFor(getSwatUnlocks().nvg);
+  }
+
   private syncNightVisionUnlock(): void {
     if (this.mode !== 'swat') return;
-    const unlocked = getSwatUnlocks().nvg;
-    if (unlocked && !this.nightVision) {
+    const gen = this.nvgGeneration();
+    if (!this.nightVision) {
       this.nightVision = new NightVision({
         postfx: this.postfx,
         scene: this.scene,
         camera: this.camera,
         host: document.body,
         equipmentLights: this.equipLights,
-        click: () => this.audio.playReload('click'),
+        generation: gen,
+        config: this.nvgCfg,
+        toggleSound: (on) => this.audio.playNvgToggle(on),
       });
-    } else if (!unlocked && this.nightVision) {
-      this.nightVision.dispose();
-      this.nightVision = null;
+    } else {
+      this.nightVision.setGeneration(gen);
     }
+  }
+
+  /** パワーチップ等に出す暗視装置の表記 */
+  private nvgLabel(): string {
+    return this.nightVision?.generation === 'gen3' ? t('暗視', 'NVG') : t('暗視(Gen1)', 'NVG(Gen1)');
   }
 
   private refreshPowerChip(): void {
@@ -1530,16 +1554,17 @@ class App {
       const fl = this.flashlights.playerLightOn ? 'ON' : 'OFF';
       if (!this.nightVision) {
         text = dark
-          ? t(`🌑 停電中 ・ V ライト ${fl} ・ 🔒暗視(Lv.${unlockLevel('swat', 'gadget:nvg')})`, `🌑 POWER OUT · V Light ${fl} · 🔒NVG (Lv.${unlockLevel('swat', 'gadget:nvg')})`)
+          ? t(`🌑 停電中 ・ V ライト ${fl}`, `🌑 POWER OUT · V Light ${fl}`)
           : this.flashlights.playerLightOn
             ? t(`💡 通電中 ・ V ライト ${fl}`, `💡 POWER ON · V Light ${fl}`)
             : '';
       } else {
         const nv = this.nightVision.active ? 'ON' : 'OFF';
+        const nl = this.nvgLabel();
         text = dark
-          ? t(`🌑 停電中 ・ N 暗視 ${nv} ・ V ライト ${fl}`, `🌑 POWER OUT · N NVG ${nv} · V Light ${fl}`)
+          ? t(`🌑 停電中 ・ N ${nl} ${nv} ・ V ライト ${fl}`, `🌑 POWER OUT · N ${nl} ${nv} · V Light ${fl}`)
           : this.nightVision.active || this.flashlights.playerLightOn
-            ? t(`💡 通電中 ・ N 暗視 ${nv} ・ V ライト ${fl}`, `💡 POWER ON · N NVG ${nv} · V Light ${fl}`)
+            ? t(`💡 通電中 ・ N ${nl} ${nv} ・ V ライト ${fl}`, `💡 POWER ON · N ${nl} ${nv} · V Light ${fl}`)
             : '';
       }
     } else {
@@ -1577,19 +1602,23 @@ class App {
       if (this.nightVision) {
         this.nightVision.toggle();
         this.refreshPowerChip();
-      } else {
-        this.subtitle.show(
-          t(`暗視装置 (NVG) は SWAT Lv.${unlockLevel('swat', 'gadget:nvg')} で解放されます`, `Night Vision (NVG) unlocks at SWAT Lv.${unlockLevel('swat', 'gadget:nvg')}`),
-          2.0,
-        );
       }
     }
+    // 分隊はプレイヤーに合わせる: ライトならライト、暗視装置なら暗視装置
+    this.flashlights.allyMode = allyDarkModeFor(this.flashlights.playerLightOn, this.nightVision?.active === true);
     this.flashlights.update(dt);
     const eye = this.player.getEyePosition(this.replyEyeScratch);
     const dir = this.camera.getWorldDirection(this.camDirScratch);
     if (this.nightVision) {
-      const glare =
+      let glare: number | GlareInfo =
         this.nightVision.level > 0 && dark ? this.flashlights.glareInfo(eye, dir, this.camera) : 0;
+      // 旧世代管はオートゲートが無いので、自分のライトの至近の照り返しでも白飛びする
+      if (this.nightVision.generation === 'gen1' && this.nightVision.level > 0 && dark && this.flashlights.playerLightOn) {
+        const nvc = this.nightVision.config;
+        const bounce = selfLightBounce(raycastColliders(this.world.colliders, eye, dir, nvc.selfBounceRange), nvc);
+        const gi = typeof glare === 'number' ? { intensity: glare, uvX: 0.5, uvY: 0.5 } : glare;
+        if (bounce > gi.intensity) glare = { intensity: bounce, uvX: 0.5, uvY: 0.45 };
+      }
       this.nightVision.update(dt, dark, glare);
       if (dark && this.flashlights.playerLightOn) {
         for (const e of this.equipLights) {
@@ -1601,8 +1630,12 @@ class App {
       const k = dark ? (this.flashlights.playerLightOn ? 0.6 : 0.08) : 1;
       for (const e of this.equipLights) e.light.intensity = e.intensity * k;
     }
+    // 停電中のオプティワンド映像はプレイヤーの暗視装置と同じ世代の暗視画面
+    this.optiwand?.setNightMode(dark ? this.nvgCfg[this.nvgGeneration()] : null);
     if (this.swatTeam) {
-      this.swatTeam.setDarkness(dark, this.flashlights.playerLightOn);
+      // ケミカルライトの光の中に立つと、ライトを点けているのと同じく SWAT の暗視装置に見つかりやすい
+      const chemLit = dark && this.flashbang.chemLitAt(eye);
+      this.swatTeam.setDarkness(dark, this.flashlights.playerLightOn || chemLit);
       this.dazzleSayCd = Math.max(0, this.dazzleSayCd - dt);
       for (const [id, cd] of this.dazzleCd) this.dazzleCd.set(id, cd - dt);
       if (dark && this.flashlights.playerLightOn) {

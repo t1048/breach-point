@@ -85,6 +85,7 @@ const WEAPON_EN: Record<string, string> = {
   suspect_ar: 'Military Assault Rifle',
   flashbang: 'Flashbang',
   teargas: 'CS Gas Canister',
+  chemlight: 'Chem Light',
 };
 
 export function tWeaponName(id: string, fallback: string): string {

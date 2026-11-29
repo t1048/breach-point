@@ -67,5 +67,31 @@
     "noticeUnderDoorMul": 0.4,
     "viewWidthRatio": 0.35,
     "renderSize": [320, 240]
+  },
+  "nightVision": {
+    "gen1": {
+      "gainDark": 11,
+      "gainAutogate": 11,
+      "gainLit": 1.4,
+      "phosphor": [0.32, 1.0, 0.42],
+      "grain": 1.8,
+      "autoGate": false,
+      "whiteoutGain": 3.2,
+      "whiteoutRecoverSec": 1.3,
+      "selfBounceRange": 2.2,
+      "selfBounceGain": 0.45
+    },
+    "gen3": {
+      "gainDark": 14,
+      "gainAutogate": 4,
+      "gainLit": 1.3,
+      "phosphor": [0.8, 0.9, 1.0],
+      "grain": 1,
+      "autoGate": true,
+      "whiteoutGain": 0,
+      "whiteoutRecoverSec": 0.3,
+      "selfBounceRange": 0,
+      "selfBounceGain": 0
+    }
   }
 }

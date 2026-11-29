@@ -130,6 +130,40 @@ export interface FloorPlanPulse {
   progress: number;
 }
 
+/** 配電盤のマーカー。room の floorY で階を判定し、on=false（落ちている）なら赤く点滅 */
+export interface FloorPlanBreaker {
+  x: number;
+  z: number;
+  floorY: number;
+  on: boolean;
+}
+
+/** 配電盤のアイコン（黄色の箱に稲妻）。落ちているときは赤く点滅する */
+function drawBreakerMarker(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, on: boolean, time: number): void {
+  const blink = on ? 1 : 0.55 + 0.45 * Math.abs(Math.sin(time * 4));
+  ctx.save();
+  ctx.globalAlpha = blink;
+  ctx.fillStyle = on ? 'rgba(255, 210, 77, 0.95)' : 'rgba(255, 96, 72, 0.95)';
+  ctx.strokeStyle = 'rgba(20, 20, 20, 0.9)';
+  ctx.lineWidth = Math.max(1, size * 0.12);
+  ctx.beginPath();
+  ctx.rect(x - size / 2, y - size / 2, size, size);
+  ctx.fill();
+  ctx.stroke();
+  // 稲妻
+  ctx.fillStyle = 'rgba(20, 20, 20, 0.95)';
+  ctx.beginPath();
+  ctx.moveTo(x + size * 0.12, y - size * 0.4);
+  ctx.lineTo(x - size * 0.22, y + size * 0.05);
+  ctx.lineTo(x - size * 0.01, y + size * 0.05);
+  ctx.lineTo(x - size * 0.12, y + size * 0.4);
+  ctx.lineTo(x + size * 0.22, y - size * 0.08);
+  ctx.lineTo(x + size * 0.01, y - size * 0.08);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
 export interface DrawFloorPlanOptions {
   coverage?: readonly Cell[];
   /** 論理描画幅(px)。省略時は canvas.width */
@@ -156,6 +190,8 @@ export interface DrawFloorPlanOptions {
   pulses?: readonly FloorPlanPulse[];
   /** 現在視界内の敵（赤点） */
   enemies?: readonly FloorPlanEnemy[];
+  /** 配電盤（メインブレーカー）の位置と状態 */
+  breaker?: FloorPlanBreaker;
   time?: number;
   /** ドア ID → リアルタイム開閉状態（省略時は静的定義から closed/locked を描画） */
   doors?: ReadonlyMap<string, FloorPlanDoorState>;
@@ -760,6 +796,21 @@ function drawDynamicFloorPlan(
     }
   }
 
+  // 配電盤（同じ階のときだけ）
+  if (options.breaker && (options.floorY === undefined || Math.abs(options.breaker.floorY - options.floorY) < 1.3)) {
+    const b = options.breaker;
+    drawBreakerMarker(ctx, toX(b.x), toY(b.z), compact ? 9 : 13, b.on, options.time ?? 0);
+    if (showMarkerLabels) {
+      ctx.save();
+      ctx.font = '600 10px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(255, 220, 120, 0.95)';
+      ctx.fillText(t('配電盤', 'Breaker'), toX(b.x) + 9, toY(b.z));
+      ctx.restore();
+    }
+  }
+
   // プレイヤー位置＋視界コーン（ミニマップ用）
   if (options.player) {
     const px = toX(options.player.x);
@@ -860,6 +911,9 @@ export class Minimap {
   private readonly floorLevels: number[];
   private activeFloorY: number | undefined;
   private redrawIn = 0;
+
+  /** 配電盤の位置と状態（無ければ null） */
+  breakerProvider: (() => FloorPlanBreaker | null) | null = null;
 
   constructor(
     parent: HTMLElement,
@@ -1098,6 +1152,7 @@ export class Minimap {
       contacts: this.getContacts?.(),
       pulses: this.getPulses?.(),
       enemies: this.getEnemies?.(),
+      breaker: this.breakerProvider?.() ?? undefined,
       time: performance.now() / 1000,
       player: this.playerState,
     });

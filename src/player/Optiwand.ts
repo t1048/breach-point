@@ -5,7 +5,9 @@ import { type ScoutContact, ScoutIntel } from '../ai/ScoutIntel';
 import { SuspectState, type GameEventBus } from '../core/events';
 import type { InputManager } from '../core/InputManager';
 import { t } from '../core/i18n';
-import type { OptiwandConfig, RoomDef } from '../core/types';
+import type { NvgGenConfig, OptiwandConfig, RoomDef } from '../core/types';
+import type { GlareInfo } from '../world/Flashlights';
+import { stepWhiteout } from './NightVision';
 import type { Subtitle } from '../ui/Subtitle';
 import type { WeaponSystem } from '../weapons/WeaponSystem';
 import type { Door, DoorSystem } from '../world/Door';
@@ -63,6 +65,13 @@ varying vec2 vUv;
 uniform sampler2D tDiffuse;
 uniform float time;
 uniform float gain;
+uniform float nvg;
+uniform float nvgGain;
+uniform float nvgGrain;
+uniform vec3 phosphor;
+uniform vec2 glarePos;
+uniform float bloom;
+uniform float whiteout;
 float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void main(){
   vec2 p = vUv * 2.0 - 1.0;
@@ -75,6 +84,18 @@ void main(){
   c.g = texture2D(tDiffuse, uv).g;
   c.b = texture2D(tDiffuse, uv - p * 0.004).b;
   c *= gain;
+  if (nvg > 0.5) {
+    // 停電中は暗視映像（プレイヤーの暗視装置と同じ世代の蛍光体色・増幅・白飛び）
+    float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    float amp = lum * nvgGain;
+    amp = amp / (1.0 + amp * 0.9);
+    amp += (hash(uv * vec2(160.0, 120.0) + fract(time * 1.7) * 31.0) - 0.5) * 0.07 * nvgGrain + 0.015;
+    vec2 gd = (uv - glarePos) * vec2(1.333, 1.0);
+    float wd = length(gd);
+    amp += (exp(-wd * wd * 60.0) * 1.2 + exp(-wd * 6.0) * 0.35) * bloom;
+    amp = mix(amp, 1.6, whiteout * 0.92) + (exp(-wd * 3.0) * 1.4 + 0.25) * whiteout;
+    c = mix(phosphor, vec3(1.0), clamp((amp - 1.1) * 0.6, 0.0, 0.7)) * max(amp, 0.0);
+  }
   float l = dot(c, vec3(0.299, 0.587, 0.114));
   c = mix(vec3(l), c, 0.6) * vec3(0.86, 1.06, 0.9);
   float g = hash(uv * vec2(320.0, 240.0) + fract(time) * 17.0);
@@ -220,6 +241,14 @@ export class Optiwand {
   private pitch = 5 * DEG2RAD;
   private pose: WandPose | null = null;
   private time = 0;
+  /** 停電中の暗視映像パラメータ（null = 通常映像） */
+  private night: NvgGenConfig | null = null;
+  private nightWhiteout = 0;
+  private nightBloom = 0;
+  private nightLastT = 0;
+  private readonly glareDir = new THREE.Vector3();
+  /** 先端カメラに向けられたライトの照射（main が FlashlightSystem.glareInfo を渡す） */
+  glareProvider: ((eye: THREE.Vector3, dir: THREE.Vector3, cam: THREE.Camera) => GlareInfo) | null = null;
   private readonly dwell = new Map<string, number>();
   private readonly noticeCd = new Map<string, number>();
   private batch: { armed: number; unarmed: number; civilians: number; timer: number; roomId: string | null } | null = null;
@@ -242,7 +271,18 @@ export class Optiwand {
     this.quadMat = new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FRAG,
-      uniforms: { tDiffuse: { value: this.rt.texture }, time: { value: 0 }, gain: { value: 1.25 } },
+      uniforms: {
+        tDiffuse: { value: this.rt.texture },
+        time: { value: 0 },
+        gain: { value: 1.25 },
+        nvg: { value: 0 },
+        nvgGain: { value: 11 },
+        nvgGrain: { value: 1 },
+        phosphor: { value: new THREE.Vector3(0.32, 1.0, 0.42) },
+        glarePos: { value: new THREE.Vector2(0.5, 0.5) },
+        bloom: { value: 0 },
+        whiteout: { value: 0 },
+      },
       depthTest: false,
       depthWrite: false,
     });
@@ -265,6 +305,45 @@ export class Optiwand {
     d.host.appendChild(this.frame);
     this.hudHint.className = 'cqb-wand-hint';
     d.host.appendChild(this.hudHint);
+  }
+
+  /** 停電中の暗視映像を設定する（null で通常映像）。プレイヤーの暗視装置と同じ世代の画面になる */
+  setNightMode(cfg: NvgGenConfig | null): void {
+    this.night = cfg;
+    if (!cfg) {
+      this.nightWhiteout = 0;
+      this.nightBloom = 0;
+    }
+  }
+
+  /** 暗視映像か（テスト・デバッグ用） */
+  get nightMode(): boolean {
+    return this.night !== null;
+  }
+
+  /** 暗視映像の白飛び残量 0..1（テスト・デバッグ用） */
+  get nightWhiteoutLevel(): number {
+    return this.nightWhiteout;
+  }
+
+  /** 暗視映像の白飛び・ハローを更新して uniforms に反映（render から呼ぶ。テストからも直接呼べる） */
+  updateNight(dt: number, glare: GlareInfo | null): void {
+    const u = this.quadMat.uniforms;
+    const cfg = this.night;
+    if (!cfg) {
+      u.nvg!.value = 0;
+      return;
+    }
+    const intensity = Math.max(0, Math.min(1, glare?.intensity ?? 0));
+    if (glare && intensity > 0.001) (u.glarePos!.value as THREE.Vector2).set(glare.uvX, glare.uvY);
+    this.nightBloom += (intensity - this.nightBloom) * Math.min(1, dt * (intensity > this.nightBloom ? 16 : 6));
+    this.nightWhiteout = stepWhiteout(this.nightWhiteout, intensity, dt, cfg);
+    u.nvg!.value = 1;
+    u.nvgGain!.value = cfg.autoGate ? THREE.MathUtils.lerp(cfg.gainDark, cfg.gainAutogate, this.nightBloom) : cfg.gainDark;
+    u.nvgGrain!.value = cfg.grain;
+    (u.phosphor!.value as THREE.Vector3).set(cfg.phosphor[0], cfg.phosphor[1], cfg.phosphor[2]);
+    u.bloom!.value = this.nightBloom;
+    u.whiteout!.value = this.nightWhiteout;
   }
 
   get equipped(): boolean {
@@ -564,7 +643,7 @@ export class Optiwand {
     this.camera.rotation.set(pose.pitch, pose.yaw, 0);
     this.camera.updateMatrixWorld(true);
     this.marks = this.toMarks(visible, pose, this.allySpotter);
-    this.lblEl.textContent = `OPTIWAND · ${feed.callsign}`;
+    this.lblEl.textContent = `OPTIWAND · ${feed.callsign}${this.night ? ' · NV' : ''}`;
     this.hintEl.textContent = t('隊員のドア下ワンド映像', 'Teammate under-door feed');
     this.depEl.style.opacity = String(1 - this.allyFeedT / Math.max(0.001, cfg.deploySec));
   }
@@ -731,7 +810,7 @@ export class Optiwand {
       return;
     }
     if (own) {
-      this.lblEl.textContent = 'OPTIWAND';
+      this.lblEl.textContent = this.night ? 'OPTIWAND · NV' : 'OPTIWAND';
       const p = this.pose!;
       this.camera.position.set(p.x, p.y, p.z);
       this.camera.rotation.set(p.pitch, p.yaw, 0);
@@ -777,6 +856,14 @@ export class Optiwand {
     renderer.setScissorTest(true);
     renderer.autoClear = false;
     this.quadMat.uniforms.time!.value = this.time;
+    const nightDt = Math.max(0, Math.min(0.1, this.time - this.nightLastT));
+    this.nightLastT = this.time;
+    let glare: GlareInfo | null = null;
+    if (this.night && this.glareProvider) {
+      this.camera.getWorldDirection(this.glareDir);
+      glare = this.glareProvider(this.camera.position, this.glareDir, this.camera);
+    }
+    this.updateNight(nightDt, glare);
     renderer.render(this.quadScene, this.quadCam);
     renderer.setScissorTest(prevScissorTest);
     renderer.setViewport(this.vpTmp);
