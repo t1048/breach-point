@@ -952,6 +952,7 @@ class App {
       mode,
       textures: this.textures,
       playUnlockSound: (first) => this.audio.playUnlockJingle(first),
+      playXpTick: (ratio, levelUp) => this.audio.playXpTick(ratio, levelUp),
     });
 
     this.unsubSettings = subscribeSettings((s, prev) => {
