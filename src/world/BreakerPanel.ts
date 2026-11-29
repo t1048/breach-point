@@ -208,12 +208,17 @@ export class BreakerControl {
         const note = !p.utility
           ? t('（外部から電気が止められている）', ' (power is cut from outside)')
           : '';
+        if (o.actor === 'swat' && p.breaker && !p.swatCanCut) {
+          const sec = Math.ceil(p.swatLockSec);
+          return t(`交渉の約束: あと ${sec} 秒は電源を落とせない`, `Negotiated promise: can't cut the power for ${sec}s`);
+        }
         if (this.held > 0) return t(`${verb}… ${Math.round((this.held / BREAKER_HOLD_SEC) * 100)}%`, `${verb}... ${Math.round((this.held / BREAKER_HOLD_SEC) * 100)}%`);
         return t(`F 長押し: 配電盤の${verb}${note}`, `Hold F: ${verb}${note}`);
       },
       onHold: (_m, _dt, sec) => {
         // 1 回の長押しで切り替えるのは 1 回だけ（離すまで次は受け付けない）
         if (this.flipped) return;
+        if (o.actor === 'swat' && o.power.breaker && !o.power.swatCanCut) return;
         this.held = sec;
         o.showGauge?.(o.power.breaker ? t('ブレーカーを落としている...', 'Cutting the breaker...') : t('ブレーカーを上げている...', 'Restoring the breaker...'), sec / BREAKER_HOLD_SEC);
         if (sec >= BREAKER_HOLD_SEC) {

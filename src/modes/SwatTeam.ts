@@ -169,6 +169,8 @@ export class SwatTeam implements SwatTeamHost {
   private surrenderSpottedCd = 0;
   private arrestRadioSent = false;
   private scouted = false;
+  /** 交渉で漏れた容疑者側の部屋（突入開始でホットスポットへ） */
+  private readonly intelRooms: string[] = [];
   private _breachIntel: BreachIntel | null = null;
   private disposed = false;
   /** 統計 */
@@ -696,6 +698,30 @@ export class SwatTeam implements SwatTeamHost {
     this.scouted = on;
   }
 
+  /**
+   * 交渉で漏れた容疑者側の居場所（差し入れの受け渡し・盗聴）。突入時にその部屋を優先して当たるよう、
+   * 疑わしい地点としてホットスポットに入れておく。
+   */
+  seedIntelRooms(roomIds: readonly string[]): void {
+    for (const id of roomIds) if (!this.intelRooms.includes(id)) this.intelRooms.push(id);
+    if (roomIds.length > 0) this.scouted = true;
+    if (this.started) this.recordIntelRooms();
+  }
+
+  /** 漏れた部屋を疑わしい地点として記録する（期限があるので突入開始の瞬間に入れる） */
+  private recordIntelRooms(): void {
+    for (const id of this.intelRooms) {
+      const room = this.rooms.find((r) => r.id === id);
+      if (!room) continue;
+      this.hotSpots.memory.record({ x: room.x, y: room.floorY ?? 0, z: room.z }, null, this.clock, false, true);
+    }
+  }
+
+  /** 交渉で漏れた部屋 ID（テスト・表示用） */
+  get leakedIntelRooms(): readonly string[] {
+    return this.intelRooms;
+  }
+
   get breachIntel(): BreachIntel | null {
     return this._breachIntel;
   }
@@ -721,6 +747,7 @@ export class SwatTeam implements SwatTeamHost {
         );
       }
     }
+    this.recordIntelRooms();
     this.entry.beginAssault();
   }
 

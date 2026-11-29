@@ -1,21 +1,23 @@
 /** 突入前交渉フェーズの汎用 UI（モード別のシナリオは modes/PreAssaultNegotiation.ts）。 */
 import { t } from '../core/i18n';
-
+import type { NegotiationCardId, NegotiationDeltaPreview, NegotiationStat, StatDeltaPreview } from '../core/types';
 
 export interface NegotiationMeter {
   label: string;
   value: number;
   max: number;
   color: string;
-  /** 値の表示（省略時は value/max） */
+  /** 値の表示（省略時は value/max）。数値ロール中は最初の数字だけを差し替える */
   text?: string;
   /** メーターの意味（高い/低いと何が起きるか） */
   hint?: string;
   /** true = 上段の大きなゲージではなく、状況ストリップの小さなチップで出す */
   compact?: boolean;
+  /** カードの予測差分（previewAction）を投影する値 */
+  stat?: NegotiationStat;
 }
 
-/** 選択肢の前提条件（BCSM の段階など）。満たさないと成功率が下がる */
+/** 選択肢の前提条件（BCSM の段階・電源要求の憔悴ゲートなど）。満たさないと成功率が下がる */
 export interface NegotiationRequirement {
   label: string;
   met: boolean;
@@ -23,7 +25,7 @@ export interface NegotiationRequirement {
   note?: string;
 }
 
-/** 選択肢のまとまり（対話・要求・圧力など） */
+/** 選択肢のまとまり（交渉の 6 軸） */
 export interface NegotiationGroup {
   id: string;
   label: string;
@@ -39,6 +41,9 @@ export interface NegotiationLadder {
   /** 次の段階までの進み具合 0..1 */
   progress: number;
   note: string;
+  /** 予測差分を投影する値（信頼） */
+  stat?: NegotiationStat;
+  value?: number;
 }
 
 export interface NegotiationPlanItem {
@@ -69,19 +74,12 @@ export interface NegotiationPlan {
   toggles?: NegotiationPlanToggle[];
 }
 
-/** 選択肢の効果（UI のチップ表示用） */
-export interface NegotiationEffects {
-  /** 得られるもの（緑） */
-  gain?: string[];
-  /** 支払うもの・副作用（赤） */
-  cost?: string[];
-  /** 失敗した場合の結果（成功判定がある選択肢のみ） */
-  fail?: string[];
-  /** 危険な結果の警告（交渉決裂など） */
-  warn?: string;
-}
-
+/**
+ * 交渉カード。カードには名前・1 行の意図・条件バッジ・成功率だけを出し、
+ * 数値の増減はホバー / フォーカスした瞬間に上部のメーターへ直接投影する（previewAction）。
+ */
 export interface NegotiationOption {
+  id: NegotiationCardId;
   label: string;
   /** NegotiationScenario.groups の id（選択肢をまとめて表示する） */
   group?: string;
@@ -89,9 +87,12 @@ export interface NegotiationOption {
   requires?(): NegotiationRequirement | null;
   /** 一言アイコン（絵文字） */
   icon?: string;
+  /** 1 行のフレーバー / 意図 */
   desc: string;
-  /** 効果の一覧（現在の状況に応じて変わる） */
-  effects?(): NegotiationEffects;
+  /** 条件・代償のバッジ（例: 人質 −1） */
+  badges?(): string[];
+  /** 危険な結果の警告（交渉決裂など）。オート交渉はこの手を避ける */
+  warn?(): string | undefined;
   /** 成功率 0〜1（null / 未定義 = 必ず成功） */
   chance?(): number | null;
   /** 選択不可の理由（null = 選択可） */
@@ -116,6 +117,8 @@ export interface NegotiationScenario {
   meters(): NegotiationMeter[];
   /** 残りターン */
   turnsLeft(): number;
+  /** いまのターン（1 始まり） */
+  turn?(): number;
   /** 交渉回数の上限（残り回数の表示用） */
   maxTurns: number;
   /** 選択肢のまとまり（表示順）。未指定なら 1 つの一覧 */
@@ -127,10 +130,20 @@ export interface NegotiationScenario {
   /** 交渉が強制終了したか（決裂など） */
   isOver(): boolean;
   options: NegotiationOption[];
+  /** カードの予測差分（ターンの自然変動込み）。UI はこれを投影するだけで計算しない */
+  previewAction?(id: NegotiationCardId): NegotiationDeltaPreview | null;
+  /** 直前のカードの結果（成否バナー・着地音） */
+  lastResult?(): 'success' | 'fail' | 'compromised' | 'breakdown' | null;
   /** 終了ボタンの文言 */
   finishLabel: string;
   /** 結果サマリ（終了画面に表示） */
   summary(): string[];
+}
+
+/** 数値ロールの効果音（Web Audio のシンセ。未指定なら無音） */
+export interface NegotiationSfx {
+  tick(stepIndex: number, isPositive: boolean): void;
+  resolve(result: 'success' | 'fail' | 'breakdown'): void;
 }
 
 const TONE_COLOR: Record<NegotiationLine['tone'], string> = {
@@ -165,7 +178,6 @@ const CSS = `
 .ngp-meter-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .ngp-meter-label{font:bold 14px sans-serif;color:#b8cbe0}
 .ngp-meter-val{font:bold 21px sans-serif}
-.ngp-meter-track{height:9px;margin-top:5px;background:rgba(255,255,255,.1);border-radius:5px;overflow:hidden}
 .ngp-meter-fill{height:100%;border-radius:5px;transition:width .3s}
 .ngp-meter-hint{font-size:12px;color:#8399b0;margin-top:4px;line-height:1.4}
 .ngp-ladder{flex:2 1 420px;background:#16202c;border:1px solid #2d4159;border-radius:8px;padding:9px 13px}
@@ -218,20 +230,9 @@ const CSS = `
 .ngp-req{font:bold 12px sans-serif;padding:2px 8px;border-radius:5px;align-self:flex-start}
 .ngp-req.met{color:#9fe7f0;background:rgba(124,226,240,.1);border:1px solid rgba(124,226,240,.35)}
 .ngp-req.unmet{color:#ffc27a;background:rgba(255,170,80,.12);border:1px solid rgba(255,170,80,.5)}
-.ngp-row{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
-.ngp-row-label{font:bold 11px sans-serif;color:#8ea3b9;margin-right:2px}
-.ngp-chip{font:bold 12px/1.3 sans-serif;padding:2px 7px;border-radius:5px;white-space:nowrap}
-.ngp-gain{background:rgba(92,214,125,.16);color:#8ff0a8;border:1px solid rgba(92,214,125,.45)}
-.ngp-cost{background:rgba(255,110,110,.14);color:#ff9a9a;border:1px solid rgba(255,110,110,.45)}
-.ngp-fail{background:rgba(255,110,110,.06);color:#d99090;border:1px dashed rgba(255,110,110,.4)}
-.ngp-warn{font:bold 12px sans-serif;color:#ffd24d;background:rgba(255,200,60,.12);border:1px solid rgba(255,200,60,.5);border-radius:5px;padding:3px 8px}
-.ngp-desc{font-size:12px;line-height:1.5;color:#8ea3b9;display:none}
-.ngp-opt:not(:disabled):hover .ngp-desc,.ngp-opt:not(:disabled):focus-visible .ngp-desc,.ngp-root.ngp-detail .ngp-desc{display:block}
-.ngp-opt:disabled .ngp-chip,.ngp-opt:disabled .ngp-warn{opacity:.4}
 .ngp-reason{font:bold 13px sans-serif;color:#c58a5a}
 .ngp-footer{flex:none;margin-top:14px;padding-top:12px;border-top:1px solid #263649;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .ngp-help{font-size:13px;color:#8399b0}
-.ngp-detail-btn{margin-left:8px;padding:2px 10px;font:12px sans-serif;color:#cfe3f6;background:transparent;border:1px solid #3d5672;border-radius:999px;cursor:pointer}
 .ngp-finish{padding:13px 30px;font:bold 18px sans-serif;color:#0a121a;background:#f2c14e;border:none;border-radius:8px;cursor:pointer}
 .ngp-finish:hover{background:#ffd36b}
 .ngp-actions{display:flex;gap:10px;flex-wrap:wrap}
@@ -261,6 +262,35 @@ const CSS = `
 @keyframes ngp-in{from{transform:translateX(-8px);opacity:0}to{transform:none;opacity:1}}
 @media (max-width:900px),(max-height:560px){.ngp-card{overflow:auto}.ngp-body{flex:none;flex-wrap:wrap;overflow:visible}.ngp-options,.ngp-side{max-height:none;overflow:visible}.ngp-log{max-height:40vh}}
 @media (max-width:640px){.ngp-card{padding:14px}.ngp-title{font-size:21px}.ngp-grid{grid-template-columns:1fr}.ngp-step{font-size:10px}}
+.ngp-meter-track{position:relative;height:9px;margin-top:5px;background:rgba(255,255,255,.1);border-radius:5px;overflow:hidden}
+.ngp-desc{font-size:12.5px;line-height:1.45;color:#9db1c6}
+.ngp-badges{display:flex;flex-wrap:wrap;gap:4px}
+.ngp-badge-c{font:bold 11.5px/1.3 sans-serif;padding:2px 7px;border-radius:5px;white-space:nowrap;color:#cfe3f6;background:rgba(124,170,220,.12);border:1px solid rgba(124,170,220,.4)}
+.ngp-badge-c.cost{color:#ffc27a;background:rgba(255,170,80,.1);border-color:rgba(255,170,80,.45)}
+.ngp-badge-c.warn{color:#ffd24d;background:rgba(255,200,60,.12);border-color:rgba(255,200,60,.55)}
+.ngp-delta{display:inline-flex;align-items:baseline;gap:5px;margin-left:6px;font:bold 15px monospace;animation:ngp-in .14s ease-out}
+.ngp-delta-ok{padding:0 5px;border-radius:4px;background:rgba(255,255,255,.06)}
+.ngp-delta-ng{font:bold 11px sans-serif;padding:1px 5px;border-radius:4px;border:1px dashed currentColor;opacity:.85}
+.ngp-stat .ngp-delta{font-size:13px;margin-left:2px}
+.ngp-ghost{position:absolute;top:0;bottom:0;border-radius:3px;pointer-events:none;animation:ngp-blink .9s ease-in-out infinite}
+.ngp-ghost.up{background:repeating-linear-gradient(45deg,var(--gc) 0 4px,transparent 4px 7px);opacity:.85}
+.ngp-ghost.down{background:var(--gc);opacity:.6;mix-blend-mode:screen}
+.ngp-ghost.fail{animation:none;background:none;border:1px dashed var(--gc);opacity:.8}
+@keyframes ngp-blink{0%,100%{opacity:.35}50%{opacity:.95}}
+.ngp-meter-val,.ngp-stat b{display:inline-block;transition:transform .12s,text-shadow .12s}
+.ngp-rolling{transform:scale(1.12);text-shadow:0 0 10px currentColor}
+.ngp-landed{animation:ngp-land .28s ease-out}
+@keyframes ngp-land{0%{transform:scale(1.2);filter:brightness(2)}100%{transform:none;filter:none}}
+.ngp-root.ngp-busy .ngp-opt,.ngp-root.ngp-busy .ngp-finish,.ngp-root.ngp-busy .ngp-auto{pointer-events:none;opacity:.55}
+.ngp-card{position:relative}
+.ngp-banner{position:absolute;left:50%;top:52%;transform:translateX(-50%);z-index:3;padding:6px 26px;border-radius:8px;font:bold 26px monospace;letter-spacing:.22em;pointer-events:none;border:2px solid currentColor;background:rgba(8,12,18,.88);box-shadow:0 0 24px currentColor;animation:ngp-stamp .22s ease-out}
+.ngp-banner.out{transition:opacity .35s;opacity:0}
+@keyframes ngp-stamp{from{transform:translateX(-50%) scale(1.6);opacity:0}to{transform:translateX(-50%) scale(1);opacity:1}}
+.ngp-row{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.ngp-chip{font:bold 12px/1.3 sans-serif;padding:2px 7px;border-radius:5px;white-space:nowrap}
+.ngp-gain{background:rgba(92,214,125,.16);color:#8ff0a8;border:1px solid rgba(92,214,125,.45)}
+.ngp-cost{background:rgba(255,110,110,.14);color:#ff9a9a;border:1px solid rgba(255,110,110,.45)}
+.ngp-skip{font:12px sans-serif;color:#8399b0;text-align:center;letter-spacing:.06em}
 `;
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] => {
@@ -270,18 +300,67 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: s
   return e;
 };
 
+/** 有利・不利・トレードオフの色（プレイヤー陣営視点） */
+const POLARITY_COLOR: Record<StatDeltaPreview['polarity'], string> = {
+  good: '#4ade80',
+  bad: '#f87171',
+  neutral: '#38bdf8',
+};
+/** 失敗時の不利はアンバーで控えめに */
+const FAIL_COLOR: Record<StatDeltaPreview['polarity'], string> = {
+  good: '#4ade80',
+  bad: '#fbbf24',
+  neutral: '#38bdf8',
+};
+const BANNER: Record<'success' | 'fail' | 'compromised' | 'breakdown', { text: string; color: string }> = {
+  success: { text: 'ACCEPTED', color: '#4ade80' },
+  fail: { text: 'REJECTED', color: '#f87171' },
+  compromised: { text: 'COMPROMISED', color: '#fbbf24' },
+  breakdown: { text: 'BREAKDOWN', color: '#ff4d4d' },
+};
+const signed = (d: number): string => (d > 0 ? `+${d}` : `${d}`);
+const easeOutCubic = (x: number): number => 1 - Math.pow(1 - x, 3);
+/** 表示文の最初の数字だけを差し替える（「45 秒」「2 名」「72 / 100」など） */
+const withNumber = (text: string, v: number): string => (/-?\d+/.test(text) ? text.replace(/-?\d+/, String(v)) : String(v));
+/** ロールの効果音の間隔（ms） */
+const TICK_MS = 48;
+
+/** メーターの DOM（予測の投影・数値ロール用） */
+interface MeterRef {
+  stat: NegotiationStat;
+  kind: 'bar' | 'chip' | 'ladder';
+  value: number;
+  max: number;
+  text: string;
+  /** 数値の表示 */
+  val: HTMLElement;
+  /** 差分タグを差し込む場所 */
+  tagHost: HTMLElement;
+  track?: HTMLElement;
+  fill?: HTMLElement;
+  color: string;
+}
+
+interface RollItem {
+  ref: MeterRef;
+  from: number;
+  to: number;
+  dur: number;
+  shown: number;
+}
+
 /**
  * 突入前の交渉画面。数字キー 1〜9・0 / クリックで選択、Enter で交渉を終えて突入（開始）。
  * 交渉は電話越しの想定で、ゲーム内の時間は進まない。
  *
- * 画面構成（情報が多いので役割ごとに分ける）:
- * - 上段: 決裂に直結する主ゲージ ＋ 段階（BCSM の階段）
- * - 状況ストリップ: 消耗・人質・残り回数などの小さなチップ（ホバーで説明）
- * - 左: 選択肢を「対話 / 要求 / 圧力」などのまとまりで表示。説明文はホバー / フォーカス時だけ出す
- * - 右: 突入プラン（交渉の結果が突入にどう効くか）と通話ログ
+ * - 上段: 主ゲージ（忍耐 / 緊張・消耗）＋ 段階（BCSM の階段）。状況ストリップに小さなチップ
+ * - カードは「名前・1 行の意図・条件バッジ・成功率」だけ。ホバー / フォーカスで上段の実メーターへ
+ *   予測差分（▲+12 / ▼−25）とゴーストバーを投影する（シナリオの previewAction の値をそのまま出す）
+ * - 決定後は成否バナーを出し、各数値とバーをスロット風にロールさせて着地音で締める（クリック / Space / Enter でスキップ）
  */
 export class NegotiationPhase {
   private readonly root = el('div', 'ngp-root');
+  private readonly cardEl = el('div', 'ngp-card');
   private readonly logEl = el('div', 'ngp-log');
   private readonly topEl = el('div', 'ngp-top');
   private readonly stripEl = el('div', 'ngp-strip');
@@ -289,20 +368,27 @@ export class NegotiationPhase {
   private readonly planEl = el('div', 'ngp-plan');
   private readonly finishBtn = el('button', 'ngp-finish');
   private readonly autoBtn = el('button', 'ngp-auto', t('⚡ オート交渉 (A)', '⚡ Auto-Negotiate (A)'));
-  private readonly detailBtn = el('button', 'ngp-detail-btn');
   private readonly actionsEl = el('div', 'ngp-actions');
   private popup: HTMLElement | null = null;
   private tip: HTMLElement | null = null;
+  private banner: HTMLElement | null = null;
+  private bannerTimer = 0;
   private onTipDone: (() => void) | null = null;
   private lastLines: NegotiationLine[] = [];
   private visible = false;
   private disposed = false;
-  private detail = false;
+  private readonly meterRefs = new Map<NegotiationStat, MeterRef>();
+  private readonly previewEls: HTMLElement[] = [];
+  /** 数値ロール中（入力ロック） */
+  private roll: { items: RollItem[]; start: number; raf: number; lastTick: number; step: number; positive: boolean; result: 'success' | 'fail' | 'breakdown' } | null = null;
+  /** オート交渉中は演出なし */
+  private instant = false;
 
   constructor(
     parent: HTMLElement,
     private readonly scenario: NegotiationScenario,
     private readonly onFinish: () => void,
+    private readonly sfx?: NegotiationSfx,
   ) {
     if (!document.getElementById(STYLE_ID)) {
       const style = document.createElement('style');
@@ -310,7 +396,7 @@ export class NegotiationPhase {
       style.textContent = CSS;
       document.head.appendChild(style);
     }
-    const card = el('div', 'ngp-card');
+    const card = this.cardEl;
     const body = el('div', 'ngp-body');
     const side = el('div', 'ngp-side');
     if (scenario.plan) side.append(el('div', 'ngp-side-title', scenario.plan.title), this.planEl);
@@ -318,25 +404,20 @@ export class NegotiationPhase {
     body.append(this.optionsEl, side);
 
     const footer = el('div', 'ngp-footer');
-    const help = el(
-      'div',
-      'ngp-help',
-      t(
-        '数字キー / クリックで選択 ・ 緑 = 得るもの　赤 = 失うもの　点線 = 失敗したとき',
-        'Number keys / Click to choose · Green = Gain · Red = Cost · Dashed = On Fail',
+    footer.appendChild(
+      el(
+        'div',
+        'ngp-help',
+        t(
+          '数字キー / クリックで選択 ・ カードに乗せると上のメーターに増減の予測が出る（点線 = 失敗したとき）',
+          'Number keys / click to choose · Hover a card to project its effect onto the meters (dashed = on fail)',
+        ),
       ),
     );
-    this.detailBtn.type = 'button';
-    this.detailBtn.addEventListener('click', this.toggleDetail);
-    help.appendChild(this.detailBtn);
-    footer.appendChild(help);
     this.finishBtn.type = 'button';
     this.finishBtn.addEventListener('click', this.finish);
     this.autoBtn.type = 'button';
-    this.autoBtn.title = t(
-      '交渉をおまかせで数手進め、結果だけ見てすぐ突入する',
-      'Automatically run a few negotiation turns and jump straight into the breach',
-    );
+    this.autoBtn.title = t('交渉をおまかせで数手進め、結果だけ見てすぐ突入する', 'Automatically run a few turns and jump straight into the breach');
     this.autoBtn.addEventListener('click', this.auto);
     this.actionsEl.append(this.autoBtn, this.finishBtn);
     footer.appendChild(this.actionsEl);
@@ -351,6 +432,8 @@ export class NegotiationPhase {
       footer,
     );
     this.root.appendChild(card);
+    // ロール中のクリックは即座に最終値へ（カードのクリックより先に拾う）
+    this.root.addEventListener('pointerdown', this.onSkipPointer, true);
     parent.appendChild(this.root);
     for (const l of scenario.intro) this.pushLine(l);
     this.render();
@@ -369,6 +452,7 @@ export class NegotiationPhase {
     this.visible = false;
     this.root.style.display = 'none';
     window.removeEventListener('keydown', this.onKey);
+    this.snapRoll();
   }
 
   /**
@@ -381,8 +465,8 @@ export class NegotiationPhase {
     const tip = el('div', 'ngp-tip');
     const body = el('div', '');
     body.innerHTML = t(
-      '交渉は <b>⚡ オート交渉 (A)</b> におまかせで大丈夫。良さそうな手を自動で選び、結果を見てそのまま突入できます。<br>慣れてきたら、右の <b>突入プラン</b> を見ながら自分で選んでみてください。',
-      'You can let <b>⚡ Auto-Negotiate (A)</b> handle this for now. It picks sensible moves automatically and lets you breach right away.<br>Once you are comfortable, choose options yourself while watching the <b>Breach Plan</b> on the right.',
+      '交渉は <b>⚡ オート交渉 (A)</b> におまかせで大丈夫。良さそうな手を自動で選び、結果を見てそのまま突入できます。<br>慣れてきたら、カードに乗せて <b>上のメーターの予測</b> を見ながら自分で選んでみてください。',
+      'You can let <b>⚡ Auto-Negotiate (A)</b> handle this for now. It picks sensible moves and lets you breach right away.<br>Once you are comfortable, hover a card and watch <b>the projection on the meters</b> to choose yourself.',
     );
     const close = el('button', 'ngp-tip-close', t('閉じる', 'Close'));
     close.type = 'button';
@@ -406,12 +490,6 @@ export class NegotiationPhase {
     done?.();
   }
 
-  private toggleDetail = (): void => {
-    this.detail = !this.detail;
-    this.root.classList.toggle('ngp-detail', this.detail);
-    this.render();
-  };
-
   private pushLine(l: NegotiationLine): void {
     const line = document.createElement('div');
     line.textContent = l.text;
@@ -425,9 +503,21 @@ export class NegotiationPhase {
     return this.scenario.isOver() || this.scenario.turnsLeft() <= 0;
   }
 
+  /** メーターに出ている値（ロールの起点） */
+  private statValues(): Map<NegotiationStat, number> {
+    const out = new Map<NegotiationStat, number>();
+    for (const m of this.scenario.meters()) if (m.stat) out.set(m.stat, m.value);
+    const ladder = this.scenario.ladder?.();
+    if (ladder?.stat && ladder.value !== undefined) out.set(ladder.stat, ladder.value);
+    return out;
+  }
+
   private choose(i: number): void {
+    if (this.roll) return;
     const opt = this.scenario.options[i];
     if (!opt || opt.lockedReason || this.over || opt.disabledReason() !== null) return;
+    const preview = this.scenario.previewAction?.(opt.id) ?? null;
+    const before = this.statValues();
     const sep = document.createElement('div');
     sep.style.cssText = 'border-top:1px dashed #2a3c52;margin:8px 0';
     this.logEl.appendChild(sep);
@@ -440,7 +530,174 @@ export class NegotiationPhase {
       for (const s of this.scenario.summary()) this.pushLine({ text: s, tone: 'info' });
     }
     this.render();
+    if (!this.instant) this.startRoll(before, preview);
   }
+
+  // ---------------------------------------------------------------- 予測の投影
+
+  private showPreview(id: NegotiationCardId): void {
+    if (this.roll || this.over) return;
+    this.clearPreview();
+    const pv = this.scenario.previewAction?.(id);
+    if (!pv) return;
+    for (const sd of pv.stats) {
+      const ref = this.meterRefs.get(sd.stat);
+      if (!ref) continue;
+      this.projectDelta(ref, sd);
+    }
+  }
+
+  private projectDelta(ref: MeterRef, sd: StatDeltaPreview): void {
+    const tag = el('span', 'ngp-delta');
+    if (sd.onSuccessDelta !== 0) {
+      const ok = el('span', 'ngp-delta-ok', `${sd.onSuccessDelta > 0 ? '▲' : '▼'}${signed(sd.onSuccessDelta)}`);
+      ok.style.color = POLARITY_COLOR[sd.polarity];
+      tag.appendChild(ok);
+    }
+    if (sd.onFailureDelta !== undefined && sd.onFailureDelta !== sd.onSuccessDelta) {
+      const ng = el('span', 'ngp-delta-ng', t(`失敗時 ${signed(sd.onFailureDelta)}`, `on fail ${signed(sd.onFailureDelta)}`));
+      ng.style.color = FAIL_COLOR[sd.failurePolarity ?? 'bad'];
+      tag.appendChild(ng);
+    }
+    if (tag.childElementCount === 0) return;
+    ref.tagHost.appendChild(tag);
+    this.previewEls.push(tag);
+    if (!ref.track) return;
+    const pct = (v: number): number => Math.max(0, Math.min(100, (v / ref.max) * 100));
+    const ghost = (to: number, cls: string, color: string): void => {
+      const a = pct(ref.value);
+      const b = pct(to);
+      if (Math.abs(b - a) < 0.2) return;
+      const g = el('div', `ngp-ghost ${cls}${b > a ? ' up' : ' down'}`);
+      g.style.left = `${Math.min(a, b)}%`;
+      g.style.width = `${Math.abs(b - a)}%`;
+      g.style.setProperty('--gc', color);
+      ref.track!.appendChild(g);
+      this.previewEls.push(g);
+    };
+    if (sd.onSuccessDelta !== 0) ghost(ref.value + sd.onSuccessDelta, '', POLARITY_COLOR[sd.polarity]);
+    if (sd.onFailureDelta !== undefined && sd.onFailureDelta !== sd.onSuccessDelta && sd.onFailureDelta !== 0) {
+      ghost(ref.value + sd.onFailureDelta, 'fail', FAIL_COLOR[sd.failurePolarity ?? 'bad']);
+    }
+  }
+
+  private clearPreview(): void {
+    for (const e of this.previewEls) e.remove();
+    this.previewEls.length = 0;
+  }
+
+  // ---------------------------------------------------------------- 数値ロール
+
+  private startRoll(before: Map<NegotiationStat, number>, preview: NegotiationDeltaPreview | null): void {
+    const raw = this.scenario.lastResult?.() ?? 'success';
+    this.showBanner(raw);
+    const result: 'success' | 'fail' | 'breakdown' = raw === 'fail' ? 'fail' : raw === 'breakdown' ? 'breakdown' : 'success';
+    const after = this.statValues();
+    const items: RollItem[] = [];
+    let score = 0;
+    for (const [stat, to] of after) {
+      const from = before.get(stat);
+      const ref = this.meterRefs.get(stat);
+      if (from === undefined || !ref || Math.round(from) === Math.round(to)) continue;
+      const rel = Math.min(1, Math.abs(to - from) / Math.max(1, ref.max * 0.4));
+      items.push({ ref, from, to, dur: 400 + 300 * rel, shown: Math.round(from) });
+      const sd = preview?.stats.find((x) => x.stat === stat);
+      const pol = raw === 'fail' ? sd?.failurePolarity : sd?.polarity;
+      score += pol === 'good' ? 1 : pol === 'bad' ? -1 : 0;
+      this.paint(ref, from);
+      ref.val.classList.add('ngp-rolling');
+    }
+    if (items.length === 0) {
+      this.sfx?.resolve(result);
+      return;
+    }
+    this.root.classList.add('ngp-busy');
+    const positive = score >= 0 && raw !== 'fail' && raw !== 'breakdown';
+    const start = performance.now();
+    this.roll = { items, start, raf: 0, lastTick: start - TICK_MS, step: 0, positive, result };
+    const frame = (now: number): void => {
+      const r = this.roll;
+      if (!r) return;
+      let done = true;
+      let moved = false;
+      for (const it of r.items) {
+        const p = Math.min(1, (now - r.start) / it.dur);
+        if (p < 1) done = false;
+        const v = it.from + (it.to - it.from) * easeOutCubic(p);
+        const shown = Math.round(v);
+        if (shown !== it.shown) moved = true;
+        it.shown = shown;
+        this.paint(it.ref, v);
+      }
+      if (moved && now - r.lastTick >= TICK_MS) {
+        r.lastTick = now;
+        this.sfx?.tick(r.step++, r.positive);
+      }
+      if (done) this.landRoll();
+      else r.raf = requestAnimationFrame(frame);
+    };
+    this.roll.raf = requestAnimationFrame(frame);
+  }
+
+  /** ロールの途中の値を描く（数字・バーの幅を同期させる） */
+  private paint(ref: MeterRef, v: number): void {
+    ref.val.textContent = withNumber(ref.text, Math.round(v));
+    if (ref.fill) ref.fill.style.width = `${Math.max(0, Math.min(100, (v / ref.max) * 100))}%`;
+  }
+
+  private landRoll(): void {
+    const r = this.roll;
+    if (!r) return;
+    cancelAnimationFrame(r.raf);
+    this.roll = null;
+    for (const it of r.items) {
+      this.paint(it.ref, it.to);
+      it.ref.val.classList.remove('ngp-rolling');
+      it.ref.val.classList.remove('ngp-landed');
+      void it.ref.val.offsetWidth;
+      it.ref.val.classList.add('ngp-landed');
+    }
+    this.root.classList.remove('ngp-busy');
+    this.sfx?.resolve(r.result);
+    this.hideBannerSoon();
+  }
+
+  /** ロールを即座に最終値へ（クリック / Space / Enter） */
+  private snapRoll(): void {
+    if (this.roll) this.landRoll();
+  }
+
+  private onSkipPointer = (e: PointerEvent): void => {
+    if (!this.roll) return;
+    e.preventDefault();
+    e.stopPropagation();
+    this.snapRoll();
+  };
+
+  private showBanner(result: 'success' | 'fail' | 'compromised' | 'breakdown'): void {
+    this.banner?.remove();
+    window.clearTimeout(this.bannerTimer);
+    const b = BANNER[result];
+    const ban = el('div', 'ngp-banner', b.text);
+    ban.style.color = b.color;
+    this.cardEl.appendChild(ban);
+    this.banner = ban;
+  }
+
+  private hideBannerSoon(): void {
+    const ban = this.banner;
+    if (!ban) return;
+    window.clearTimeout(this.bannerTimer);
+    this.bannerTimer = window.setTimeout(() => {
+      ban.classList.add('out');
+      this.bannerTimer = window.setTimeout(() => {
+        ban.remove();
+        if (this.banner === ban) this.banner = null;
+      }, 380);
+    }, 700);
+  }
+
+  // ---------------------------------------------------------------- 描画
 
   private toggle(tg: NegotiationPlanToggle): void {
     if (tg.disabledReason() !== null) return;
@@ -455,21 +712,27 @@ export class NegotiationPhase {
   private renderTop(): void {
     this.topEl.textContent = '';
     this.stripEl.textContent = '';
+    this.meterRefs.clear();
+    this.previewEls.length = 0;
     for (const m of this.scenario.meters()) {
+      const text = m.text ?? `${Math.round(m.value)} / ${m.max}`;
       if (m.compact) {
         const chip = el('span', 'ngp-stat');
         chip.title = m.hint ?? '';
-        const v = el('b', '', m.text ?? `${Math.round(m.value)} / ${m.max}`);
+        const v = el('b', '', text);
         v.style.color = m.color;
         chip.append(el('span', '', m.label), v);
         this.stripEl.appendChild(chip);
+        if (m.stat) this.meterRefs.set(m.stat, { stat: m.stat, kind: 'chip', value: m.value, max: m.max, text, val: v, tagHost: chip, color: m.color });
         continue;
       }
       const box = el('div', 'ngp-meter');
       const head = el('div', 'ngp-meter-head');
-      const val = el('span', 'ngp-meter-val', m.text ?? `${Math.round(m.value)} / ${m.max}`);
+      const valWrap = el('span', '');
+      const val = el('span', 'ngp-meter-val', text);
       val.style.color = m.color;
-      head.append(el('span', 'ngp-meter-label', m.label), val);
+      valWrap.appendChild(val);
+      head.append(el('span', 'ngp-meter-label', m.label), valWrap);
       const track = el('div', 'ngp-meter-track');
       const fill = el('div', 'ngp-meter-fill');
       fill.style.background = m.color;
@@ -478,15 +741,23 @@ export class NegotiationPhase {
       box.append(head, track);
       if (m.hint) box.appendChild(el('div', 'ngp-meter-hint', m.hint));
       this.topEl.appendChild(box);
+      if (m.stat) this.meterRefs.set(m.stat, { stat: m.stat, kind: 'bar', value: m.value, max: m.max, text, val, tagHost: valWrap, track, fill, color: m.color });
     }
     const ladder = this.scenario.ladder?.();
     if (ladder) {
       const box = el('div', 'ngp-ladder');
       const head = el('div', 'ngp-meter-head');
       const cur = ladder.steps[ladder.index];
+      const labelWrap = el('span', 'ngp-meter-label');
+      const trustVal = el('b', '', ladder.value !== undefined ? String(Math.round(ladder.value)) : '');
+      trustVal.style.color = '#7ce2f0';
+      labelWrap.append(ladder.title.replace(/\d+/, '').replace(/\s+—/, ' —'), ' ');
       const val = el('span', 'ngp-meter-val', cur?.label ?? '');
       val.style.color = '#7ce2f0';
-      head.append(el('span', 'ngp-meter-label', ladder.title), val);
+      const tagHost = el('span', '');
+      tagHost.append(trustVal);
+      labelWrap.append(tagHost);
+      head.append(labelWrap, val);
       const steps = el('div', 'ngp-ladder-steps');
       ladder.steps.forEach((s, i) => {
         const st = el('div', `ngp-step${i < ladder.index ? ' done' : i === ladder.index ? ' cur' : ''}`, s.label);
@@ -502,15 +773,23 @@ export class NegotiationPhase {
       });
       box.append(head, steps, el('div', 'ngp-ladder-note', ladder.note));
       this.topEl.appendChild(box);
+      if (ladder.stat && ladder.value !== undefined) {
+        this.meterRefs.set(ladder.stat, { stat: ladder.stat, kind: 'ladder', value: ladder.value, max: 100, text: String(Math.round(ladder.value)), val: trustVal, tagHost, color: '#7ce2f0' });
+      }
     }
     // 残り回数はピップで
     const turns = this.scenario.turnsLeft();
     const max = this.scenario.maxTurns;
     const chip = el('span', 'ngp-stat');
-    chip.title = t('1 回選ぶごとに 1 減る（突入プランの切替は回数を使わない）', 'Each action uses one turn (breach-plan toggles are free)');
+    chip.title = t('1 回選ぶごとに 1 減り、室内の消耗が進む（突入プランの切替は回数を使わない）', 'Each action uses a turn and wears everyone down (breach-plan toggles are free)');
     const pips = el('span', 'ngp-pips');
     for (let i = 0; i < max; i++) pips.appendChild(el('span', `ngp-pip${i < turns ? '' : ' used'}`));
-    chip.append(el('span', '', t('残り交渉回数', 'Turns')), pips, el('b', '', `${turns}/${max}`));
+    const turnNo = this.scenario.turn?.();
+    chip.append(
+      el('span', '', turnNo !== undefined && !this.over ? t(`${turnNo} ターン目 ・ 残り`, `Turn ${turnNo} · left`) : t('残り交渉回数', 'Turns')),
+      pips,
+      el('b', '', `${turns}/${max}`),
+    );
     this.stripEl.appendChild(chip);
   }
 
@@ -538,17 +817,13 @@ export class NegotiationPhase {
       } else {
         const fx = tg.effects();
         const row = el('div', 'ngp-row');
-        this.chips(row, fx.gain, 'ngp-gain', '▲ ');
-        this.chips(row, fx.cost, 'ngp-cost', '▼ ');
+        for (const g of fx.gain) row.appendChild(el('span', 'ngp-chip ngp-gain', `▲ ${g}`));
+        for (const c of fx.cost) row.appendChild(el('span', 'ngp-chip ngp-cost', `▼ ${c}`));
         btn.appendChild(row);
       }
       btn.addEventListener('click', () => this.toggle(tg));
       this.planEl.appendChild(btn);
     }
-  }
-
-  private chips(row: HTMLElement, items: string[] | undefined, cls: string, prefix: string): void {
-    for (const item of items ?? []) row.appendChild(el('span', `ngp-chip ${cls}`, `${prefix}${item}`));
   }
 
   private renderOption(opt: NegotiationOption, i: number): HTMLButtonElement {
@@ -560,10 +835,7 @@ export class NegotiationPhase {
     btn.disabled = locked || reason !== null;
 
     const head = el('div', 'ngp-opt-head');
-    head.append(
-      el('span', 'ngp-key', locked ? '🔒' : keyLabel(i)),
-      el('span', 'ngp-opt-label', `${opt.icon ? opt.icon + ' ' : ''}${opt.label}`),
-    );
+    head.append(el('span', 'ngp-key', locked ? '🔒' : keyLabel(i)), el('span', 'ngp-opt-label', `${opt.icon ? opt.icon + ' ' : ''}${opt.label}`));
     if (locked) {
       head.appendChild(el('span', 'ngp-locked-reason', opt.lockedReason!));
       btn.appendChild(head);
@@ -571,46 +843,32 @@ export class NegotiationPhase {
       return btn;
     }
     const chance = opt.chance?.() ?? null;
-    const pill = el(
-      'span',
-      'ngp-chance',
-      chance === null
-        ? t('確実', 'Guaranteed')
-        : t(`成功率 ${Math.round(chance * 100)}%`, `${Math.round(chance * 100)}% Chance`),
-    );
-    const c = chance ?? 1;
-    const pc = c >= 0.65 ? '#5cd67d' : c >= 0.4 ? '#f2c14e' : '#ff6b6b';
-    pill.style.cssText = `color:${pc};background:${pc}22;border:1px solid ${pc}88`;
-    head.appendChild(pill);
+    if (chance !== null) {
+      const pill = el('span', 'ngp-chance', t(`成功率 ${Math.round(chance * 100)}%`, `${Math.round(chance * 100)}%`));
+      const pc = chance >= 0.65 ? '#5cd67d' : chance >= 0.4 ? '#f2c14e' : '#ff6b6b';
+      pill.style.cssText = `color:${pc};background:${pc}22;border:1px solid ${pc}88`;
+      head.appendChild(pill);
+    }
     btn.appendChild(head);
-    if (req && !locked && reason === null) {
-      btn.appendChild(
-        el('span', `ngp-req ${req.met ? 'met' : 'unmet'}`, req.met ? `✓ ${req.label}` : `⚠ ${req.label}${req.note ? ' — ' + req.note : ''}`),
-      );
-    }
-
-    const fx = opt.effects?.() ?? {};
-    if ((fx.gain?.length ?? 0) + (fx.cost?.length ?? 0) > 0) {
-      const row = el('div', 'ngp-row');
-      if (chance !== null) row.appendChild(el('span', 'ngp-row-label', t('成功時', 'On Success')));
-      this.chips(row, fx.gain, 'ngp-gain', '▲ ');
-      this.chips(row, fx.cost, 'ngp-cost', '▼ ');
-      btn.appendChild(row);
-    }
-    if (fx.fail?.length) {
-      const row = el('div', 'ngp-row');
-      row.appendChild(el('span', 'ngp-row-label', t('失敗時', 'On Fail')));
-      this.chips(row, fx.fail, 'ngp-fail', '');
-      btn.appendChild(row);
-    }
-    if (fx.warn && !locked && reason === null) btn.appendChild(el('div', 'ngp-warn', `⚠ ${fx.warn}`));
-    if (locked) {
-      btn.appendChild(el('div', 'ngp-locked-reason', `🔒 ${opt.lockedReason}`));
+    btn.appendChild(el('div', 'ngp-desc', opt.desc));
+    if (reason !== null) {
+      btn.appendChild(el('div', 'ngp-reason', `× ${reason}`));
     } else {
-      btn.appendChild(reason === null ? el('div', 'ngp-desc', opt.desc) : el('div', 'ngp-reason', `× ${reason}`));
+      const badges = el('div', 'ngp-badges');
+      if (req) badges.appendChild(el('span', `ngp-req ${req.met ? 'met' : 'unmet'}`, req.met ? `✓ ${req.label}` : `⚠ ${req.label}${req.note ? ' — ' + req.note : ''}`));
+      for (const b of opt.badges?.() ?? []) badges.appendChild(el('span', 'ngp-badge-c cost', b));
+      const warn = opt.warn?.();
+      if (warn) badges.appendChild(el('span', 'ngp-badge-c warn', `⚠ ${warn}`));
+      if (badges.childElementCount > 0) btn.appendChild(badges);
     }
     btn.title = opt.desc;
     btn.addEventListener('click', () => this.choose(i));
+    if (reason === null) {
+      btn.addEventListener('mouseenter', () => this.showPreview(opt.id));
+      btn.addEventListener('focus', () => this.showPreview(opt.id));
+      btn.addEventListener('mouseleave', () => this.clearPreview());
+      btn.addEventListener('blur', () => this.clearPreview());
+    }
     return btn;
   }
 
@@ -638,50 +896,44 @@ export class NegotiationPhase {
     };
     for (const g of groups) section(g, opts.flatMap((o, i) => (o.group === g.id ? [i] : [])));
     section(null, opts.flatMap((_, i) => (placed.has(i) ? [] : [i])));
-    this.detailBtn.textContent = this.detail ? t('説明を隠す', 'Hide details') : t('説明を常に表示', 'Always show details');
     this.finishBtn.textContent = `${this.scenario.finishLabel} (Enter)`;
   }
 
+  // ---------------------------------------------------------------- オート交渉
+
   /**
    * オート交渉: 決裂の危険がない選択肢から成功率重視でランダムに数手選び、
-   * 得たもの / 失ったものをポップアップで見せてそのまま突入できるようにする。
+   * 結果の行（得たもの / 失ったもの）をポップアップで見せてそのまま突入できるようにする。
    */
   private auto = (): void => {
     if (this.disposed || !this.visible || this.popup) return;
+    this.snapRoll();
     this.dismissTip();
+    this.clearPreview();
     const good: string[] = [];
     const bad: string[] = [];
     const rounds = Math.min(AUTO_ROUNDS, this.scenario.turnsLeft());
     const used = new Set<number>();
-    for (let r = 0; r < rounds; r++) {
-      if (this.over) break;
-      const pick = this.pickAuto(used);
-      if (pick < 0) break;
-      const opt = this.scenario.options[pick]!;
-      // 実行前の効果見込み（実行後は状況が変わるので先に取る）
-      const fx = opt.effects?.() ?? {};
-      const chance = opt.chance?.() ?? null;
-      const before = this.logEl.childElementCount;
-      this.choose(pick);
-      if (this.logEl.childElementCount === before) break;
-      used.add(pick);
-      const name = `${opt.icon ? opt.icon + ' ' : ''}${opt.label}`;
-      const lines = this.lastLines;
-      const failed = chance !== null && lines.some((l) => l.tone === 'bad') && !lines.some((l) => l.tone === 'good');
-      const colon = t('：', ': ');
-      if (failed) {
-        bad.push(
-          t(
-            `${name} — 失敗${fx.fail?.length ? '：' + fx.fail.join(' / ') : ''}`,
-            `${name} — Failed${fx.fail?.length ? ': ' + fx.fail.join(' / ') : ''}`,
-          ),
-        );
-      } else {
-        if (fx.gain?.length) good.push(`${name}${colon}${fx.gain.join(' / ')}`);
-        if (fx.cost?.length) bad.push(`${name}${colon}${fx.cost.join(' / ')}`);
+    this.instant = true;
+    try {
+      for (let r = 0; r < rounds; r++) {
+        if (this.over) break;
+        const pick = this.pickAuto(used);
+        if (pick < 0) break;
+        const opt = this.scenario.options[pick]!;
+        const before = this.logEl.childElementCount;
+        this.choose(pick);
+        if (this.logEl.childElementCount === before) break;
+        used.add(pick);
+        const name = `${opt.icon ? opt.icon + ' ' : ''}${opt.label}`;
+        const colon = t('：', ': ');
+        for (const l of this.lastLines) {
+          if (l.tone === 'good') good.push(`${name}${colon}${l.text}`);
+          else if (l.tone === 'bad') bad.push(l.critical ? l.text : `${name}${colon}${l.text}`);
+        }
       }
-      // 決裂など、見込みに無い重大な結果は原文で
-      for (const l of lines) if (l.critical) bad.push(l.text);
+    } finally {
+      this.instant = false;
     }
     this.showPopup(good, bad);
   };
@@ -690,11 +942,12 @@ export class NegotiationPhase {
     const all: { i: number; w: number; c: number }[] = [];
     this.scenario.options.forEach((opt, i) => {
       if (opt.lockedReason || opt.disabledReason() !== null) return;
-      const fx = opt.effects?.() ?? {};
-      if (fx.warn) return; // 決裂リスクのある手は避ける
+      if (opt.warn?.()) return; // 決裂リスクのある手は避ける
       const c = opt.chance?.() ?? 1;
-      // 成功しやすく得るものが多い手ほど選ばれやすい。同じ手の連打は避ける
-      const w = c * c * (1 + 0.25 * (fx.gain?.length ?? 0)) * (used.has(i) ? 0.3 : 1);
+      const pv = this.scenario.previewAction?.(opt.id);
+      const goods = pv ? pv.stats.filter((s) => s.onSuccessDelta !== 0 && s.polarity === 'good').length : 1;
+      // 成功しやすく有利な変化が多い手ほど選ばれやすい。同じ手の連打は避ける
+      const w = c * c * (1 + 0.25 * goods) * (used.has(i) ? 0.3 : 1);
       all.push({ i, w, c });
     });
     // 分の悪い賭け（成功率 35% 未満）は他に手が無いときだけ
@@ -712,10 +965,7 @@ export class NegotiationPhase {
   private showPopup(good: string[], bad: string[]): void {
     const pop = el('div', 'ngp-pop');
     const card = el('div', 'ngp-pop-card');
-    card.append(
-      el('div', 'ngp-pop-title', t('📞 交渉結果', '📞 Negotiation Results')),
-      el('div', 'ngp-pop-sub', t('おまかせで交渉を進めた。', 'Auto-negotiation completed.')),
-    );
+    card.append(el('div', 'ngp-pop-title', t('📞 交渉結果', '📞 Negotiation Results')), el('div', 'ngp-pop-sub', t('おまかせで交渉を進めた。', 'Auto-negotiation completed.')));
     let delay = 0;
     const section = (title: string, color: string, items: string[], cls: string, none: string): void => {
       const h = el('div', 'ngp-pop-sec', title);
@@ -747,6 +997,7 @@ export class NegotiationPhase {
 
   private finish = (): void => {
     if (this.disposed || !this.visible) return;
+    this.snapRoll();
     this.popup?.remove();
     this.popup = null;
     this.dismissTip();
@@ -756,6 +1007,14 @@ export class NegotiationPhase {
 
   private onKey = (e: KeyboardEvent): void => {
     if (this.disposed || !this.visible || e.repeat) return;
+    if (this.roll) {
+      // 演出中: Space / Enter / クリックで最終値までスキップ（Enter で突入にはならない）
+      if (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter') {
+        e.preventDefault();
+        this.snapRoll();
+      }
+      return;
+    }
     if (e.code === 'KeyA' && !this.popup) {
       e.preventDefault();
       this.auto();
@@ -779,9 +1038,10 @@ export class NegotiationPhase {
     if (this.disposed) return;
     this.hide();
     this.disposed = true;
+    window.clearTimeout(this.bannerTimer);
     this.finishBtn.removeEventListener('click', this.finish);
     this.autoBtn.removeEventListener('click', this.auto);
-    this.detailBtn.removeEventListener('click', this.toggleDetail);
+    this.root.removeEventListener('pointerdown', this.onSkipPointer, true);
     this.root.remove();
   }
 }

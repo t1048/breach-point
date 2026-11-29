@@ -1617,6 +1617,140 @@ export interface SiegeConfig {
   powerCutFatigue: number;
   player: SiegePlayerFatigue;
   ai: SiegeAiFatigue;
+  /** 突入前交渉のルール（両モード共通） */
+  negotiation: SiegeNegotiationConfig;
+}
+
+/**
+ * 突入前交渉のルール（siege.json の negotiation）。両モードの交渉が同じ値を使う。
+ * 消耗（siegeFatigue）は「犯人と人質がさらされている室内の極限状態」を兼ね、ターンごとに上がる。
+ */
+export interface SiegeNegotiationConfig {
+  /** 1 ターンごとの消耗の自然上昇（通電中） */
+  fatiguePerTurn: number;
+  /** 1 ターンごとの消耗の自然上昇（停電中: 空調が止まって急速に悪化） */
+  fatiguePerTurnBlackout: number;
+  /** 電源の要求（電源落とすな / 電気を戻せ）の説得力の条件 */
+  powerGate: {
+    /** この交渉ターン以降（1 始まり） */
+    minTurn: number;
+    /** 室内の消耗がこれ以上 */
+    minFatigue: number;
+    /** 生存している人質がこれ以上 */
+    minHostages: number;
+    /** 条件未達のときの成功率の倍率 */
+    penaltyMul: number;
+    /** 条件未達のときに余分に削れる交渉人の忍耐 */
+    patiencePenalty: number;
+  };
+  /** 交渉で勝ち取った電源の約束: 突入開始からこの秒数、SWAT 側は電源を落とせない */
+  powerLockSec: number;
+  /** 容疑者モード: 電源の約束が無いとき、SWAT が突入と同時（または約束切れ）に電気を止める確率 */
+  swatBreachCutChance: number;
+  /** 容疑者モード: SWAT の交渉人がこのターンの後に盗聴器入りのスローフォンを差し入れてくる */
+  swatThrowPhoneAfterTurn: number;
+  /** 容疑者モード: そのスローフォンが来る確率 */
+  swatThrowPhoneChance: number;
+  /** 救急キットの鎮痛効果（受け取った側の消耗の減少） */
+  painkillerFatigue: number;
+  /** SWAT モード: 交渉で渡った救急キットを犯人 AI が使う条件（HP がこれ未満・被弾から quietSec 秒静か） */
+  suspectSelfAid: { belowHp: number; quietSec: number };
+  /** SWAT モード: 交渉 1 ターンごとに犯人側が進める籠城の準備（秒） */
+  suspectPrepPerTurn: number;
+  /** SWAT モード: 犯人側の準備この秒数ごとにドアのブービートラップが 1 つ増える */
+  prepSecPerTrap: number;
+}
+
+// ======================================================================
+// 突入前交渉（両モード共通の型）
+// ======================================================================
+
+/** 交渉の 6 軸（両モードで 1 対 1 に対応する） */
+export type NegotiationAxis = 'power' | 'supplies' | 'medical' | 'intel' | 'time' | 'pressure';
+
+/** SWAT モード（交渉人・指揮官側）のカード */
+export type SwatNegotiationCard =
+  | 'swat_cut_power'
+  | 'swat_power_trade'
+  | 'swat_supplies'
+  | 'swat_medical_trade'
+  | 'swat_intel'
+  | 'swat_bug'
+  | 'swat_listen'
+  | 'swat_release'
+  | 'swat_persuade'
+  | 'swat_ultimatum';
+
+/** 容疑者モード（立てこもり犯側）のカード */
+export type SuspectNegotiationCard =
+  | 'sus_keep_power'
+  | 'sus_power_back'
+  | 'sus_supplies'
+  | 'sus_medkit_trade'
+  | 'sus_probe'
+  | 'sus_sweep'
+  | 'sus_stall'
+  | 'sus_trade_time'
+  | 'sus_rally'
+  | 'sus_threaten';
+
+export type NegotiationCardId = SwatNegotiationCard | SuspectNegotiationCard;
+
+/** 交渉画面のメーターに投影する値 */
+export type NegotiationStat = 'fatigue' | 'trust' | 'tension' | 'patience' | 'hostages' | 'prepSeconds' | 'medkits' | 'morale';
+
+/** カードにホバー / フォーカスしたときにメーターへ投影する予測差分 */
+export interface StatDeltaPreview {
+  stat: NegotiationStat;
+  current: number;
+  /** ターンの自然変動込みの予測差分（成功時。成否の無いカードは確定値） */
+  onSuccessDelta: number;
+  /** 失敗時の差分（成否判定があるカードのみ） */
+  onFailureDelta?: number;
+  /** プレイヤー陣営から見た成功時の変化の有利 / 不利 */
+  polarity: 'good' | 'bad' | 'neutral';
+  /** 失敗時の変化の有利 / 不利 */
+  failurePolarity?: 'good' | 'bad' | 'neutral';
+}
+
+export interface NegotiationDeltaPreview {
+  cardId: NegotiationCardId;
+  /** 成功率（null = 必ず成功） */
+  chance: number | null;
+  stats: StatDeltaPreview[];
+}
+
+/**
+ * 交渉の結果（どちらのモードから終わっても同じ形）。
+ * main の applyNegotiationOutcome がこれをワールド（電源・消耗・Intel・人質・装備・要塞化・SWAT）へ反映する。
+ */
+export interface NegotiationOutcome {
+  mode: 'swat' | 'suspect';
+  /** 交渉決裂（容疑者モード: 即突入 / SWAT モード: 人質殺害など） */
+  broken: boolean;
+  turnsUsed: number;
+  /** 突入開始時の室内の消耗（0〜100） */
+  fatigue: number;
+  /** 交渉終了時に外部の電気が通っているか */
+  utilityOn: boolean;
+  /** 突入開始から SWAT 側が電源を落とせない秒数（0 = 約束なし） */
+  powerLockSec: number;
+  /** SWAT が突入と同時に電気を止める */
+  breachBlackout: boolean;
+  /** 差し入れ・盗聴で SWAT 側に漏れた容疑者側の居場所（部屋 ID） */
+  leakedIntelRoomIds: string[];
+  bug: { planted: boolean; discovered: boolean; roomId: string | null };
+  releasedHostageIds: string[];
+  surrenderedSuspectIds: string[];
+  executedHostageIds: string[];
+  /** 容疑者側に渡った救急キットの数 */
+  suspectMedkits: number;
+  /** 容疑者側の籠城の準備に加わった秒数（容疑者モード: 突入までの時間 / SWAT モード: 犯人の補強） */
+  prepBonusSec: number;
+  /** 犯人側の補強枠の追加（ドアのブービートラップ） */
+  fortifyBonusSlots: number;
+  /** 交渉で突入班から下げさせた人数 */
+  swatWithdrawn: number;
 }
 
 /**

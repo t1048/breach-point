@@ -29,6 +29,9 @@ import { NegotiationPhase } from './ui/NegotiationPhase';
 import { SquadTour } from './ui/SquadTour';
 import { isFirstRun, markSeen } from './ui/firstRun';
 import { buildSuspectNegotiation, buildSwatNegotiation } from './modes/PreAssaultNegotiation';
+import { applyNegotiationOutcome as applyOutcomeToWorld, type NegotiationWorld } from './modes/NegotiationOutcome';
+import { SuspectSelfAid } from './ai/SuspectSelfAid';
+import type { NegotiationOutcome } from './core/types';
 import { HostageGrab } from './modes/HostageGrab';
 import { Fortify } from './modes/Fortify';
 import { PepperEffect } from './player/PepperEffect';
@@ -227,6 +230,8 @@ class App {
   private negotiationBaseline = 0;
   /** 籠城の消耗（0..100）と設定。突入の前に 1 回決まり、籠城中は変わらない（交渉が書き換えるのは WP3b） */
   private readonly siegeCfg: SiegeConfig;
+  /** 救急キット 1 個の回復量（犯人 AI の手当てにも使う） */
+  private readonly playerMedkitHeal: number;
   private siegeFatigue: number;
   private negotiationInfo: NegotiationAlertInfo = { tension: 0, trust: 0, ultimatums: 0, broken: false };
   private readonly mapId: string;
@@ -248,7 +253,17 @@ class App {
   private readonly baseFogColor: THREE.Color;
   /** SWAT モード: 突入と同時に停電させる（交渉の突入プラン） */
   private breachBlackout = false;
-  /** 容疑者モード: SWAT が突入と同時に電源を落とす確率（交渉で決まる） */
+  /** 交渉の結果（どちらのモードでも同じ形。startMission で applyNegotiationOutcome がワールドへ反映） */
+  private negotiationOutcome: (() => NegotiationOutcome) | null = null;
+  private negotiationApplied = false;
+  /** SWAT モード: 交渉が長引いて犯人が追加で仕掛けたドアの罠 */
+  private extraDoorTraps = 0;
+  /** SWAT モード: 交渉で犯人に渡った救急キット */
+  private suspectSelfAid: SuspectSelfAid | null = null;
+  /** 電源の約束の時計を動かしたか（突入開始で動く） */
+  private powerLockClockStarted = false;
+  /** 容疑者モード: 突入時の SWAT の停電を処理したか */
+  private suspectBreachPowerDone = false;
   /** スローフォンの盗聴器を仕掛けた部屋（SWAT モード） */
   private bugRoom: RoomDef | null = null;
   private readonly rooms: readonly RoomDef[];
@@ -283,6 +298,7 @@ class App {
   ) {
     this.mode = mode;
     this.siegeCfg = siegeCfg;
+    this.playerMedkitHeal = playerCfg.medkit.heal;
     this.siegeFatigue = siegeCfg.startFatigue;
     this.squadCfg = squadCfg;
     const suspect = mode === 'suspect';
@@ -737,28 +753,15 @@ class App {
         this.power.setUtility(false, 'negotiation');
         this.siegeFatigue = Math.min(100, this.siegeFatigue + this.siegeCfg.powerCutFatigue);
       }
-      this.makeNegotiation = () => new NegotiationPhase(
-        document.body,
+      this.makeNegotiation = () => this.wrapNegotiation(
         buildSuspectNegotiation({
           hostages,
           releaseHostage,
           addPrep: (sec) => sm.addPrep(sec),
           breakdown: () => sm.breakdown(),
           prepSec: () => sm.prepLeft,
-          vestTier: () => (this.player.armorKind === null ? 'none' : (this.player.vestTier ?? 'none')),
-          equipVestTier: (tier) => this.player.equipVest('suspect', tier, true),
-          vestSpec: (tier) => {
-            const v = playerCfg.armor.vests.suspect[tier];
-            return {
-              durability: v.durability,
-              absorbPct: Math.round(v.absorb * 100),
-              speedMul: v.speedMul,
-              footstepRadiusMul: v.footstepRadiusMul,
-              leanSpeedMul: v.leanSpeedMul,
-            };
-          },
-          giveMagazines: (n) => this.weapons.addReserveMagazines(n),
-          giveMedkit: (n) => this.medkit?.add(n),
+          cfg: this.siegeCfg.negotiation,
+          medkitCount: () => this.medkit?.count ?? 0,
           medkitSpec: () => ({ ...playerCfg.medkit }),
           withdrawSwat: () => team.withdraw(),
           allies: () => [...this.entities.suspects.values()],
@@ -771,17 +774,28 @@ class App {
           siegeHour: () => this.siegeCfg.startHour,
           fatigueTier: () => fatigueTier(this.siegeFatigue, this.siegeCfg.player.tiers),
           markScouted: () => team.setScouted(true),
+          clearScouted: () => team.setScouted(false),
+          leakRoomIds: () => {
+            const p = this.player.position;
+            const r = this.roomAt(p.x, p.y, p.z);
+            return r ? [r.id] : [];
+          },
+          swatPlanHint: () =>
+            team.getEntryStyle() === 'stealth'
+              ? t('静かに忍び込む構え', 'planning a quiet entry')
+              : t('一気に突入する構え', 'planning a dynamic entry'),
           powerCutFatigue: () => this.siegeCfg.powerCutFatigue,
           unlockedCards: getSuspectUnlocks().negotiationCards,
           power: this.negotiationPower(),
         }),
-        () => this.startMission(),
       );
       this.negotiationPhase = this.makeNegotiation();
     } else {
-      this.makeNegotiation = () => new NegotiationPhase(
-        document.body,
+      this.makeNegotiation = () => this.wrapNegotiation(
         buildSwatNegotiation({
+          cfg: this.siegeCfg.negotiation,
+          powerCutFatigue: () => this.siegeCfg.powerCutFatigue,
+          roomIdOf: (s) => this.roomAt(s.body.px, s.body.footY, s.body.pz)?.id ?? null,
           suspects: () => [...this.entities.suspects.values()],
           hostages,
           releaseHostage,
@@ -826,7 +840,6 @@ class App {
             return tRoomName(raw);
           },
         }),
-        () => this.startMission(),
       );
       this.negotiationPhase = this.makeNegotiation();
       this.mission = new Mission(
@@ -1125,6 +1138,7 @@ class App {
     this.suspectMission?.setVisible(true);
     this.fortify?.setVisible(true);
     this.squadTour?.setVisible(true);
+    this.applyNegotiationOutcome();
     this.applySiegeFatigue();
     // 交渉中に外部から電気を止められたまま突入なら、容疑者は暗闇に慣れて最初からライトを点けている
     this.flashlights.adapted = !this.power.utility;
@@ -1278,6 +1292,8 @@ class App {
       return;
     }
     this.roe.update(dt);
+    this.updatePowerPromise(dt);
+    if (this.suspectSelfAid) this.suspectSelfAid.update(dt, this.selfAidTargets());
     this.medkit?.update(dt); // player / weapons より前（移動の上限と射撃禁止を同フレームで効かせる）
     this.player.update(dt);
     this.audioBridge.updateListener(this.camera);
@@ -1465,6 +1481,126 @@ class App {
    * 一度だけ実行する（再開では呼ばれない）。
    */
   private swatMissionBegun = false;
+
+  /** 交渉画面を作る（シナリオの結果 outcome を覚えておき、突入準備の開始時に反映する） */
+  private wrapNegotiation(scenario: ReturnType<typeof buildSwatNegotiation> | ReturnType<typeof buildSuspectNegotiation>): NegotiationPhase {
+    this.negotiationOutcome = () => scenario.outcome();
+    return new NegotiationPhase(document.body, scenario, () => this.startMission(), {
+      tick: (step, positive) => this.audio.playNegotiationTick(step, positive),
+      resolve: (result) => this.audio.playNegotiationResolve(result),
+    });
+  }
+
+  /**
+   * 交渉の結果をワールドへ反映する（startMission で 1 回）。
+   * どちらのモードでも同じ NegotiationOutcome を NegotiationWorld 経由で同じルールで流し込み、
+   * モードの違いは「SWAT 側 / 容疑者側」が誰かという窓口の中だけに閉じる。
+   */
+  private applyNegotiationOutcome(): void {
+    if (this.negotiationApplied || !this.negotiationOutcome) return;
+    this.negotiationApplied = true;
+    const outcome = this.negotiationOutcome();
+    applyOutcomeToWorld(outcome, this.negotiationWorld());
+  }
+
+  private negotiationWorld(): NegotiationWorld {
+    const suspect = this.mode === 'suspect';
+    return {
+      power: this.power,
+      setFatigue: (v) => {
+        this.siegeFatigue = v;
+      },
+      ensureReleased: (id) => {
+        const c = this.entities.civilians.get(id);
+        if (c && c.alive && !c.evacuated && c.evacuate()) this.weapons.removeTarget(c);
+      },
+      leakIntel: (roomIds) => {
+        if (suspect) {
+          this.swatTeam?.seedIntelRooms(roomIds);
+          return;
+        }
+        // SWAT モード: 漏れた部屋を偵察済みにし、そこにいる犯人をミニマップに出す
+        const now = performance.now() / 1000;
+        for (const id of roomIds) {
+          this.scoutIntel.markScouted(id, 'player');
+          const room = this.rooms.find((r) => r.id === id);
+          if (!room) continue;
+          for (const s of this.entities.suspects.values()) {
+            if (!s.alive || s.friendly || this.roomAt(s.body.px, s.body.footY, s.body.pz) !== room) continue;
+            this.scoutIntel.reportContact(id, {
+              id: s.id,
+              kind: 'suspect',
+              armed: s.state !== SuspectState.SURRENDER,
+              x: s.body.px,
+              y: s.body.footY,
+              z: s.body.pz,
+              time: now,
+            });
+          }
+        }
+      },
+      giveSuspectMedkits: (n) => {
+        if (suspect) {
+          this.medkit?.add(n);
+          return;
+        }
+        if (!this.suspectSelfAid) {
+          const sa = this.siegeCfg.negotiation.suspectSelfAid;
+          this.suspectSelfAid = new SuspectSelfAid({ heal: this.playerMedkitHeal, belowHp: sa.belowHp, quietSec: sa.quietSec });
+        }
+        this.suspectSelfAid.add(n);
+      },
+      addFortifySlots: (n) => {
+        if (!suspect) this.extraDoorTraps += n;
+      },
+      setBreachBlackout: (v) => {
+        this.breachBlackout = v;
+      },
+    };
+  }
+
+  private *selfAidTargets(): Generator<{ id: string; alive: boolean; hp: number; incapacitated: boolean }> {
+    for (const s of this.entities.suspects.values()) {
+      if (s.friendly) continue;
+      yield {
+        id: s.id,
+        alive: s.alive,
+        get hp() {
+          return s.hp;
+        },
+        set hp(v: number) {
+          s.hp = v;
+        },
+        incapacitated: s.state === SuspectState.SURRENDER || s.state === SuspectState.ARRESTED,
+      };
+    }
+  }
+
+  /**
+   * 交渉で勝ち取った電源の約束（突入開始から N 秒、SWAT 側は電源を落とせない）の時計と、
+   * 容疑者モードの敵 SWAT の電源遮断（約束が無ければ突入と同時、約束があれば期限切れのとき）。
+   */
+  private updatePowerPromise(dt: number): void {
+    if (this.mode === 'suspect' && this.swatTeam?.hasStarted && !this.powerLockClockStarted) {
+      this.power.startSwatLockClock();
+      this.powerLockClockStarted = true;
+    }
+    if (!this.powerLockClockStarted) return;
+    const expired = this.power.tick(dt);
+    if (this.mode !== 'suspect') {
+      if (expired) this.subtitle.show(t('交渉の約束の時間が過ぎた。配電盤を操作できる', 'The negotiated promise has expired. You can use the breaker now.'), 2.4);
+      return;
+    }
+    if (!this.suspectBreachPowerDone) {
+      this.suspectBreachPowerDone = true;
+      if (this.breachBlackout && this.power.utility) this.power.setUtility(false, 'breach');
+      return;
+    }
+    if (expired && this.power.utility && Math.random() < this.siegeCfg.negotiation.swatBreachCutChance) {
+      this.subtitle.show(t('約束の時間が過ぎた——SWAT が電気を止めにかかる！', 'The promise ran out — SWAT is cutting the power!'), 2.4);
+      this.power.setUtility(false, 'breach');
+    }
+  }
 
   /** 交渉から電源を操作する窓口（外部の供給だけ。配電盤は現地で操作する） */
   private negotiationPower(): NegotiationPowerCtl {
@@ -1701,12 +1837,15 @@ class App {
     if (this.swatMissionBegun || !this.suspectAlert || !this.doorTraps) return;
     this.swatMissionBegun = true;
     this.suspectAlert.setBaseline(this.negotiationBaseline);
-    if (this.breachBlackout && this.power.utility) {
+    this.power.startSwatLockClock();
+    this.powerLockClockStarted = true;
+    if (this.breachBlackout && this.power.utility && this.power.swatCanCut) {
       // 突入プラン: 突入と同時に停電。容疑者は不意を突かれる（ライト無しで始まる）が、異変には気付く
       this.power.setUtility(false, 'breach');
       this.suspectAlert.add('breach', 0.8);
     }
-    const n = rigCount(this.squadCfg.doorTrap, this.negotiationBaseline);
+    // 交渉が長引いた分、犯人は罠を増やしている
+    const n = rigCount(this.squadCfg.doorTrap, this.negotiationBaseline) + this.extraDoorTraps;
     const p = this.player.position;
     this.doorTraps.rig(n, { x: p.x, y: p.y, z: p.z });
   }

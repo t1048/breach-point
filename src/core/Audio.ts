@@ -734,6 +734,94 @@ export class AudioEngine {
    * 自分の荒い息づかい（非空間化）。吸う音と吐く音のノイズを帯域通過で作る。
    * strength 0..1 で音量と速さが変わる（1 = 息切れして肩で息をしている）。
    */
+  /**
+   * 交渉画面の数値ロールの「ピロッ」（1 ステップ）。有利な変化は 660→880Hz 付近を上がりながら、
+   * 不利な変化は下がりながら鳴らす。連打で割れないようアタック 5ms・リリース 35ms で短く切る。
+   */
+  public playNegotiationTick(stepIndex: number, isPositive: boolean): void {
+    const ready = this.getReadyContext();
+    if (!ready) return;
+    const { ctx, masterLowpass } = ready;
+    const now = ctx.currentTime;
+    const k = Math.min(1, Math.max(0, stepIndex / 14));
+    const wobble = stepIndex % 2 === 0 ? 1 : 1.035;
+    const freq = (isPositive ? 660 + 220 * k : 760 - 260 * k) * wobble;
+    const osc = ctx.createOscillator();
+    osc.type = stepIndex % 3 === 0 ? 'square' : 'triangle';
+    osc.frequency.setValueAtTime(freq, now);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(EPSILON, now);
+    g.gain.linearRampToValueAtTime(0.045, now + 0.005);
+    g.gain.exponentialRampToValueAtTime(EPSILON, now + 0.04);
+    osc.connect(g);
+    g.connect(masterLowpass);
+    osc.start(now);
+    osc.stop(now + 0.05);
+    this.registerVoice([osc], [osc, g]);
+  }
+
+  /**
+   * 交渉の数値ロールの着地音。
+   * success: 締まりのある 2 音の和音チャイム / fail: 低い鈍いブザー（ダブルクリック） /
+   * breakdown: 無線ノイズ交じりの警告トーン（決裂・突入の合図）
+   */
+  public playNegotiationResolve(result: 'success' | 'fail' | 'breakdown'): void {
+    const ready = this.getReadyContext();
+    if (!ready) return;
+    const { ctx, masterLowpass, noiseBuffer } = ready;
+    const now = ctx.currentTime;
+    const out = ctx.createGain();
+    out.gain.value = 0.11;
+    out.connect(masterLowpass);
+    const sources: AudioScheduledSourceNode[] = [];
+    const nodes: AudioNode[] = [out];
+    const tone = (type: OscillatorType, f: number, t0: number, dur: number, peak: number, f1?: number): void => {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.setValueAtTime(f, now + t0);
+      if (f1 !== undefined) o.frequency.linearRampToValueAtTime(f1, now + t0 + dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(EPSILON, now + t0);
+      g.gain.linearRampToValueAtTime(peak, now + t0 + 0.008);
+      g.gain.exponentialRampToValueAtTime(EPSILON, now + t0 + dur);
+      o.connect(g);
+      g.connect(out);
+      o.start(now + t0);
+      o.stop(now + t0 + dur + 0.02);
+      sources.push(o);
+      nodes.push(o, g);
+    };
+    if (result === 'success') {
+      // 長 3 度の 2 音を少しずらして重ねる
+      tone('triangle', 880, 0, 0.32, 0.9);
+      tone('sine', 1108.7, 0.06, 0.36, 0.7);
+      tone('sine', 1760, 0.06, 0.12, 0.18);
+    } else if (result === 'fail') {
+      tone('square', 150, 0, 0.09, 0.55, 130);
+      tone('square', 140, 0.12, 0.16, 0.6, 110);
+    } else {
+      // 無線のノイズ ＋ 2 回の警告トーン
+      const n = this.createNoiseSource(ctx, noiseBuffer);
+      const f = ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.frequency.value = 1800;
+      f.Q.value = 0.8;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(EPSILON, now);
+      g.gain.linearRampToValueAtTime(0.5, now + 0.02);
+      g.gain.exponentialRampToValueAtTime(EPSILON, now + 0.7);
+      n.connect(f);
+      f.connect(g);
+      g.connect(out);
+      n.start(now, this.randomNoiseOffset(0.72), 0.72);
+      sources.push(n);
+      nodes.push(n, f, g);
+      tone('sawtooth', 520, 0.05, 0.22, 0.45, 470);
+      tone('sawtooth', 520, 0.34, 0.3, 0.45, 430);
+    }
+    this.registerVoice(sources, nodes);
+  }
+
   public playBreath(strength: number): void {
     const ready = this.getReadyContext();
     if (!ready) return;

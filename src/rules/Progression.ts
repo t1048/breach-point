@@ -54,15 +54,7 @@ export const SUSPECT_ALLY_POLICIES: readonly SuspectAllyPolicy[] = ['balanced', 
 export type SwatNegotiationCardId = 'trust' | 'release_hostage' | 'persuade_surrender' | 'intel' | 'ultimatum';
 
 /** 容疑者側交渉カード ID */
-export type SuspectNegotiationCardId =
-  | 'stall'
-  | 'supplies'
-  | 'trade_ammo'
-  | 'trade_medkit'
-  | 'trade_time'
-  | 'trade_vest'
-  | 'rally'
-  | 'threaten';
+export type SuspectNegotiationCardId = 'stall' | 'supplies' | 'trade_medkit' | 'trade_time' | 'probe' | 'rally' | 'threaten';
 
 /** 容疑者モードの補強・罠アンロック状態（FortifyDeps と接続） */
 export interface FortifyUnlocks {
@@ -269,8 +261,8 @@ export const UNLOCK_ROADMAP: readonly UnlockEntry[] = [
     '窓の前で F 長押し。板で塞いで外からの視線と射線を遮る', 'Hold F at a window to board it up'),
   ue('weapon:suspect_smg', 'suspect', 3, '密輸 SMG', 'Smuggled SMG',
     'ブリーフィングで選択可。連射が速く中距離も戦える', 'Selectable in briefing. Fast fire, decent range'),
-  ue('neg:trade_vest', 'suspect', 3, '交渉カード: 防弾ベスト交換', 'Negotiation: Trade for Armor',
-    '人質と引き換えに防弾ベストを要求。着ていれば一段階上のベストに交換できる', 'Trade a hostage for a vest, or upgrade the one you wear by one tier'),
+  ue('neg:probe', 'suspect', 3, '交渉カード: 通話で探りを入れる', 'Negotiation: Probe Them',
+    '世間話に混ぜて突入班の人数や構えを聞き出す', 'Learn the entry team\'s size and posture over the phone'),
   ue('vest:light', 'suspect', 4, '軽量ベスト', 'Light Vest',
     '機動力を落とさずに少しだけ被弾に強くなる', 'A little protection without slowing you down'),
   ue('neg:rally', 'suspect', 4, '交渉カード: 仲間を鼓舞', 'Negotiation: Rally Crew',
@@ -774,10 +766,9 @@ export function getSuspectUnlocks(state: Readonly<ProgressionState> = getProgres
     negotiationCards: {
       stall: true,
       supplies: true,
-      trade_ammo: true,
       trade_medkit: true,
       trade_time: true,
-      trade_vest: has('neg:trade_vest'),
+      probe: has('neg:probe'),
       rally: has('neg:rally'),
       threaten: has('neg:threaten'),
     },

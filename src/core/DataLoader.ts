@@ -14,6 +14,7 @@ import type {
   SiegeAiFatigue,
   SiegeConfig,
   SiegePlayerFatigue,
+  SiegeNegotiationConfig,
   AmbushParams,
   MirrorConfig,
   OptiwandConfig,
@@ -1504,6 +1505,19 @@ export const DEFAULT_SIEGE: SiegeConfig = {
     fumble: { chanceAt100: 0.45, addSec: 0.9 },
   },
   ai: { spreadMulPerNorm: 0.3, reactionAddSecAt100: 0.27, moralePenaltyAt100: 20 },
+  negotiation: {
+    fatiguePerTurn: 6,
+    fatiguePerTurnBlackout: 12,
+    powerGate: { minTurn: 3, minFatigue: 65, minHostages: 1, penaltyMul: 0.25, patiencePenalty: 15 },
+    powerLockSec: 90,
+    swatBreachCutChance: 0.5,
+    swatThrowPhoneAfterTurn: 2,
+    swatThrowPhoneChance: 0.6,
+    painkillerFatigue: 8,
+    suspectSelfAid: { belowHp: 50, quietSec: 4 },
+    suspectPrepPerTurn: 10,
+    prepSecPerTrap: 40,
+  },
 };
 
 /** siege.json（必須ファイル。キーの欠落だけ DEFAULT_SIEGE で補う）。 */
@@ -1554,7 +1568,42 @@ export function validateSiege(raw: unknown, source = 'siege'): SiegeConfig {
     reactionAddSecAt100: r.numOr(ao, 'reactionAddSecAt100', 'ai', d.ai.reactionAddSecAt100, 0, 2),
     moralePenaltyAt100: r.numOr(ao, 'moralePenaltyAt100', 'ai', d.ai.moralePenaltyAt100, 0, 100),
   };
-  return { startFatigue, supplyFatigue, startHour, powerPreCutChance, powerCutFatigue, player, ai };
+  const no = o.negotiation === undefined ? {} : r.obj(o.negotiation, 'negotiation');
+  const dn = d.negotiation;
+  const go = no.powerGate === undefined ? {} : r.obj(no.powerGate, 'negotiation.powerGate');
+  const minTurn = r.numOr(go, 'minTurn', 'negotiation.powerGate', dn.powerGate.minTurn, 1, 20);
+  if (!Number.isInteger(minTurn)) r.fail('negotiation.powerGate.minTurn', '整数が必要です');
+  const minHostages = r.numOr(go, 'minHostages', 'negotiation.powerGate', dn.powerGate.minHostages, 0, 20);
+  if (!Number.isInteger(minHostages)) r.fail('negotiation.powerGate.minHostages', '整数が必要です');
+  const negotiation: SiegeNegotiationConfig = {
+    fatiguePerTurn: r.numOr(no, 'fatiguePerTurn', 'negotiation', dn.fatiguePerTurn, 0, 50),
+    fatiguePerTurnBlackout: r.numOr(no, 'fatiguePerTurnBlackout', 'negotiation', dn.fatiguePerTurnBlackout, 0, 50),
+    powerGate: {
+      minTurn,
+      minFatigue: r.numOr(go, 'minFatigue', 'negotiation.powerGate', dn.powerGate.minFatigue, 0, 100),
+      minHostages,
+      penaltyMul: r.numOr(go, 'penaltyMul', 'negotiation.powerGate', dn.powerGate.penaltyMul, 0, 1),
+      patiencePenalty: r.numOr(go, 'patiencePenalty', 'negotiation.powerGate', dn.powerGate.patiencePenalty, 0, 100),
+    },
+    powerLockSec: r.numOr(no, 'powerLockSec', 'negotiation', dn.powerLockSec, 0, 600),
+    swatBreachCutChance: r.numOr(no, 'swatBreachCutChance', 'negotiation', dn.swatBreachCutChance, 0, 1),
+    swatThrowPhoneAfterTurn: r.numOr(no, 'swatThrowPhoneAfterTurn', 'negotiation', dn.swatThrowPhoneAfterTurn, 0, 20),
+    swatThrowPhoneChance: r.numOr(no, 'swatThrowPhoneChance', 'negotiation', dn.swatThrowPhoneChance, 0, 1),
+    painkillerFatigue: r.numOr(no, 'painkillerFatigue', 'negotiation', dn.painkillerFatigue, 0, 100),
+    suspectSelfAid: (() => {
+      const so = no.suspectSelfAid === undefined ? {} : r.obj(no.suspectSelfAid, 'negotiation.suspectSelfAid');
+      return {
+        belowHp: r.numOr(so, 'belowHp', 'negotiation.suspectSelfAid', dn.suspectSelfAid.belowHp, 1, 500),
+        quietSec: r.numOr(so, 'quietSec', 'negotiation.suspectSelfAid', dn.suspectSelfAid.quietSec, 0, 60),
+      };
+    })(),
+    suspectPrepPerTurn: r.numOr(no, 'suspectPrepPerTurn', 'negotiation', dn.suspectPrepPerTurn, 0, 120),
+    prepSecPerTrap: r.numOr(no, 'prepSecPerTrap', 'negotiation', dn.prepSecPerTrap, 1, 600),
+  };
+  if (negotiation.fatiguePerTurnBlackout < negotiation.fatiguePerTurn) {
+    r.fail('negotiation.fatiguePerTurnBlackout', 'fatiguePerTurnBlackout は fatiguePerTurn 以上である必要があります');
+  }
+  return { startFatigue, supplyFatigue, startHour, powerPreCutChance, powerCutFatigue, player, ai, negotiation };
 }
 
 function readCombat(r: Reader, e: Record<string, unknown>, p: string, required: boolean): CombatParams | undefined {

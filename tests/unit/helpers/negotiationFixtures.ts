@@ -1,0 +1,156 @@
+import type { Civilian } from '../../../src/ai/Civilian';
+import type { Suspect } from '../../../src/ai/Suspect';
+import { DEFAULT_SIEGE } from '../../../src/core/DataLoader';
+import type { SiegeNegotiationConfig } from '../../../src/core/types';
+import {
+  buildSuspectNegotiation,
+  buildSwatNegotiation,
+  type NegotiationPowerCtl,
+} from '../../../src/modes/PreAssaultNegotiation';
+import { PowerGrid } from '../../../src/rules/Power';
+
+export const NEG_CFG: SiegeNegotiationConfig = DEFAULT_SIEGE.negotiation;
+
+/** 交渉用の最小の容疑者 */
+export const fakeSuspect = (id: string, morale = 40): Suspect & { moraleLog: number[] } => {
+  const s = {
+    id,
+    alive: true,
+    state: 'BARRICADED',
+    friendly: false,
+    morale: { value: morale },
+    moraleLog: [] as number[],
+    body: { px: 0, pz: 0, footY: 0 },
+    adjustMorale(d: number) {
+      s.morale.value = Math.max(0, Math.min(100, s.morale.value + d));
+      s.moraleLog.push(d);
+    },
+    forceSurrender: () => true,
+  };
+  return s as unknown as Suspect & { moraleLog: number[] };
+};
+
+export const fakeHostages = (n: number): Civilian[] => Array.from({ length: n }, (_, i) => ({ id: `h${i}` }) as unknown as Civilian);
+
+export type TestPowerCtl = NegotiationPowerCtl & { grid: PowerGrid; blackout: boolean; breachBlackout(): boolean; setBreachBlackout(v: boolean): void };
+
+export function powerCtl(grid = new PowerGrid()): TestPowerCtl {
+  const ctl: TestPowerCtl = {
+    grid,
+    blackout: false,
+    isOn: () => grid.on,
+    utilityOn: () => grid.utility,
+    cutUtility: () => grid.setUtility(false, 'negotiation'),
+    restoreUtility: () => grid.setUtility(true, 'restore'),
+    panelRoom: () => 'Kitchen',
+    breachBlackout: () => ctl.blackout,
+    setBreachBlackout: (v: boolean) => {
+      ctl.blackout = v;
+    },
+  };
+  return ctl;
+}
+
+export interface SuspectFixtureOpts {
+  hostages?: number;
+  fatigue?: number;
+  cutAtStart?: boolean;
+  allies?: Suspect[];
+  cfg?: SiegeNegotiationConfig;
+  prep?: number;
+}
+
+export function suspectFixture(o: SuspectFixtureOpts = {}) {
+  const power = powerCtl();
+  if (o.cutAtStart) power.cutUtility();
+  const hostages = fakeHostages(o.hostages ?? 2);
+  const st = { fatigue: o.fatigue ?? 55, prep: o.prep ?? 60, medkits: 0, scouted: false, broken: false, withdrawn: 0 };
+  const scenario = buildSuspectNegotiation({
+    cfg: o.cfg ?? NEG_CFG,
+    hostages: () => hostages,
+    releaseHostage: (c) => {
+      hostages.splice(hostages.indexOf(c), 1);
+    },
+    addPrep: (sec) => {
+      st.prep += sec;
+    },
+    breakdown: () => {
+      st.broken = true;
+    },
+    prepSec: () => st.prep,
+    medkitCount: () => st.medkits,
+    medkitSpec: () => ({ holdSec: 3, heal: 40, tradeCount: 1 }),
+    withdrawSwat: () => {
+      st.withdrawn++;
+      return true;
+    },
+    swatCount: () => 5 - st.withdrawn,
+    allies: () => o.allies ?? [],
+    fatigue: () => st.fatigue,
+    setFatigue: (v) => {
+      st.fatigue = Math.max(0, Math.min(100, v));
+    },
+    supplyFatigue: () => 15,
+    powerCutFatigue: () => 10,
+    siegeHour: () => 6,
+    fatigueTier: () => 0,
+    markScouted: () => {
+      st.scouted = true;
+    },
+    clearScouted: () => {
+      st.scouted = false;
+    },
+    leakRoomIds: () => ['living'],
+    power,
+  });
+  const opt = (id: string) => scenario.options.find((x) => x.id === id)!;
+  return { scenario, power, hostages, st, opt };
+}
+
+export interface SwatFixtureOpts {
+  hostages?: number;
+  fatigue?: number;
+  cutAtStart?: boolean;
+  suspects?: Suspect[];
+  cfg?: SiegeNegotiationConfig;
+}
+
+export function swatFixture(o: SwatFixtureOpts = {}) {
+  const power = powerCtl();
+  if (o.cutAtStart) power.cutUtility();
+  const hostages = fakeHostages(o.hostages ?? 2);
+  const st = { fatigue: o.fatigue ?? 55, planted: false, executed: [] as string[] };
+  const suspects = o.suspects ?? [fakeSuspect('s1')];
+  const scenario = buildSwatNegotiation({
+    cfg: o.cfg ?? NEG_CFG,
+    suspects: () => suspects,
+    hostages: () => hostages,
+    releaseHostage: (c) => {
+      hostages.splice(hostages.indexOf(c), 1);
+    },
+    executeHostage: (c) => {
+      st.executed.push(c.id);
+      hostages.splice(hostages.indexOf(c), 1);
+    },
+    roomName: () => 'Living',
+    roomIdOf: () => 'living',
+    fatigue: () => st.fatigue,
+    setFatigue: (v) => {
+      st.fatigue = Math.max(0, Math.min(100, v));
+    },
+    supplyFatigue: () => 15,
+    powerCutFatigue: () => 10,
+    siegeHour: () => 6,
+    fatigueTier: () => 1,
+    power,
+    bug: {
+      plant: () => {
+        st.planted = true;
+        return 'Living';
+      },
+      planted: () => st.planted,
+    },
+  });
+  const opt = (id: string) => scenario.options.find((x) => x.id === id)!;
+  return { scenario, power, hostages, st, opt, suspects };
+}

@@ -366,10 +366,9 @@ describe('Map size, motif, weapon, vest, squad, negotiation, and fortify unlock 
     expect(u.negotiationCards).toEqual({
       stall: true,
       supplies: true,
-      trade_ammo: true,
       trade_medkit: true,
       trade_time: true,
-      trade_vest: false,
+      probe: false,
       rally: false,
       threaten: false,
     });
@@ -384,7 +383,7 @@ describe('Map size, motif, weapon, vest, squad, negotiation, and fortify unlock 
     const gates: [string, (x: ReturnType<typeof getSuspectUnlocks>) => boolean][] = [
       ['fortify:window', (x) => x.fortify.windowBarricade],
       ['weapon:suspect_smg', (x) => x.weapons.suspect_smg],
-      ['neg:trade_vest', (x) => x.negotiationCards.trade_vest],
+      ['neg:probe', (x) => x.negotiationCards.probe],
       ['vest:light', (x) => x.vests.light],
       ['neg:rally', (x) => x.negotiationCards.rally],
       ['vest:standard', (x) => x.vests.standard],

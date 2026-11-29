@@ -12,7 +12,7 @@ import {
   tierOf,
   type AlertSuspectLike,
 } from '../../src/ai/SuspectAlert';
-import { DEFAULT_SUSPECT_ALERT, validateAIProfiles, validateSuspectAlert } from '../../src/core/DataLoader';
+import { DEFAULT_SIEGE, DEFAULT_SUSPECT_ALERT, validateAIProfiles, validateSuspectAlert } from '../../src/core/DataLoader';
 import { CivilianState, SuspectState, createGameEventBus } from '../../src/core/events';
 import type { AIProfile, RoomDef, SuspectAlertConfig } from '../../src/core/types';
 import { buildSwatNegotiation } from '../../src/modes/PreAssaultNegotiation';
@@ -188,16 +188,19 @@ describe('交渉の結果 → 警戒度ベースライン', () => {
       fatigue: () => 55,
       setFatigue: () => undefined,
       supplyFatigue: () => 15,
+      powerCutFatigue: () => 10,
+      cfg: DEFAULT_SIEGE.negotiation,
       siegeHour: () => 6,
       fatigueTier: () => 1,
     });
     const initial = outcomes[outcomes.length - 1]!;
     const meter = (): { label: string; value: number } | undefined => scenario.meters().find((m) => /警戒度予測|Forecast Alert/.test(m.label));
     expect(meter()?.value).toBe(initial);
-    const trustOpt = scenario.options.find((o) => o.icon === '🥪');
-    const ultimatum = scenario.options.find((o) => o.icon === '⚡');
+    const trustOpt = scenario.options.find((o) => o.id === 'swat_supplies');
+    const listen = scenario.options.find((o) => o.id === 'swat_listen');
+    const ultimatum = scenario.options.find((o) => o.id === 'swat_ultimatum');
     trustOpt!.run();
-    trustOpt!.run();
+    listen!.run();
     const afterTrust = outcomes[outcomes.length - 1]!;
     expect(afterTrust).toBeLessThan(initial);
     ultimatum!.run();
