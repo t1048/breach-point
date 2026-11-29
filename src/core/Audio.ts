@@ -531,9 +531,9 @@ export class AudioEngine {
   }
 
   /**
-   * 解放演出用のアーケード風ファンファーレ（非空間化）。
-   * big=true: 「デデーン！」— 短い属和音スタブ → 主和音の伸ばし（ブラス風ノコギリ波＋ベース＋シンバル）。
-   * big=false: 2 個目以降の項目用の短い「デン！」。
+   * 解放演出用のチープな 8bit 風ファンファーレ（非空間化）。
+   * パルス波（デューティ 12.5% / 25%）のメロディ＋和音アルペジオ、三角波ベース、ノイズドラムだけで鳴らす。
+   * big=true: 最初の項目用の長いジングル（約 3 秒）。big=false: 2 個目以降の短い「ピロリン♪」。
    */
   public playUnlockJingle(big = true): void {
     const ready = this.getReadyContext();
@@ -541,82 +541,71 @@ export class AudioEngine {
     const { ctx, masterLowpass, noiseBuffer } = ready;
     const now = ctx.currentTime + 0.02;
     const out = ctx.createGain();
-    out.gain.value = 0.5;
+    out.gain.value = 0.42;
     out.connect(masterLowpass);
     const sources: AudioScheduledSourceNode[] = [];
     const nodes: AudioNode[] = [out];
     const midi = (n: number): number => 440 * Math.pow(2, (n - 69) / 12);
+    const pulse = (duty: number): PeriodicWave => {
+      const N = 48;
+      const real = new Float32Array(N);
+      const imag = new Float32Array(N);
+      for (let k = 1; k < N; k++) real[k] = (2 * Math.sin(k * Math.PI * duty)) / (k * Math.PI);
+      return ctx.createPeriodicWave(real, imag);
+    };
+    const L = 0.055; // リード音量
+    const thin = pulse(0.125);
+    const square = pulse(0.25);
 
-    /** ブラス風の和音 1 発。デチューンしたノコギリ波 2 本＋開いていくローパスで「パァーン」とさせる */
-    const stab = (t: number, notes: number[], dur: number, gain: number, vibrato: boolean): void => {
-      const f = ctx.createBiquadFilter();
-      f.type = 'lowpass';
-      f.Q.value = 2;
-      f.frequency.setValueAtTime(600, now + t);
-      f.frequency.exponentialRampToValueAtTime(4200, now + t + 0.06);
-      f.frequency.exponentialRampToValueAtTime(1800, now + t + dur);
+    /** 1 音。ゲートで切る（ファミコン風に減衰はほぼ無し）。vib=true で後半にビブラート */
+    const note = (t: number, n: number, dur: number, gain: number, wave: PeriodicWave | 'triangle', vib = false): void => {
+      const o = ctx.createOscillator();
+      if (wave === 'triangle') o.type = 'triangle';
+      else o.setPeriodicWave(wave);
+      o.frequency.value = midi(n);
       const g = ctx.createGain();
-      g.gain.setValueAtTime(EPSILON, now + t);
-      g.gain.linearRampToValueAtTime(gain, now + t + 0.012);
-      g.gain.setValueAtTime(gain * 0.8, now + t + Math.min(0.08, dur * 0.5));
-      g.gain.exponentialRampToValueAtTime(EPSILON, now + t + dur);
-      f.connect(g);
+      g.gain.setValueAtTime(gain, now + t);
+      g.gain.setValueAtTime(gain, now + t + Math.max(0, dur - 0.012));
+      g.gain.linearRampToValueAtTime(0, now + t + dur);
+      o.connect(g);
       g.connect(out);
-      nodes.push(f, g);
-      let lfo: OscillatorNode | null = null;
-      let lfoGain: GainNode | null = null;
-      if (vibrato) {
-        lfo = ctx.createOscillator();
-        lfo.frequency.value = 5.5;
-        lfoGain = ctx.createGain();
-        lfoGain.gain.setValueAtTime(0, now + t);
-        lfoGain.gain.linearRampToValueAtTime(9, now + t + dur * 0.6);
-        lfo.connect(lfoGain);
+      nodes.push(o, g);
+      if (vib) {
+        const lfo = ctx.createOscillator();
+        lfo.type = 'triangle';
+        lfo.frequency.value = 7;
+        const lg = ctx.createGain();
+        lg.gain.setValueAtTime(0, now + t);
+        lg.gain.setValueAtTime(0, now + t + dur * 0.3);
+        lg.gain.linearRampToValueAtTime(35, now + t + dur * 0.7);
+        lfo.connect(lg);
+        lg.connect(o.detune);
         lfo.start(now + t);
         lfo.stop(now + t + dur + 0.02);
         sources.push(lfo);
-        nodes.push(lfo, lfoGain);
+        nodes.push(lfo, lg);
       }
-      for (const n of notes) {
-        for (const detune of [-7, 7]) {
-          const o = ctx.createOscillator();
-          o.type = 'sawtooth';
-          o.frequency.value = midi(n);
-          o.detune.value = detune;
-          if (lfoGain) lfoGain.connect(o.detune);
-          o.connect(f);
-          o.start(now + t);
-          o.stop(now + t + dur + 0.02);
-          sources.push(o);
-          nodes.push(o);
-        }
-      }
-    };
-    /** 矩形波ベース */
-    const bass = (t: number, note: number, dur: number, gain: number): void => {
-      const o = ctx.createOscillator();
-      o.type = 'square';
-      o.frequency.value = midi(note);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(EPSILON, now + t);
-      g.gain.linearRampToValueAtTime(gain, now + t + 0.008);
-      g.gain.exponentialRampToValueAtTime(EPSILON, now + t + dur);
-      o.connect(g);
-      g.connect(out);
       o.start(now + t);
       o.stop(now + t + dur + 0.02);
       sources.push(o);
-      nodes.push(o, g);
     };
-    /** シンバル / スネア風ノイズ */
-    const crash = (t: number, dur: number, gain: number, hp: number): void => {
+    /** 和音を高速で刻むチップチューン定番のアルペジオ */
+    const arpChord = (t: number, notes: number[], dur: number, gain = L * 0.45, step = 0.045): void => {
+      let i = 0;
+      for (let x = 0; x < dur - 0.001; x += step, i++) {
+        note(t + x, notes[i % notes.length]!, Math.min(step, dur - x), gain, square);
+      }
+    };
+    /** ノイズドラム（kind: k=キック風 / s=スネア / h=ハット） */
+    const drum = (t: number, kind: 'k' | 's' | 'h'): void => {
+      const dur = kind === 'h' ? 0.04 : kind === 's' ? 0.12 : 0.09;
       const n = this.createNoiseSource(ctx, noiseBuffer);
       const f = ctx.createBiquadFilter();
-      f.type = 'highpass';
-      f.frequency.value = hp;
+      f.type = kind === 'k' ? 'lowpass' : 'highpass';
+      f.frequency.value = kind === 'k' ? 300 : kind === 's' ? 1500 : 6000;
       const g = ctx.createGain();
-      g.gain.setValueAtTime(EPSILON, now + t);
-      g.gain.linearRampToValueAtTime(gain, now + t + 0.004);
+      const peak = kind === 'k' ? 0.5 : kind === 's' ? 0.22 : 0.12;
+      g.gain.setValueAtTime(peak, now + t);
       g.gain.exponentialRampToValueAtTime(EPSILON, now + t + dur);
       n.connect(f);
       f.connect(g);
@@ -624,22 +613,58 @@ export class AudioEngine {
       n.start(now + t, this.randomNoiseOffset(dur), dur + 0.02);
       sources.push(n);
       nodes.push(n, f, g);
+      if (kind === 'k') note(t, 36, 0.06, 0.25, 'triangle');
     };
 
     if (big) {
-      // デ（G 属和音）
-      stab(0, [55, 59, 62], 0.13, 0.07, false);
-      bass(0, 43, 0.13, 0.12);
-      crash(0, 0.08, 0.12, 2500);
-      // デーン！（C 主和音＋オクターブ上、ビブラート付きで伸ばす）
-      stab(0.19, [60, 64, 67, 72], 1.35, 0.075, true);
-      bass(0.19, 36, 1.1, 0.14);
-      crash(0.19, 1.4, 0.16, 5000);
-      crash(0.19, 0.12, 0.2, 1200);
+      const s = 0.09; // 16 分音符
+      // ① 駆け上がり: ド ミ ソ ド ミ ソ ド↑
+      [60, 64, 67, 72, 76, 79, 84].forEach((n, i) => {
+        note(i * s * 0.75, n, s * 0.75 - 0.008, L * 1.6, square);
+        drum(i * s * 0.75, 'h');
+      });
+      // ② タタタ タータ タ ターン（ソ ソ ソ ラ# ド レ ...）
+      const b = 0.55;
+      const mel: [number, number, number][] = [
+        [0, 79, 1], [1, 79, 1], [2, 79, 1], [3, 82, 2], [5, 84, 1], [6, 82, 1], [7, 84, 2],
+        [9, 86, 1], [10, 84, 1], [11, 86, 1], [12, 88, 4],
+      ];
+      for (const [st, n, len] of mel) note(b + st * s, n, len * s - 0.01, L, thin);
+      // 裏で和音アルペジオ
+      arpChord(b, [67, 72, 76], 3 * s);
+      arpChord(b + 3 * s, [70, 74, 77], 4 * s);
+      arpChord(b + 7 * s, [72, 76, 79], 2 * s);
+      arpChord(b + 9 * s, [74, 77, 81], 3 * s);
+      arpChord(b + 12 * s, [76, 79, 84], 4 * s);
+      // ③ 締めのターン → ジャーン（ド↑を伸ばしてビブラート）
+      const e = b + 16 * s;
+      [88, 86, 84, 86].forEach((n, i) => note(e + i * s * 0.5, n, s * 0.5 - 0.005, L * 0.9, thin));
+      const fin = e + 2 * s;
+      note(fin, 84, 1.25, L * 1.1, thin, true);
+      note(fin, 72, 1.25, L * 0.5, square, true);
+      arpChord(fin, [60, 64, 67, 72], 1.15, L * 0.55, 0.035);
+      // ベース（三角波）
+      const bassLine: [number, number, number][] = [
+        [b, 43, 3], [b + 3 * s, 46, 4], [b + 7 * s, 48, 2], [b + 9 * s, 50, 3], [b + 12 * s, 52, 4],
+      ];
+      for (const [t, n, len] of bassLine) {
+        for (let k = 0; k < len; k++) note(t + k * s, k % 2 === 0 ? n : n + 12, s - 0.012, 0.2, 'triangle');
+      }
+      note(fin, 36, 0.3, 0.22, 'triangle');
+      note(fin + 0.3, 48, 0.9, 0.18, 'triangle');
+      // ドラム
+      for (let k = 0; k < 16; k++) drum(b + k * s, k % 4 === 0 ? 'k' : k % 4 === 2 ? 's' : 'h');
+      [0, 1, 2, 3].forEach((k) => drum(e + k * s * 0.5, 's'));
+      drum(fin, 'k');
+      drum(fin, 's');
     } else {
-      stab(0, [62, 66, 69, 74], 0.45, 0.06, false);
-      bass(0, 38, 0.4, 0.11);
-      crash(0, 0.35, 0.1, 5000);
+      // ピロリン♪
+      [72, 76, 79, 84].forEach((n, i) => note(i * 0.06, n, 0.06, L * 0.9, thin));
+      note(0.24, 88, 0.4, L, thin, true);
+      arpChord(0.24, [72, 76, 79], 0.35, L * 0.5, 0.035);
+      note(0, 48, 0.2, 0.18, 'triangle');
+      drum(0, 'h');
+      drum(0.24, 's');
     }
     this.registerVoice(sources, nodes);
   }
