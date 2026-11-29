@@ -5,6 +5,7 @@ import { powerGateMet } from '../../src/modes/PreAssaultNegotiation';
 import { PowerGrid } from '../../src/rules/Power';
 import { SuspectSelfAid } from '../../src/ai/SuspectSelfAid';
 import { validateSiege } from '../../src/core/DataLoader';
+import { getSuspectUnlocks, getSwatUnlocks, unlockLevel } from '../../src/rules/Progression';
 import type { NegotiationScenario } from '../../src/ui/NegotiationPhase';
 import { NEG_CFG, fakeSuspect, suspectFixture, swatFixture } from './helpers/negotiationFixtures';
 
@@ -402,5 +403,51 @@ describe('SuspectSelfAid: 犯人 AI の救急キット', () => {
     aid.update(10, [s]);
     aid.update(10, [s]);
     expect(s.hp).toBe(20);
+  });
+});
+
+describe('進行度: 鏡合わせのカードは同じレベルで解放される', () => {
+  it('対になるカードの解放レベルがそろっている', () => {
+    // 情報戦（聞き出す・スローフォン ⇔ 探り・盗聴器を調べる）と強い圧力（最後通告 ⇔ 脅迫）
+    expect(unlockLevel('swat', 'neg:intel')).toBe(unlockLevel('suspect', 'neg:probe'));
+    expect(unlockLevel('swat', 'neg:ultimatum')).toBe(unlockLevel('suspect', 'neg:threaten'));
+  });
+
+  it('Lv.1 ではどちらも電源・水食料・医療・時間・軽い圧力の基本カードだけが使える', () => {
+    const sw = swatFixture({ unlocked: getSwatUnlocks().negotiationCards }).scenario;
+    const su = suspectFixture({ unlocked: getSuspectUnlocks().negotiationCards }).scenario;
+    const open = (s: NegotiationScenario) => s.options.filter((o) => !o.lockedReason).map((o) => o.group);
+    // 対になる組（水食料・医療・時間・軽い圧力）は両方同じ数だけ開いている
+    for (const axis of ['supplies', 'medical', 'time']) {
+      expect(open(sw).filter((g) => g === axis).length, axis).toBe(open(su).filter((g) => g === axis).length);
+    }
+    // 情報戦はどちらも閉じている
+    expect(open(sw)).not.toContain('intel');
+    expect(open(su)).not.toContain('intel');
+    // 軽い圧力（説得 ⇔ 鼓舞）は開き、強い圧力（最後通告 ⇔ 脅迫）は閉じている
+    expect(sw.options.find((o) => o.id === 'swat_persuade')!.lockedReason).toBeUndefined();
+    expect(su.options.find((o) => o.id === 'sus_rally')!.lockedReason).toBeUndefined();
+    expect(sw.options.find((o) => o.id === 'swat_ultimatum')!.lockedReason).toBeDefined();
+    expect(su.options.find((o) => o.id === 'sus_threaten')!.lockedReason).toBeDefined();
+    // 電源: 容疑者の「電源を落とすな」は Lv.1 では閉じている（「電気を戻せ」は開いている）
+    expect(su.options.find((o) => o.id === 'sus_keep_power')!.lockedReason).toBeDefined();
+    expect(su.options.find((o) => o.id === 'sus_power_back')!.lockedReason).toBeUndefined();
+  });
+
+  it('対抗手段が未解放のうちは SWAT もその手を使わない（スローフォン・突入時の停電）', () => {
+    const run = (unlocked: NonNullable<Parameters<typeof suspectFixture>[0]>['unlocked']) => {
+      // くじ（突入時の停電・スローフォン）をすべて「起きる」側に倒す
+      const spy = succeed();
+      const f = suspectFixture({ unlocked });
+      for (let i = 0; i < 3; i++) f.opt('sus_stall').run();
+      spy.mockRestore();
+      return f.scenario.outcome();
+    };
+    const locked = run({ sweep: false, keep_power: false, probe: false });
+    expect(locked.leakedIntelRoomIds).toEqual([]);
+    expect(locked.breachBlackout).toBe(false);
+    const open = run({});
+    expect(open.leakedIntelRoomIds).toEqual(['living']);
+    expect(open.breachBlackout).toBe(true);
   });
 });

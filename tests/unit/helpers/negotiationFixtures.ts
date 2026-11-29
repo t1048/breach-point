@@ -8,6 +8,7 @@ import {
   type NegotiationPowerCtl,
 } from '../../../src/modes/PreAssaultNegotiation';
 import { PowerGrid } from '../../../src/rules/Power';
+import type { SuspectNegotiationCardId, SwatNegotiationCardId } from '../../../src/rules/Progression';
 
 export const NEG_CFG: SiegeNegotiationConfig = DEFAULT_SIEGE.negotiation;
 
@@ -58,6 +59,7 @@ export interface SuspectFixtureOpts {
   allies?: Suspect[];
   cfg?: SiegeNegotiationConfig;
   prep?: number;
+  unlocked?: Partial<Record<SuspectNegotiationCardId, boolean>>;
 }
 
 export function suspectFixture(o: SuspectFixtureOpts = {}) {
@@ -101,6 +103,7 @@ export function suspectFixture(o: SuspectFixtureOpts = {}) {
       st.scouted = false;
     },
     leakRoomIds: () => ['living'],
+    unlockedCards: o.unlocked,
     power,
   });
   const opt = (id: string) => scenario.options.find((x) => x.id === id)!;
@@ -113,6 +116,7 @@ export interface SwatFixtureOpts {
   cutAtStart?: boolean;
   suspects?: Suspect[];
   cfg?: SiegeNegotiationConfig;
+  unlocked?: Partial<Record<SwatNegotiationCardId, boolean>>;
 }
 
 export function swatFixture(o: SwatFixtureOpts = {}) {
@@ -142,6 +146,7 @@ export function swatFixture(o: SwatFixtureOpts = {}) {
     powerCutFatigue: () => 10,
     siegeHour: () => 6,
     fatigueTier: () => 1,
+    unlockedCards: o.unlocked,
     power,
     bug: {
       plant: () => {

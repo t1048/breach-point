@@ -385,6 +385,11 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Suspect
     for (const s of activeAllies()) s.adjustMorale(d);
   };
   const hasAllies = (): boolean => activeAllies().length > 0;
+  /**
+   * 鏡合わせの進行度: 対抗手段のカードが未解放のうちは、SWAT 側もその手を使わない
+   * （「調べる」未解放 → スローフォンを差し入れない / 「電源を落とすな」未解放 → 突入と同時に停電させない）
+   */
+  const cardUnlocked = (k: SuspectNegotiationCardId): boolean => ctx.unlockedCards?.[k] !== false;
   const leak = (): void => {
     bugPlanted = true;
     for (const id of ctx.leakRoomIds?.() ?? []) leaked.add(id);
@@ -437,6 +442,7 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Suspect
       axis: 'power',
       icon: '🔌',
       label: t('電源を落とすな', "Don't Cut the Power"),
+      lockedReason: lockedBy('keep_power', 'neg:keep_power'),
       desc: t('人質の容体を盾に、突入後もしばらく電気を止めさせない約束を取る', 'Use the hostages’ condition to make them promise the lights stay on'),
       requires: () => powerGateRequirement(cfg, gateState()),
       chance: powerChance,
@@ -625,6 +631,7 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Suspect
       axis: 'intel',
       icon: '🔍',
       label: t('差し入れ・電話を調べる', 'Sweep for Bugs'),
+      lockedReason: lockedBy('sweep', 'neg:probe'),
       desc: t('差し入れの袋や渡された電話に盗聴器・カメラが無いか探す', 'Search the supply bag and the phone they gave you for bugs and cameras'),
       chance: sweepChance,
       disabledReason: () => (swept ? t('もう調べた', 'Already swept') : null),
@@ -856,7 +863,7 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Suspect
           utility = false;
         }
         // SWAT もスローフォンを差し入れてくる（盗聴器入り。鏡合わせ）
-        if (real && !throwPhoneDone && engine.turnsUsed >= cfg.swatThrowPhoneAfterTurn) {
+        if (real && !throwPhoneDone && cardUnlocked('sweep') && engine.turnsUsed >= cfg.swatThrowPhoneAfterTurn) {
           throwPhoneDone = true;
           if (Math.random() < cfg.swatThrowPhoneChance) {
             lines.push({
@@ -879,7 +886,8 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Suspect
   );
 
   const options = cards.map((c) => toOption(engine, c));
-  const breachBlackout = (): boolean => !!power && power.utilityOn() && !powerPromised && swatCutRoll < cfg.swatBreachCutChance;
+  const breachBlackout = (): boolean =>
+    !!power && cardUnlocked('keep_power') && power.utilityOn() && !powerPromised && swatCutRoll < cfg.swatBreachCutChance;
 
   return {
     title: t('立てこもり — SWAT 交渉人との通話', 'Standoff — Call with SWAT Negotiator'),
@@ -1002,7 +1010,9 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Suspect
                 ? {
                     icon: '⚠',
                     label: t('停電の恐れ', 'Blackout risk'),
-                    value: t('約束が無いと、忍耐が半分を切ったときや突入の瞬間に電気を止めてくる', 'Without a promise they may cut it when patience drops below half, or as they breach'),
+                    value: cardUnlocked('keep_power')
+                      ? t('約束が無いと、忍耐が半分を切ったときや突入の瞬間に電気を止めてくる', 'Without a promise they may cut it when patience drops below half, or as they breach')
+                      : t('忍耐が半分を切ると電気を止めてくる', 'They will cut the power if patience drops below half'),
                     tone: 'warn',
                   }
                 : { icon: '🔦', label: t('暗闇', 'Darkness'), value: t('V でライト。SWAT の暗視装置を照らすと目が眩む', 'V: flashlight. Shine it at SWAT NVGs to dazzle them'), tone: 'warn' },
@@ -1369,6 +1379,7 @@ export function buildSwatNegotiation(ctx: SwatNegotiationContext): SwatNegotiati
       requires: requireStage(1),
       icon: '📞',
       label: t('スローフォン（盗聴器）を投入', 'Deliver a Bugged Throw Phone'),
+      lockedReason: lockedBy('bug', 'neg:intel'),
       desc: t('専用電話に仕込んだ盗聴器で、突入中もその部屋の犯人をミニマップに映す', 'The bug in the phone keeps suspects in that room on your minimap during the breach'),
       chance: bugChance,
       warn: () => tensionWarn(20),
