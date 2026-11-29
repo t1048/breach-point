@@ -94,6 +94,8 @@ export interface NegotiationOption {
   badges?(): string[];
   /** 危険な結果の警告（交渉決裂など）。オート交渉はこの手を避ける */
   warn?(): string | undefined;
+  /** オート交渉はこの手を選ばない（手動では選べる。電気を止める等の戦略的な判断） */
+  autoSkip?(): boolean;
   /** 成功率 0〜1（null / 未定義 = 必ず成功） */
   chance?(): number | null;
   /** 選択不可の理由（null = 選択可） */
@@ -165,6 +167,36 @@ const PLAN_TONE: Record<NegotiationPlanItem['tone'], string> = {
 const STYLE_ID = 'negotiation-phase-style';
 /** オート交渉で進める手数（全ターンは使わず「交渉した感」だけ出す） */
 const AUTO_ROUNDS = 3;
+
+/**
+ * オート交渉の 1 手を選ぶ（選べる手が無ければ −1）。
+ * 決裂リスクのある手（warn）と autoSkip の手は避け、成功しやすく有利な変化が多い手ほど選ばれやすい。
+ */
+export function pickAutoOption(scenario: NegotiationScenario, used: ReadonlySet<number>, rand: () => number = Math.random): number {
+  const all: { i: number; w: number; c: number }[] = [];
+  scenario.options.forEach((opt, i) => {
+    if (opt.lockedReason || opt.disabledReason() !== null) return;
+    if (opt.warn?.()) return; // 決裂リスクのある手は避ける
+    if (opt.autoSkip?.()) return;
+    const c = opt.chance?.() ?? 1;
+    const pv = scenario.previewAction?.(opt.id);
+    const goods = pv ? pv.stats.filter((s) => s.onSuccessDelta !== 0 && s.polarity === 'good').length : 1;
+    // 成功しやすく有利な変化が多い手ほど選ばれやすい。同じ手の連打は避ける
+    const w = c * c * (1 + 0.25 * goods) * (used.has(i) ? 0.3 : 1);
+    all.push({ i, w, c });
+  });
+  // 分の悪い賭け（成功率 35% 未満）は他に手が無いときだけ
+  const sane = all.filter((x) => x.c >= 0.35);
+  const cands = sane.length > 0 ? sane : all;
+  if (cands.length === 0) return -1;
+  let r = rand() * cands.reduce((a, b) => a + b.w, 0);
+  for (const c of cands) {
+    r -= c.w;
+    if (r <= 0) return c.i;
+  }
+  return cands[cands.length - 1]!.i;
+}
+
 /** 選択肢の番号キー（10 個目は 0） */
 const keyLabel = (i: number): string => (i === 9 ? '0' : String(i + 1));
 const CSS = `
@@ -940,27 +972,7 @@ export class NegotiationPhase {
   };
 
   private pickAuto(used: ReadonlySet<number>): number {
-    const all: { i: number; w: number; c: number }[] = [];
-    this.scenario.options.forEach((opt, i) => {
-      if (opt.lockedReason || opt.disabledReason() !== null) return;
-      if (opt.warn?.()) return; // 決裂リスクのある手は避ける
-      const c = opt.chance?.() ?? 1;
-      const pv = this.scenario.previewAction?.(opt.id);
-      const goods = pv ? pv.stats.filter((s) => s.onSuccessDelta !== 0 && s.polarity === 'good').length : 1;
-      // 成功しやすく有利な変化が多い手ほど選ばれやすい。同じ手の連打は避ける
-      const w = c * c * (1 + 0.25 * goods) * (used.has(i) ? 0.3 : 1);
-      all.push({ i, w, c });
-    });
-    // 分の悪い賭け（成功率 35% 未満）は他に手が無いときだけ
-    const sane = all.filter((x) => x.c >= 0.35);
-    const cands = sane.length > 0 ? sane : all;
-    if (cands.length === 0) return -1;
-    let r = Math.random() * cands.reduce((a, b) => a + b.w, 0);
-    for (const c of cands) {
-      r -= c.w;
-      if (r <= 0) return c.i;
-    }
-    return cands[cands.length - 1]!.i;
+    return pickAutoOption(this.scenario, used);
   }
 
   private showPopup(good: string[], bad: string[]): void {

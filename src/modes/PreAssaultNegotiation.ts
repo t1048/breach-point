@@ -82,6 +82,8 @@ interface CardDef {
   requires?(): NegotiationRequirement | null;
   badges?(): string[];
   warn?(): string | undefined;
+  /** オート交渉はこの手を選ばない（手動では選べる） */
+  autoSkip?(): boolean;
   disabledReason(): string | null;
   /** 自分の発言（成否の前に出る） */
   opening(): NegotiationLine[];
@@ -255,6 +257,7 @@ const toOption = (engine: NegotiationEngine, c: CardDef): NegotiationOption => (
   requires: c.requires,
   badges: c.badges,
   warn: c.warn,
+  autoSkip: c.autoSkip,
   disabledReason: () => c.disabledReason(),
   run: () => engine.run(c),
 });
@@ -1203,6 +1206,8 @@ export function buildSwatNegotiation(ctx: SwatNegotiationContext): SwatNegotiati
       desc: t('冷房を止めて室内の消耗を早める。止めた電気は人質と取引できる', 'Kill the AC to speed up the wear inside. The power becomes a chip to trade'),
       badges: () => [t('暗いまま突入すると犯人はライトで待つ', 'Dark until breach: they wait with lights')],
       warn: () => tensionWarn(12),
+      // 電気を止めるのは見返り（取引）とリスク（暗闇の突入）を承知で選ぶ戦略的な判断なので、オート交渉には任せない
+      autoSkip: () => true,
       disabledReason: () =>
         !power ? t('電源は操作できない', 'Power cannot be controlled') : !power.utilityOn() ? t('電気はもう止めてある', 'Power is already cut') : powerPromised ? t('止めないと約束した', 'You promised to keep it on') : null,
       opening: () => [{ text: t('あなた（無線）「電力会社へ。建物の電気を止めてくれ」', 'You (radio): "Utility, kill the power to the building."'), tone: 'me' }],
