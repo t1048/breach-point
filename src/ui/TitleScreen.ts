@@ -24,6 +24,7 @@ import {
   isSuspectModeUnlocked,
   subscribeProgression,
 } from '../rules/Progression';
+import { THEME } from './theme';
 
 /**
  * タイトル画面。
@@ -80,7 +81,7 @@ const CSS = `
 .tts-choice-name{font:bold 15px sans-serif;color:#f4f8fc;display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tts-choice-desc{font-size:11.5px;color:#9fb2c6;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .tts-size{font:900 26px/1 sans-serif}
-.tts-start{align-self:stretch;min-width:170px;padding:0 26px;font:900 18px sans-serif;letter-spacing:.08em;color:#0a121a;background:linear-gradient(180deg,#ffe07a,#f2b630);border:none;border-radius:10px;cursor:pointer;box-shadow:0 0 22px rgba(242,193,78,.45);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.tts-start{align-self:stretch;min-width:170px;padding:0 26px;font:900 18px sans-serif;letter-spacing:.08em;color:${THEME.ctaText};background:${THEME.ctaBg};border:none;border-radius:10px;cursor:pointer;box-shadow:0 0 22px rgba(242,193,78,.45);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
 .tts-start small{font:bold 11px monospace;letter-spacing:.12em;opacity:.7}
 .tts-start:hover{filter:brightness(1.08)}
 .tts-start:disabled{cursor:wait;filter:grayscale(.6) brightness(.8)}
@@ -111,7 +112,7 @@ const CSS = `
 .tts-fav-acts{flex:none;display:flex;gap:6px}
 .tts-fav-acts button{padding:5px 9px;border-radius:6px;border:1px solid rgba(120,160,200,.35);background:rgba(18,28,40,.9);color:#dce6f2;font:bold 12px sans-serif;cursor:pointer}
 .tts-fav-acts button:hover{background:rgba(36,54,76,.95);border-color:#7fb4ec}
-.tts-fav-acts button.play{background:linear-gradient(180deg,#ffe07a,#f2b630);color:#0a121a;border:none}
+.tts-fav-acts button.play{background:${THEME.ctaBg};color:${THEME.ctaText};border:none}
 .tts-fav-hint{font:12px/1.5 sans-serif;color:#7f93a8;margin-top:10px}
 @media (max-width:820px){.tts-fav-row{flex-wrap:wrap}.tts-fav-acts{width:100%;justify-content:flex-end}.tts-panel{grid-template-columns:1fr;bottom:44px;gap:10px;padding:10px;max-height:calc(100vh - 220px);overflow:auto}.tts-start{min-height:52px}.tts-hero{top:64px}.tts-kicker{display:none}.tts-sub{letter-spacing:.12em;padding:0 12px}.tts-choice-desc{display:none}.tts-choices{gap:6px}.tts-top{padding:10px 12px}.tts-live{font-size:10px;letter-spacing:.08em}.tts-btn{padding:5px 9px;font-size:11px}}
 `;
@@ -1140,8 +1141,9 @@ class StandoffScene {
 // 画面（DOM + 描画ループ）
 // ---------------------------------------------------------------------------
 
-const MODE_COLORS: Record<GameMode, string> = { swat: '#56c8d8', suspect: '#ff7b7b' };
-const SIZE_COLOR = '#f2c14e';
+/** モード色は小さな識別タグ専用（ボタン・選択状態は黄で統一） */
+const MODE_COLORS: Record<GameMode, string> = THEME.modeTag;
+const SIZE_COLOR = THEME.select;
 
 export class TitleScreen {
   private readonly root = document.createElement('div');
@@ -1451,7 +1453,7 @@ export class TitleScreen {
       this.modeGrid.appendChild(
         this.choice(
           item.mode === this.mode,
-          MODE_COLORS[item.mode],
+          THEME.select,
           item.name,
           item.desc,
           () => {
@@ -1534,8 +1536,6 @@ export class TitleScreen {
     const hint = document.createElement('small');
     hint.textContent = 'ENTER';
     this.startBtn.append(main, hint);
-    this.startBtn.style.background =
-      this.mode === 'suspect' ? 'linear-gradient(180deg,#ff9a9a,#e85858)' : 'linear-gradient(180deg,#ffe07a,#f2b630)';
     this.startBtn.disabled = this.loading || this.stages.length === 0;
   }
 

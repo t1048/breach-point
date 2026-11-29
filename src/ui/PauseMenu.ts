@@ -4,6 +4,7 @@ import { resetSaveData } from '../rules/resetSaveData';
 import { t } from '../core/i18n';
 import { buildSeedShareUrl, copyToClipboard, KOFI_URL, type SeedShareInfo } from './shareLinks';
 import { createFavoriteButton, type FavoriteButton } from './favoriteButton';
+import { THEME } from './theme';
 
 export type PauseMenuMode = 'pause' | 'settings';
 
@@ -97,12 +98,14 @@ const CSS = `
   border-color: rgba(255, 255, 255, 0.32);
 }
 .cqb-pause-btn.primary {
-  background: linear-gradient(180deg, #2d73b8, #1f5a94);
-  border-color: rgba(130, 195, 255, 0.55);
-  color: #fff;
+  background: ${THEME.ctaBg};
+  border-color: transparent;
+  color: ${THEME.ctaText};
+  font-weight: bold;
 }
 .cqb-pause-btn.primary:hover {
-  background: linear-gradient(180deg, #3784cf, #2669aa);
+  background: ${THEME.ctaBg};
+  filter: brightness(1.08);
 }
 .cqb-pause-row-btns {
   display: grid;
