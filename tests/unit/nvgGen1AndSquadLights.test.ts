@@ -140,7 +140,7 @@ describe('分隊のライト / 暗視装置はプレイヤーに合わせる', (
     expect(allyDarkModeFor(false, false)).toBe('off');
   });
 
-  it('停電中に light ならライトを点け、nvg なら暗視装置を下ろす。通電中・ダウン中は消える。プールは 2 本のまま', () => {
+  it('停電中に light ならライトを点け、nvg なら暗視装置を下ろす。通電中・ダウン中は消える。プールは 4 本のまま', () => {
     const scene = new THREE.Scene();
     const cam = new THREE.PerspectiveCamera(75, 16 / 9, 0.1, 100);
     cam.position.set(0, 1.6, 5);
@@ -149,7 +149,7 @@ describe('分隊のライト / 暗視装置はプレイヤーに合わせる', (
     for (const a of allies) scene.add(a.body.group);
     const fl = new FlashlightSystem({ scene, camera: cam, colliders: [], suspects: () => [], playerLight: true, allies: () => allies });
     const pool = scene.children.filter((o): o is THREE.SpotLight => o instanceof THREE.SpotLight && o.name === 'flashlight-pool');
-    expect(pool.length).toBe(2);
+    expect(pool.length).toBe(4);
 
     fl.allyMode = 'light';
     fl.dark = false;
@@ -161,7 +161,7 @@ describe('分隊のライト / 暗視装置はプレイヤーに合わせる', (
     expect(fl.allyLitCount).toBe(0); // 点灯までの短い手間取り
     fl.update(0.5);
     expect(fl.allyLitCount).toBe(3);
-    expect(pool.filter((s) => s.intensity > 0).length).toBe(2);
+    expect(pool.filter((s) => s.intensity > 0).length).toBe(3);
     // 隊員のライトはプレイヤーの暗視装置を眩ませない
     expect(fl.glareInfo({ x: 0, y: 1.24, z: -3 }, { x: 0, y: 0, z: 1 }, cam).intensity).toBe(0);
 
