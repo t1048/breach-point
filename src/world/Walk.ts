@@ -6,6 +6,12 @@ import { collidersNear } from './ColliderIndex';
 export const STEP_HEIGHT = 0.45;
 /** 歩行・立ち位置判定で「現在階から踏み出せる」とみなす最大降下段差（m）。階段 1〜2 段は通しつつ高所からの転落を防ぐ。 */
 export const MAX_DROP_HEIGHT = 0.55;
+/**
+ * 足元より上の階段の段を「乗り上げる支持面」とみなす、体の半径に対する足場の半径の比。
+ * 体の円が段の横の縁に数 cm 掛かっただけで段へ吸い上げられると、階段の脇を逆向きに歩くたび
+ * （下りた先の反対側にあるドアへ向かう等）段を横から一段ずつ登り、上階の床スラブに頭がつかえて動けなくなる。
+ */
+export const STAIR_RISE_RADIUS_RATIO = 0.5;
 /** 直下に通常支持が無いとき、微小めり込みからの復帰として許す上方向の上限（m）。 */
 const SINK_RECOVERY = 0.5;
 
@@ -54,6 +60,7 @@ export function legacyZeroFallbackOf(colliders: readonly Collider[]): boolean {
  * (x,z,radius) と交差する実 floor / stair 上面のうち、feetY + STEP_HEIGHT 以下で最も高い面。
  * 通常支持が無く feetY + 0.50 以下の面がある場合は微小めり込み復帰としてその面を返す。
  * 何も無い場合: legacyZeroFallback なら 0、そうでなければ null（支持なし）。
+ * stairRiseRadius（既定 = radius）を小さくすると、足元より上の階段の段はその半径に掛かったときだけ支持面とする。
  */
 export function probeGround(
   colliders: readonly Collider[],
@@ -62,12 +69,15 @@ export function probeGround(
   feetY: number,
   radius: number,
   legacyZeroFallback: boolean = legacyZeroFallbackOf(colliders),
+  stairRiseRadius: number = radius,
 ): number | null {
   let best = -Infinity;
   let recover = -Infinity;
   const limit = feetY + STEP_HEIGHT + 0.02;
   const recoverLimit = feetY + SINK_RECOVERY;
+  const riseAbove = feetY + 0.02;
   const r2 = radius * radius;
+  const rise2 = stairRiseRadius * stairRiseRadius;
   for (const c of collidersNear(colliders, x - radius, z - radius, x + radius, z + radius)) {
     if (c.kind !== 'floor' && c.kind !== 'stair') continue;
     const a = c.aabb;
@@ -76,7 +86,10 @@ export function probeGround(
     const cz = Math.max(a.min.z, Math.min(z, a.max.z));
     const dx = x - cx;
     const dz = z - cz;
-    if (dx * dx + dz * dz > r2) continue;
+    const d2 = dx * dx + dz * dz;
+    if (d2 > r2) continue;
+    // 足元より上の段は、体の中心寄り（stairRiseRadius 以内）に掛かったときだけ乗り上げる
+    if (c.kind === 'stair' && a.max.y > riseAbove && d2 > rise2) continue;
     if (a.max.y <= limit) {
       if (a.max.y > best) best = a.max.y;
     } else if (a.max.y > recover) {

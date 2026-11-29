@@ -5,7 +5,7 @@ import type { GameEventBus } from '../core/events';
 import type { ArmorKind, ArmorWeight, MapData, MoveMode, PlayerConfig, VestSpec, VestTier } from '../core/types';
 import type { AABB, Collider } from '../world/WorldBuilder';
 import { collidersNear } from '../world/ColliderIndex';
-import { legacyZeroFallbackOf, nextFootY, probeGround, STEP_HEIGHT } from '../world/Walk';
+import { legacyZeroFallbackOf, nextFootY, probeGround, STAIR_RISE_RADIUS_RATIO, STEP_HEIGHT } from '../world/Walk';
 import { NO_PLAYER_FATIGUE, type PlayerFatigueEffects } from '../rules/siegeFatigue';
 import { applyHeadMultiplier, isHeadHit, woundLevelOf, type WoundLevel } from '../rules/wounds';
 
@@ -537,10 +537,10 @@ export class PlayerController {
       const oz = p.z;
       p.x += sx;
       p.z += sz;
-      const s1 = probeGround(this.colliders, p.x, p.z, p.y, r, this.legacyGround);
+      const s1 = this.ground(p.x, p.z, p.y, this.legacyGround);
       if (s1 !== null && s1 > p.y) p.y = s1;
       this.resolve(r);
-      const s2 = probeGround(this.colliders, p.x, p.z, p.y, r, this.legacyGround);
+      const s2 = this.ground(p.x, p.z, p.y, this.legacyGround);
       if (s2 !== null && s2 > p.y) p.y = s2;
       if (this.legacyGround || this.supported()) continue;
       let ok = false;
@@ -552,10 +552,10 @@ export class PlayerController {
         p.x = ox + ax;
         p.y = oy;
         p.z = oz + az;
-        const sa1 = probeGround(this.colliders, p.x, p.z, p.y, r, this.legacyGround);
+        const sa1 = this.ground(p.x, p.z, p.y, this.legacyGround);
         if (sa1 !== null && sa1 > p.y) p.y = sa1;
         this.resolve(r);
-        const sa2 = probeGround(this.colliders, p.x, p.z, p.y, r, this.legacyGround);
+        const sa2 = this.ground(p.x, p.z, p.y, this.legacyGround);
         if (sa2 !== null && sa2 > p.y) p.y = sa2;
         if (this.supported()) {
           ok = true;
@@ -573,7 +573,13 @@ export class PlayerController {
   /** 現在の足元 (x,z) に実 floor / stair の支持面があるか。 */
   private supported(): boolean {
     const p = this.position;
-    return probeGround(this.colliders, p.x, p.z, p.y, this.config.radius, false) !== null;
+    return this.ground(p.x, p.z, p.y, false) !== null;
+  }
+
+  /** 足元の支持面。階段の段は体の中心寄りに掛かったときだけ乗り上げる（段の横の縁に触れただけで登らない）。 */
+  private ground(x: number, z: number, feetY: number, legacy: boolean): number | null {
+    const r = this.config.radius;
+    return probeGround(this.colliders, x, z, feetY, r, legacy, r * STAIR_RISE_RADIUS_RATIO);
   }
 
   private resolve(r: number): void {
@@ -616,7 +622,7 @@ export class PlayerController {
   /** 段差へ乗せ、支持が無ければ重力で落とす。支持面は floor / stair の上面。 */
   private applyFooting(dt: number): void {
     const p = this.position;
-    const probed = probeGround(this.colliders, p.x, p.z, p.y, this.config.radius, this.legacyGround);
+    const probed = this.ground(p.x, p.z, p.y, this.legacyGround);
     if (probed === null) {
       // 押し出し等で無支持へ出た: 落下を続けず直前の有効支持位置へ戻す
       p.copy(this.lastValidPos);
