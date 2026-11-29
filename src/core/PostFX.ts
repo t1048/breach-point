@@ -12,6 +12,9 @@ interface NvgUniforms {
   uNvgGlarePos: { value: THREE.Vector2 };
   uNvgAspect: { value: number };
   uNvgTime: { value: number };
+  uNvgPhosphor: { value: THREE.Vector3 };
+  uNvgGrain: { value: number };
+  uNvgWhiteout: { value: number };
 }
 
 /**
@@ -75,6 +78,9 @@ export class PostFX {
     u.uNvgGlarePos = { value: new THREE.Vector2(0.5, 0.5) };
     u.uNvgAspect = { value: w / h };
     u.uNvgTime = { value: 0 };
+    u.uNvgPhosphor = { value: new THREE.Vector3(0.8, 0.9, 1.0) };
+    u.uNvgGrain = { value: 1 };
+    u.uNvgWhiteout = { value: 0 };
     this.nvgUniforms = u as unknown as NvgUniforms;
     this.outputPass.material.fragmentShader = this.outputPass.material.fragmentShader
       .replace(
@@ -87,6 +93,9 @@ export class PostFX {
 		uniform vec2 uNvgGlarePos;
 		uniform float uNvgAspect;
 		uniform float uNvgTime;
+		uniform vec3 uNvgPhosphor;
+		uniform float uNvgGrain;
+		uniform float uNvgWhiteout;
 		float nvgHash( vec2 p ) { return fract( sin( dot( p, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ); }`,
       )
       .replace(
@@ -100,7 +109,13 @@ export class PostFX {
 				float amp = lum * uNvgGain;
 				amp = amp / ( 1.0 + amp * 0.9 );
 				float grain = nvgHash( floor( vUv * vec2( 960.0, 540.0 ) ) + fract( uNvgTime * 37.0 ) * 91.7 ) - 0.5;
-				amp += grain * ( 0.035 + 0.055 / ( 1.0 + amp * 6.0 ) );
+				amp += grain * ( 0.035 + 0.055 / ( 1.0 + amp * 6.0 ) ) * uNvgGrain;
+				// 旧世代管（uNvgGrain > 1）: 走査線のようなムラと強い周辺減光
+				if ( uNvgGrain > 1.0 ) {
+					float k = uNvgGrain - 1.0;
+					amp *= 1.0 - 0.05 * k * ( 0.5 + 0.5 * sin( vUv.y * 540.0 * 3.14159 + uNvgTime * 3.0 ) );
+					amp *= 1.0 - 0.35 * k * smoothstep( 0.12, 0.5, dot( vigD, vigD ) * 1.6 );
+				}
 				amp += 0.012;
 				// 正面から照らされたときの局所ハロー（光源 UV の周囲だけ強く光るフォトニックバリア）
 				if ( uNvgBloom > 0.001 ) {
@@ -113,9 +128,17 @@ export class PostFX {
 				}
 				// オートゲート追従までの一瞬だけの控えめな露出跳ね上がり（全画面を真っ白にしない）
 				amp += clamp( uNvgFlare, 0.0, 1.0 ) * 0.22;
+				// オートゲートの無い旧世代管の白飛び: 光源の周りから画面全体が飽和して何も見えなくなる
+				if ( uNvgWhiteout > 0.001 ) {
+					vec2 wd = ( vUv - uNvgGlarePos ) * vec2( uNvgAspect, 1.0 );
+					float wDist = length( wd );
+					float w = clamp( uNvgWhiteout, 0.0, 1.0 );
+					amp = mix( amp, 1.6, w * 0.92 ) + ( exp( -wDist * 3.0 ) * 1.4 + 0.25 ) * w;
+				}
 				// 高輝度のソフトロールオフ
 				amp = amp / ( 1.0 + max( amp - 0.85, 0.0 ) * 0.45 );
-				vec3 phosphor = vec3( 0.80, 0.90, 1.0 ) * max( amp, 0.0 );
+				// 飽和した部分は蛍光体の色が白へ抜ける
+				vec3 phosphor = mix( uNvgPhosphor, vec3( 1.0 ), clamp( ( amp - 1.1 ) * 0.6, 0.0, 0.7 ) ) * max( amp, 0.0 );
 				gl_FragColor.rgb = mix( gl_FragColor.rgb, phosphor, uNvg );
 			}`,
       );
@@ -159,8 +182,12 @@ export class PostFX {
     flare = 0,
     glareUvX = 0.5,
     glareUvY = 0.5,
+    opts?: { phosphor?: readonly [number, number, number]; grain?: number; whiteout?: number },
   ): void {
     const u = this.nvgUniforms;
+    if (opts?.phosphor) u.uNvgPhosphor.value.set(opts.phosphor[0], opts.phosphor[1], opts.phosphor[2]);
+    if (opts?.grain !== undefined) u.uNvgGrain.value = opts.grain;
+    u.uNvgWhiteout.value = opts?.whiteout ?? 0;
     u.uNvg.value = amount;
     u.uNvgGain.value = gain;
     u.uNvgBloom.value = bloom;

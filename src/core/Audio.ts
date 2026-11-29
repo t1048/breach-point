@@ -531,6 +531,67 @@ export class AudioEngine {
   }
 
   /**
+   * 暗視装置の上げ下げ（自分の頭なので非空間化）。
+   * - 「ガサ」: ヘルメットのマウントを動かす手と服の擦れ（帯域ノイズを 2 回、揺らしながら）
+   * - 「キュイーン」: on のとき、管の高圧電源が立ち上がる高音のうなり（上昇スイープ）。off は短い下降音だけ
+   */
+  public playNvgToggle(on: boolean): void {
+    const ready = this.getReadyContext();
+    if (!ready) return;
+    const { ctx, masterLowpass, noiseBuffer } = ready;
+    const now = ctx.currentTime;
+    const out = ctx.createGain();
+    out.gain.value = 0.6;
+    out.connect(masterLowpass);
+    const sources: AudioScheduledSourceNode[] = [];
+    const nodes: AudioNode[] = [out];
+    const rustle = (t: number, from: number, to: number, gain: number, dur: number): void => {
+      const n = this.createNoiseSource(ctx, noiseBuffer);
+      const f = ctx.createBiquadFilter();
+      f.type = 'bandpass';
+      f.Q.value = 0.9;
+      f.frequency.setValueAtTime(from, now + t);
+      f.frequency.exponentialRampToValueAtTime(to, now + t + dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(EPSILON, now + t);
+      g.gain.linearRampToValueAtTime(gain, now + t + dur * 0.25);
+      g.gain.linearRampToValueAtTime(gain * 0.45, now + t + dur * 0.55);
+      g.gain.linearRampToValueAtTime(gain * 0.8, now + t + dur * 0.7);
+      g.gain.exponentialRampToValueAtTime(EPSILON, now + t + dur);
+      n.connect(f);
+      f.connect(g);
+      g.connect(out);
+      n.start(now + t, this.randomNoiseOffset(dur), dur + 0.02);
+      sources.push(n);
+      nodes.push(n, f, g);
+    };
+    const whine = (t: number, from: number, to: number, gain: number, dur: number): void => {
+      for (const [mul, gm] of [[1, 1], [2.01, 0.25]] as const) {
+        const o = ctx.createOscillator();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(from * mul, now + t);
+        o.frequency.exponentialRampToValueAtTime(to * mul, now + t + dur * 0.8);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(EPSILON, now + t);
+        g.gain.linearRampToValueAtTime(gain * gm, now + t + dur * 0.35);
+        g.gain.setValueAtTime(gain * gm, now + t + dur * 0.75);
+        g.gain.exponentialRampToValueAtTime(EPSILON, now + t + dur);
+        o.connect(g);
+        g.connect(out);
+        o.start(now + t);
+        o.stop(now + t + dur + 0.02);
+        sources.push(o);
+        nodes.push(o, g);
+      }
+    };
+    rustle(0, 700, 1900, 0.32, 0.16);
+    rustle(0.11, 1500, 900, 0.22, 0.14);
+    if (on) whine(0.2, 1800, 7800, 0.045, 0.75);
+    else whine(0.12, 5200, 1600, 0.025, 0.18);
+    this.registerVoice(sources, nodes);
+  }
+
+  /**
    * 解放演出用のチープな 8bit 風ファンファーレ（非空間化）。
    * パルス波（デューティ 12.5% / 25%）のメロディ＋和音アルペジオ、三角波ベース、ノイズドラムだけで鳴らす。
    * big=true: 最初の項目用の長いジングル（約 3 秒）。big=false: 2 個目以降の短い「ピロリン♪」。

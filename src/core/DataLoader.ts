@@ -17,6 +17,8 @@ import type {
   AmbushParams,
   MirrorConfig,
   OptiwandConfig,
+  NightVisionConfig,
+  NvgGenConfig,
   WoundsConfig,
   ModularWindowConfigDef,
   CivilianParams,
@@ -1743,6 +1745,61 @@ export const DEFAULT_WOUNDS: WoundsConfig = {
   swayDeg: [0.12, 0.3],
 };
 
+export const DEFAULT_NIGHT_VISION: NightVisionConfig = {
+  gen1: {
+    gainDark: 11,
+    gainAutogate: 11,
+    gainLit: 1.4,
+    phosphor: [0.32, 1.0, 0.42],
+    grain: 1.8,
+    autoGate: false,
+    whiteoutGain: 3.2,
+    whiteoutRecoverSec: 1.3,
+    selfBounceRange: 2.2,
+    selfBounceGain: 0.45,
+  },
+  gen3: {
+    gainDark: 14,
+    gainAutogate: 4,
+    gainLit: 1.3,
+    phosphor: [0.8, 0.9, 1.0],
+    grain: 1,
+    autoGate: true,
+    whiteoutGain: 0,
+    whiteoutRecoverSec: 0.3,
+    selfBounceRange: 0,
+    selfBounceGain: 0,
+  },
+};
+
+function readNvgGen(r: Reader, parent: Record<string, unknown>, key: 'gen1' | 'gen3', d: NvgGenConfig): NvgGenConfig {
+  if (parent[key] === undefined) return { ...d, phosphor: [...d.phosphor] };
+  const path = `nightVision.${key}`;
+  const g = r.obj(parent[key], path);
+  const autoGate = g.autoGate === undefined ? d.autoGate : r.bool(g, 'autoGate', path);
+  return {
+    gainDark: r.numOr(g, 'gainDark', path, d.gainDark, 1, 40),
+    gainAutogate: r.numOr(g, 'gainAutogate', path, d.gainAutogate, 0.5, 40),
+    gainLit: r.numOr(g, 'gainLit', path, d.gainLit, 0.5, 10),
+    phosphor: r.tupleOr(g, 'phosphor', path, d.phosphor, 0, 2),
+    grain: r.numOr(g, 'grain', path, d.grain, 0, 5),
+    autoGate,
+    whiteoutGain: r.numOr(g, 'whiteoutGain', path, d.whiteoutGain, 0, 10),
+    whiteoutRecoverSec: r.numOr(g, 'whiteoutRecoverSec', path, d.whiteoutRecoverSec, 0.05, 10),
+    selfBounceRange: r.numOr(g, 'selfBounceRange', path, d.selfBounceRange, 0, 10),
+    selfBounceGain: r.numOr(g, 'selfBounceGain', path, d.selfBounceGain, 0, 1),
+  };
+}
+
+function readNightVision(r: Reader, o: Record<string, unknown>): NightVisionConfig {
+  const d = DEFAULT_NIGHT_VISION;
+  if (o.nightVision === undefined) {
+    return { gen1: readNvgGen(r, {}, 'gen1', d.gen1), gen3: readNvgGen(r, {}, 'gen3', d.gen3) };
+  }
+  const n = r.obj(o.nightVision, 'nightVision');
+  return { gen1: readNvgGen(r, n, 'gen1', d.gen1), gen3: readNvgGen(r, n, 'gen3', d.gen3) };
+}
+
 export const DEFAULT_OPTIWAND: OptiwandConfig = {
   deploySec: 0.4,
   reach: 0.6,
@@ -1998,6 +2055,7 @@ export function validatePlayerConfig(raw: unknown, source = 'player'): PlayerCon
     armor: readArmor(r, o),
     medkit: readMedkit(r, o),
     optiwand: readOptiwand(r, o),
+    nightVision: readNightVision(r, o),
   };
 }
 
