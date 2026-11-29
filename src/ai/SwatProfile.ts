@@ -117,12 +117,15 @@ export const SWAT_C2_BLAST_RADIUS = 4.5;
 export const SWAT_C2_BLAST_HALF_ANGLE_DEG = 70;
 export const SWAT_C2_MAX_DAMAGE = 45;
 
-export const SWAT_FLASH_PER_TEAM = 3;
-export const SWAT_FLASH_CARRY_MAX = 4;
+/**
+ * 敵 SWAT の携行数の既定値。SWAT モードの分隊（public/data/squad.json の inventory）と同じで、補充はない。
+ * 実行時は main.ts が squad.json の値を SwatTeamDeps.gear で渡す（こちらはテスト・単体利用時の既定値）。
+ */
+export const SWAT_DEFAULT_GEAR: Readonly<{ flashbang: number; gas: number }> = { flashbang: 4, gas: 3 };
+
 export const SWAT_FLASH_MIN_DIST = 3.2;
 export const SWAT_FLASH_MAX_DIST = 9;
 
-export const SWAT_GAS_PER_TEAM = 3;
 export const SWAT_GAS_MIN_DIST = 2.0;
 export const SWAT_GAS_MAX_DIST = 13.0;
 

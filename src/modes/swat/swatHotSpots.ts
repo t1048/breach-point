@@ -50,8 +50,9 @@ export interface SwatHotSpotHost {
   doorById(id: string): Door | null;
   portals(): EntryPortal[];
   roomName(pos: Vec3): string;
-  flashAvailable(): boolean;
-  gasAvailable(): boolean;
+  /** target を渡すと、その部屋に容疑者がいると分かっているときだけ true */
+  flashAvailable(target?: Vec3): boolean;
+  gasAvailable(target?: Vec3): boolean;
   throwFlashAtSpot(by: SwatHunter, target: Vec3): boolean;
   throwGasAtSpot(by: SwatHunter, target: Vec3): boolean;
   suppress(by: SwatHunter, at: Vec3): void;
@@ -182,11 +183,13 @@ export class SwatHotSpotCoordinator {
     const kind = spot.portal?.kind ?? 'none';
     const lead = group.find((h) => h.shielded) ?? null;
     const flank = this.planFlank(spot, group);
+    const target = this.targetOf(spot);
     const order = chooseHotTactics({
       kind,
       pressure: this.host.currentPressure,
-      flashAvailable: this.host.flashAvailable(),
-      gasAvailable: this.host.gasAvailable(),
+      // 投げ込みは、その場所に容疑者がいると分かっている（被弾・目視・物音）ときだけ
+      flashAvailable: this.host.flashAvailable(target),
+      gasAvailable: this.host.gasAvailable(target),
       hasShield: lead !== null,
       hasAltRoute: flank !== null,
       hits: spot.hits,
@@ -194,7 +197,6 @@ export class SwatHotSpotCoordinator {
       treated: spot.treated,
       suspicion: spot.suspicion,
     });
-    const target = this.targetOf(spot);
     for (const tactic of order) {
       const run: Run = { spot, tactic, phase: 'wait', t: 0, actor: nearest, lead, suppressCd: 0, flankers: [] };
       let ok = false;

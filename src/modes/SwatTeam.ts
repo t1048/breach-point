@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { t, tRoomName } from '../core/i18n';
-import type { AimSettleParams, RoomDef, Vec3 } from '../core/types';
+import { DEFAULT_SWAT_INTEL, type AimSettleParams, type RoomDef, type Vec3 } from '../core/types';
 import { disposeObject } from '../core/dispose';
 import type { AllyTarget, CombatContext } from '../ai/EngageBehavior';
 import { blockedAtFiltered } from '../ai/SquadRoute';
@@ -10,9 +10,13 @@ import {
   CEASE_FIRE_SURRENDER,
   CHALLENGE_CALL,
   CHALLENGE_LESS_LETHAL,
+  MIRROR_START,
+  mirrorResultLine,
   pickRadio,
   radioGroupKey,
 } from '../ai/radioLines';
+import { scanMirrorContacts, type MirrorCandidate } from '../ai/squad/squadScout';
+import { DEFAULT_MIRROR as DEFAULT_SWAT_MIRROR } from '../core/DataLoader';
 import type { EntryMode, FriendlyPos } from '../ai/cqbEntry';
 import {
   BASE_SHIELD_COMBAT,
@@ -72,6 +76,7 @@ import { SwatHotSpotCoordinator } from './swat/swatHotSpots';
 import { SwatRestraint } from './swat/swatRestraint';
 import { SwatRoutePlanner, type RoutePlan } from './swat/swatRoutePlanner';
 import { SwatTacticsCoordinator } from './swat/swatTacticsCoordinator';
+import { SwatIntel } from './swat/swatIntel';
 import {
   BARRICADE_SHOOT_RANGE,
   CELL_NAMES,
@@ -156,6 +161,11 @@ export type { CoverCell, HunterState, SwatSpawn, SwatTeamDeps, TrapHooks };
  * 容疑者モードの敵 SWAT チーム。2 人 1 組で部屋を順に掃討し、音・目撃情報は無線で共有する。
  * 屋外からは外壁のドアを通って入り、施錠ドアはブリーチする。射線上に民間人がいると撃たない。
  */
+/** 人質・民間人に気付ける距離（m） */
+const CIVILIAN_SPOT_RANGE = 16;
+/** 直近に容疑者を見ている（追跡・交戦の最中）ならミラーで時間を掛けない（秒） */
+const MIRROR_SKIP_AFTER_CONTACT_SEC = 6;
+
 export class SwatTeam implements SwatTeamHost {
   readonly root = new THREE.Group();
   readonly hunters: SwatHunter[] = [];
@@ -196,6 +206,9 @@ export class SwatTeam implements SwatTeamHost {
   private readonly restraint: SwatRestraint;
   private readonly hotSpots: SwatHotSpotCoordinator;
   private readonly downListeners: ((pos: Vec3, byPlayer: boolean) => void)[] = [];
+  /** 部屋ごとの知識（目視・ミラー・物音・被弾）。閃光・ガス・籠城判断の唯一の根拠 */
+  readonly intel: SwatIntel;
+  private civilianScanCd = 0;
 
   constructor(private readonly d: SwatTeamDeps) {
     this.root.name = 'swatTeam';
@@ -220,6 +233,7 @@ export class SwatTeam implements SwatTeamHost {
       allies: d.suspects,
     };
     this.combatCtx = ctx;
+    this.intel = new SwatIntel(d.intel ?? DEFAULT_SWAT_INTEL, (pos) => this.coverage.indoorRoomAt(pos.x, pos.z, pos.y));
     this.routePlanner = new SwatRoutePlanner(d);
     this.restraint = new SwatRestraint({
       d,
@@ -243,6 +257,7 @@ export class SwatTeam implements SwatTeamHost {
       doorById: (id) => this.doorById(id),
       planRoute: (from, goal, skip) => this.routePlanner.plan(from, goal, skip),
       radio: (h, text, voice, force) => this.radio(h, text, voice, force),
+      intel: this.intel,
     });
 
     this.entry = new SwatEntryCoordinator({
@@ -269,6 +284,13 @@ export class SwatTeam implements SwatTeamHost {
       trimRadioQueueToOne: () => {
         while (this.radioQueue.length > 1) this.radioQueue.pop();
       },
+      get mirrorSec() {
+        return self.mirrorSec;
+      },
+      wantsMirror: (h, door) => this.wantsMirror(h, door),
+      announceMirror: (h) => this.announceMirror(h),
+      resolveMirror: (h, door) => this.resolveMirror(h, door),
+      throwEntryUtility: (by, target, fuse) => this.tactics.throwEntryUtility(by, target, fuse),
     });
 
     this.obstacles = new SwatObstacles({
@@ -295,6 +317,7 @@ export class SwatTeam implements SwatTeamHost {
 
     this.tactics = new SwatTacticsCoordinator({
       d: this.d,
+      intel: this.intel,
       root: this.root,
       rooms: this.rooms,
       hunters: this.hunters,
@@ -351,8 +374,8 @@ export class SwatTeam implements SwatTeamHost {
       doorById: (id) => this.doorById(id),
       portals: () => this.entry.portals(),
       roomName: (pos) => this.coverage.roomName(pos),
-      flashAvailable: () => this.tactics.flashAvailable(),
-      gasAvailable: () => this.tactics.gasAvailable(),
+      flashAvailable: (target) => this.tactics.flashAvailable(target),
+      gasAvailable: (target) => this.tactics.gasAvailable(target),
       throwFlashAtSpot: (by, target) => this.tactics.throwFlashAtSpot(by, target),
       throwGasAtSpot: (by, target) => this.tactics.throwGasAtSpot(by, target),
       suppress: (by, at) => this.tactics.suppress(by, at),
@@ -395,6 +418,8 @@ export class SwatTeam implements SwatTeamHost {
         if (!h || !h.alive) return;
         const p = d.player.position;
         const from = { x: p.x, y: p.y, z: p.z };
+        // 撃たれた: 射手のいる場所は分かる（弾の来た方向）
+        this.intel.reportThreat(from, 'shot');
         // 被弾者がまだ射手を見ていなかったか（のぞき撃ち・隙間撃ちの学習用。takeHit が状態を変える前に取る）
         const victimSaw = h.sees || (h.state === 'engage' && h.lostSec < 0.8);
         const downed = h.takeHit(e.damage, from);
@@ -774,6 +799,8 @@ export class SwatTeam implements SwatTeamHost {
       this.markPlayerHostile('hostage');
     }
     this.tactics.tickTimers(dt);
+    this.intel.tick(dt);
+    if (this.started) this.scanCivilians(dt);
     this.routePlanner.tick(dt);
     this.coverage.tickTimers(dt);
     this.obstacles.tickTimers(dt);
@@ -900,7 +927,97 @@ export class SwatTeam implements SwatTeamHost {
   // ---------- チーム連携・戦術委譲 ----------
 
   shareSighting(pos: Vec3): void {
+    this.intel.reportThreat(pos, 'seen');
     this.tactics.shareSighting(pos);
+  }
+
+  /** 隊員から見えている人質・民間人を知識に書く（0.5 秒ごと）。人質のいる部屋にガスは入れない */
+  private scanCivilians(dt: number): void {
+    this.civilianScanCd -= dt;
+    if (this.civilianScanCd > 0) return;
+    this.civilianScanCd = 0.5;
+    for (const c of this.d.civilians()) {
+      if (!c.alive) continue;
+      const cc = c.body.chestPos();
+      for (const h of this.hunters) {
+        if (!h.alive || h.state === 'staging' || h.blindLeft > 0) continue;
+        const eye = h.body.chestPos();
+        if (Math.abs(eye.y - cc.y) > 2.2 || Math.hypot(eye.x - cc.x, eye.z - cc.z) > CIVILIAN_SPOT_RANGE) continue;
+        if (!hasLineOfSight(this.d.colliders, eye, cc)) continue;
+        this.intel.reportCivilian({ x: c.body.px, y: c.body.footY, z: c.body.pz });
+        break;
+      }
+    }
+  }
+
+  // ---------- ドア下のミラー確認（SWAT モードの隊員と同じ手順・同じ設定） ----------
+
+  /** ミラー確認の所要秒（squad.json の mirror.durationSec） */
+  get mirrorSec(): number {
+    return (this.d.mirror ?? DEFAULT_SWAT_MIRROR).durationSec;
+  }
+
+  /** 隊員 h から見てドアの向こうの屋内室 */
+  roomBeyondDoor(h: SwatHunter, door: Door): RoomDef | null {
+    const side = (h.body.px - door.centerX) * door.normalX + (h.body.pz - door.centerZ) * door.normalZ >= 0 ? 1 : -1;
+    return this.coverage.indoorRoomAt(door.centerX - door.normalX * side * 1.6, door.centerZ - door.normalZ * side * 1.6, door.sillY);
+  }
+
+  /**
+   * 突入前にミラーで確かめるか。向こうの部屋の中を知らず、いま撃ち合い・追跡の最中でないとき。
+   * 交戦中は時間を掛けない（その場合はもう目視の情報がある）。
+   */
+  wantsMirror(h: SwatHunter, door: Door): boolean {
+    if (!this.started || h.sees || h.blindLeft > 0) return false;
+    if (this.lastSighting && this.lastSightingAge < MIRROR_SKIP_AFTER_CONTACT_SEC) return false;
+    const room = this.roomBeyondDoor(h, door);
+    if (!room) return false;
+    return !this.intel.knows(room.id);
+  }
+
+  /** ミラー確認の結果を知識に書き、無線で報告する */
+  resolveMirror(h: SwatHunter, door: Door): void {
+    const room = this.roomBeyondDoor(h, door);
+    if (!room) return;
+    const side = (h.body.px - door.centerX) * door.normalX + (h.body.pz - door.centerZ) * door.normalZ >= 0 ? 1 : -1;
+    const candidates: MirrorCandidate[] = [];
+    const p = this.d.player;
+    const pc = { x: p.position.x, y: p.position.y + 1.2, z: p.position.z };
+    if (p.alive !== false && !this.playerSurrendered) candidates.push({ id: 'player', kind: 'suspect', armed: true, chest: pc });
+    for (const a of this.d.suspects?.() ?? []) candidates.push({ id: a.id, kind: 'suspect', armed: true, chest: a.getChest() });
+    for (const c of this.d.civilians()) {
+      if (c.alive) candidates.push({ id: `civ_${candidates.length}`, kind: 'civilian', armed: false, chest: c.body.chestPos() });
+    }
+    const res = scanMirrorContacts({
+      doorCenter: { x: door.centerX, z: door.centerZ },
+      far: { x: -door.normalX * side, z: -door.normalZ * side },
+      sillY: door.sillY,
+      candidates,
+      cfg: this.d.mirror ?? DEFAULT_SWAT_MIRROR,
+      colliders: this.d.colliders,
+    });
+    let threats = 0;
+    let civs = 0;
+    for (const c of res.seen) {
+      const pos = { x: c.chest.x, y: c.chest.y - 1.2, z: c.chest.z };
+      if (c.kind === 'suspect') {
+        threats++;
+        this.intel.reportThreat(pos, 'mirror', room.id);
+      } else {
+        civs++;
+        this.intel.reportCivilian(pos, room.id);
+      }
+    }
+    // 見えなかった（見落としを含む）: 「空だった」と知識に書く。見落とした相手はそのまま知られない
+    if (threats === 0 && civs === 0) this.intel.reportEmpty(room.id);
+    const [ja, en] = mirrorResultLine(threats, civs);
+    this.queueRadio(h, ja, en);
+  }
+
+  /** ミラーを始めたことを無線で告げる */
+  announceMirror(h: SwatHunter): void {
+    const [ja, en] = pickRadio(MIRROR_START);
+    this.queueRadio(h, ja, en);
   }
 
   onContact(by: SwatHunter, pos: Vec3): void {

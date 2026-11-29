@@ -119,7 +119,7 @@ export interface SwatProfileModuleContract {
   SWAT_C2_MAX_DAMAGE?: number;
   SWAT_FLASH_PER_TEAM?: number;
   SWAT_FLASH_CARRY_MAX?: number;
-  SWAT_GAS_PER_TEAM?: number;
+  SWAT_DEFAULT_GEAR?: { flashbang: number; gas: number };
   SWAT_RADIO_STAGGER_SEC?: number;
   SWAT_FOOTSTEP_STRIDE_FAST?: number;
   SWAT_FOOTSTEP_STRIDE_NORMAL?: number;

@@ -24,6 +24,12 @@ import type { Door } from '../../world/Door';
 import type { Collider } from '../../world/WorldBuilder';
 import { assignSwatStackSlots, describePortalDirection } from './swatHelpers';
 import type { SwatHunter } from './SwatHunter';
+import type { EntryUtility } from './swatIntel';
+
+/** 扉の先へ閃光を入れてから踏み込むまで（信管 1.4 秒 + 余裕） */
+const ENTRY_FLASH_HOLD_SEC = 1.7;
+/** ガスを入れてから踏み込むまで（室内に広がる間。隊員はマスク装着） */
+const ENTRY_GAS_HOLD_SEC = 2.5;
 import {
   ENTRY_COUNTDOWN_SEC,
   ENTRY_DOOR_OPEN_WAIT,
@@ -55,6 +61,13 @@ export interface SwatEntryHost {
   radio(h: SwatHunter | undefined, text: string, voice: string, force?: boolean): void;
   queueRadio(h: SwatHunter | undefined, text: string, voice: string): void;
   trimRadioQueueToOne(): void;
+  /** ドア下のミラー確認（SwatTeam が知識へ書く） */
+  readonly mirrorSec: number;
+  wantsMirror(h: SwatHunter, door: Door): boolean;
+  announceMirror(h: SwatHunter): void;
+  resolveMirror(h: SwatHunter, door: Door): void;
+  /** 開けた扉の先へ、知識に基づいて閃光・ガスを投げ込む（投げなければ 'none'） */
+  throwEntryUtility(by: SwatHunter, target: Vec3, fuse: number): EntryUtility;
 }
 
 /** 多方向同時突入（F6）・ポータル経路・スタック制御・パイ切り/CQB 突入グループを担当するコーディネータ */
@@ -259,6 +272,10 @@ export class SwatEntryCoordinator {
         breacher: null,
         pieHunter: null,
         clock: 0,
+        mirrorT: 0,
+        mirrored: false,
+        utilityDone: false,
+        utilityHold: 0,
       };
       members.forEach((h, idx) => {
         const slotIdx = assignment[idx] ?? -1;
@@ -357,7 +374,8 @@ export class SwatEntryCoordinator {
           this.host.queueRadio(lead, setJa, setEn);
         }
       }
-      const allReady = stacking.every((h) => h.stackReady);
+      this.updateStackMirrors(dt);
+      const allReady = stacking.every((h) => h.stackReady) && this.entryGroups.every((g) => g.mirrored || g.phase !== 'stacking');
       if (allReady || this.entryStackElapsed >= STACK_TIMEOUT_SEC) {
         this.entryPhase = 'countdown';
         this.host.trimRadioQueueToOne();
@@ -371,6 +389,31 @@ export class SwatEntryCoordinator {
     }
     this.entryCountdown -= dt;
     if (this.entryCountdown <= 0) this.releaseStackedEntry();
+  }
+
+  /**
+   * スタック完了したグループの先頭が、無施錠の扉の下からミラーで室内を確かめる（施錠扉はブリーチ役が扉際で確かめる）。
+   * 向こうの部屋を既に知っていれば確かめない。
+   */
+  private updateStackMirrors(dt: number): void {
+    for (const g of this.entryGroups) {
+      if (g.mirrored || g.phase !== 'stacking') continue;
+      const ready = g.members.filter((h) => h.alive && h.state === 'stack' && h.stackReady);
+      if (ready.length === 0) continue;
+      const door = this.host.doorById(g.portal.id);
+      const lead = ready.slice().sort((a, b) => a.entryOrder - b.entryOrder)[0]!;
+      if (!door || door.locked || door.angle > 20 || (g.mirrorT === 0 && !this.host.wantsMirror(lead, door))) {
+        g.mirrored = true;
+        continue;
+      }
+      if (g.mirrorT === 0) this.host.announceMirror(lead);
+      g.mirrorT += dt;
+      lead.body.setPose('crouch');
+      if (g.mirrorT < this.host.mirrorSec) continue;
+      this.host.resolveMirror(lead, door);
+      lead.body.setPose('stand');
+      g.mirrored = true;
+    }
   }
 
   /** カウントダウン完了: 施錠ドアはブリーチ開始、ステルス条件なら先頭員がパイ切り、それ以外は全員 'entry' へ移行する（§5-2） */
@@ -462,7 +505,10 @@ export class SwatEntryCoordinator {
   /** ブリーチ完了したドアに対応する突入グループを突入開始させる */
   onDoorBreached(by: SwatHunter, doorId: string): void {
     const grp = this.entryGroups.find((g) => g.portal.id === doorId && g.phase === 'breach');
-    if (grp) this.beginGroupEntry(grp, by);
+    if (grp) {
+      grp.utilityDone = true; // ブリーチ役が破った直後に判断済み（onBreach）
+      this.beginGroupEntry(grp, by);
+    }
   }
 
   /** 各突入グループの扉開放待ち・突入計画生成・パイ切り／ブリーチ後続監視 */
@@ -523,6 +569,24 @@ export class SwatEntryCoordinator {
           door.command(door.maxAngle, group.entryStyle !== 'stealth', group.portal.outside.x, group.portal.outside.z);
         }
         if (group.clock < ENTRY_DOOR_OPEN_WAIT) continue;
+      }
+      // 開いた扉の先に誰がいると分かっているかで、閃光・ガスを入れてから入る（SWAT モードの推奨と同じ規則）
+      if (!group.utilityDone) {
+        group.utilityDone = true;
+        if (group.entryStyle === 'dynamic' && door) {
+          const lead = entering.slice().sort((a, b) => a.entryOrder - b.entryOrder)[0]!;
+          const target: Vec3 = {
+            x: group.portal.inside.x + (group.portal.inside.x - group.portal.outside.x) * 0.8,
+            y: group.portal.sillY,
+            z: group.portal.inside.z + (group.portal.inside.z - group.portal.outside.z) * 0.8,
+          };
+          const used = this.host.throwEntryUtility(lead, target, 1.4);
+          if (used !== 'none') group.utilityHold = used === 'flash' ? ENTRY_FLASH_HOLD_SEC : ENTRY_GAS_HOLD_SEC;
+        }
+      }
+      if (group.utilityHold > 0) {
+        group.utilityHold -= dt;
+        continue;
       }
       if (!group.plans) {
         if (group.cqb && group.room && group.slots.length > 0) {

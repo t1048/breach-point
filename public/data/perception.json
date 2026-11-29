@@ -11,6 +11,13 @@
     "decisionHoldSec": 4,
     "occludedToRoomCenter": true
   },
+  "swatIntel": {
+    "seenFreshSec": 25,
+    "heardFreshSec": 15,
+    "shotFreshSec": 20,
+    "civilianFreshSec": 60,
+    "campSec": 20
+  },
   "vision": {
     "fovDeg": 110,
     "range": 18,

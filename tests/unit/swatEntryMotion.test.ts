@@ -132,9 +132,9 @@ describe('SwatTeam CQB Entry & Motion Overhaul (§5 / §6)', () => {
     const portal = team.hunters[0]!.assignedPortal!;
     const cqb = cqbPortalFromStackSlotPortal(buildStackSlotPortal(portal, doorFront), portal.sillY);
 
-    // 解放されるまで進める
+    // 解放されるまで進める（先頭がドア下をミラーで確かめる 4 秒 + カウントダウン）
     let released = false;
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < 160; i++) {
       step(0.05);
       if (team.hunters.every((h) => h.state === 'entry')) {
         released = true;

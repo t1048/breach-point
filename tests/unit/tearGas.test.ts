@@ -317,12 +317,19 @@ describe('F10 — Tear Gas (CS Gas) & Anti-Camping', () => {
       };
     }
 
-    // Keep hunter at z=6 facing away so direct camping triggers gas throw
-    for (let i = 0; i < 450; i++) {
-      team.update(0.05); // 22.5s > 20s camp threshold
+    // 黙って籠っている（見られず・聞かれていない）相手の部屋は SWAT には分からない: ガスは来ない
+    for (let i = 0; i < 500; i++) team.update(0.05); // 25s > 20s camp threshold
+    expect(throwFrom).not.toHaveBeenCalled();
+
+    // 同じ部屋から物音（声）が聞こえ続けると、籠城と分かってガスを入れる
+    for (let i = 0; i < 600; i++) {
+      if (i % 60 === 0) bus.emit('noise', { pos: { x: 0, y: 1.2, z: 0 }, radius: 16, kind: 'voice', source: 'player' });
+      team.update(0.05);
       if (throwFrom.mock.calls.length > 0) break;
     }
     expect(throwFrom).toHaveBeenCalled();
+    // 直前の声で隊員の「物音の判断保持」（decisionHoldSec）が掛かっているので、切れるまで待つ
+    for (let i = 0; i < 100; i++) team.update(0.05);
 
     // Test player cough within SELF_NOISE_RADIUS (3.2m) is NOT dropped
     const hunter = team.hunters[0]!;

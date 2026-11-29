@@ -666,6 +666,10 @@ class App {
         },
         aimSettle: swatAimSettle,
         hearing: perceptionCfg.swatHearing,
+        // 知識の鮮度（perception.json）と、SWAT モードの分隊と同じ携行数・ミラー確認（squad.json）
+        intel: perceptionCfg.swatIntel,
+        gear: this.squadCfg.inventory,
+        mirror: this.squadCfg.mirror,
         isPlayerSurrendering: () => this.suspectMission?.isSurrendering ?? false,
         isPlayerSurrendered: () => this.suspectMission?.isSurrendered ?? false,
       });
