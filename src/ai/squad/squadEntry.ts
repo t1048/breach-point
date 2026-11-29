@@ -822,8 +822,10 @@ export function updateDoorPrepPhase(ctx: SquadContext, ally: AllyUnit, dt: numbe
     body.aimAt(stackLook.x, stackLook.y, stackLook.z, dt, Math.PI * 2 * dt);
   }
 
+  // pieDoor の半開き確認・パイ切りはステルス突入解放後のみ。未解放時は静かに全開して戸口外で待機するだけ
   const useStealth =
-    ally.order === 'pieDoor' || (ally.order === 'clear' && ctx.stealthEntryAllowed && ctx.entryMode === 'stealth');
+    ctx.stealthEntryAllowed &&
+    (ally.order === 'pieDoor' || (ally.order === 'clear' && ctx.entryMode === 'stealth'));
 
   if (door) {
     if (ally.order === 'pieDoor' && door.locked) {
@@ -915,7 +917,7 @@ export function updateDoorPrepPhase(ctx: SquadContext, ally: AllyUnit, dt: numbe
       if (ally.order === 'breachClear' || door.locked) {
         door.breach(body.px, body.pz, 'swat');
       } else {
-        door.command(door.maxAngle, !useStealth, body.px, body.pz);
+        door.command(door.maxAngle, !useStealth && ally.order !== 'pieDoor', body.px, body.pz);
       }
     }
 
@@ -951,20 +953,22 @@ export function updateDoorPrepPhase(ctx: SquadContext, ally: AllyUnit, dt: numbe
         return;
       }
     }
-    if (ally.order === 'pieDoor') {
-      ally.progress = t('ドア外から警戒中', 'Covering Threshold');
-      if (!ally.engaging) {
-        const lookSide = ally.roleIndex === 0 ? -0.9 : 0.9;
-        body.aimAt(
-          portal.centerX + portal.intoX * 2.8 + portal.axisX * lookSide,
-          portal.sillY + 1.35,
-          portal.centerZ + portal.intoZ * 2.8 + portal.axisZ * lookSide,
-          dt,
-          Math.PI * 2 * dt,
-        );
-      }
-      return;
+  }
+
+  // pieDoor: 戸口の外に留まり室内を警戒（ステルス解放後はパイ切りを終えた後もここで待機）
+  if (ally.order === 'pieDoor') {
+    ally.progress = t('ドア外から警戒中', 'Covering Threshold');
+    if (!ally.engaging) {
+      const lookSide = ally.roleIndex === 0 ? -0.9 : 0.9;
+      body.aimAt(
+        portal.centerX + portal.intoX * 2.8 + portal.axisX * lookSide,
+        portal.sillY + 1.35,
+        portal.centerZ + portal.intoZ * 2.8 + portal.axisZ * lookSide,
+        dt,
+        Math.PI * 2 * dt,
+      );
     }
+    return;
   }
 
   if (ally.order === 'flashClear' && !ally.flashed) {

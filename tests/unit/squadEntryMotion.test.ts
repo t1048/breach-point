@@ -212,9 +212,14 @@ interface InternalSquad {
   executeOrder: (order: string, ctx: Record<string, unknown>) => void;
 }
 
-function createTwoRoomHarness(allies?: AllyDef[], playerPos: Vec3 = { x: 0, y: 0, z: 6.5 }) {
+function createTwoRoomHarness(
+  allies?: AllyDef[],
+  playerPos: Vec3 = { x: 0, y: 0, z: 6.5 },
+  gadgets?: { allowStealthEntry?: boolean },
+  doorCfg: DoorConfig = DEFAULT_DOOR_CFG,
+) {
   const bus: GameEventBus = createGameEventBus();
-  const door = new Door({ id: 'd_entry', x: 0, z: 0, yaw: 0, locked: false, maxAngle: 95 }, DEFAULT_DOOR_CFG, 2.6, bus);
+  const door = new Door({ id: 'd_entry', x: 0, z: 0, yaw: 0, locked: false, maxAngle: 95 }, doorCfg, 2.6, bus);
   // Divider wall at z=0 with 1.2m doorway centered at x=0, plus target room perimeter walls
   const colliders: Collider[] = [
     makeBoxCollider(0, -0.2, 0, 40, 0.2, 40, 'floor'),
@@ -304,6 +309,7 @@ function createTwoRoomHarness(allies?: AllyDef[], playerPos: Vec3 = { x: 0, y: 0
     { range: 8, blindSec: 3.5 },
     rooms,
     DEFAULT_ARREST_CFG,
+    gadgets,
   );
   const internal = squad as unknown as InternalSquad;
 
@@ -316,7 +322,7 @@ function createTwoRoomHarness(allies?: AllyDef[], playerPos: Vec3 = { x: 0, y: 0
     const n = Math.ceil(sec / dt);
     for (let i = 0; i < n; i++) tick(dt);
   };
-  const issueDoorOrder = (order: 'stack' | 'clear') => {
+  const issueDoorOrder = (order: 'stack' | 'clear' | 'pieDoor') => {
     internal.executeOrder(order, {
       element: 'gold',
       door,
@@ -331,7 +337,7 @@ function createTwoRoomHarness(allies?: AllyDef[], playerPos: Vec3 = { x: 0, y: 0
     door.dispose();
   };
 
-  return { door, player, squad, internal, tick, step, issueDoorOrder, cleanup };
+  return { door, bus, player, squad, internal, tick, step, issueDoorOrder, cleanup };
 }
 
 describe('SquadSystem CQB entry & motion smoothness (§6)', () => {
@@ -533,5 +539,60 @@ describe('SquadSystem CQB entry & motion smoothness (§6)', () => {
     } finally {
       h.cleanup();
     }
+  });
+
+  const runOpenAndHold = (allowStealthEntry: boolean) => {
+    // 既定ハーネスのドア設定は旧キー（openSpeed）で実際には開かないため、ここでは swingSpeed を与えて扉を動かす
+    const h = createTwoRoomHarness(undefined, undefined, { allowStealthEntry }, {
+      ...DEFAULT_DOOR_CFG,
+      swingSpeed: 120,
+    } as DoorConfig);
+    const doorNoiseRadii: number[] = [];
+    const offNoise = h.bus.on('noise', (e) => {
+      if (e.kind === 'door') doorNoiseRadii.push(e.radius);
+    });
+    const phases = new Set<string>();
+    let maxDepth = -Infinity;
+    try {
+      h.issueDoorOrder('pieDoor');
+      for (let i = 0; i < 320; i++) {
+        h.tick(0.05);
+        for (const a of h.internal.allies) {
+          phases.add(a.phase);
+          const p = a.entryPortal;
+          if (p) {
+            const v = (a.body.px - p.centerX) * p.intoX + (a.body.pz - p.centerZ) * p.intoZ;
+            if (v > maxDepth) maxDepth = v;
+          }
+        }
+      }
+      return { phases, maxDepth, doorAngle: h.door.angle, doorNoiseRadii, orders: h.internal.allies.map((a) => a.order) };
+    } finally {
+      offNoise();
+      h.cleanup();
+    }
+  };
+
+  it('Open & Hold before Stealth Entry unlock: quietly opens fully and holds outside without peeking or pie', () => {
+    const r = runOpenAndHold(false);
+    expect(r.phases.has('pieing')).toBe(false);
+    expect(r.phases.has('entering')).toBe(false);
+    expect(r.doorAngle).toBeGreaterThanOrEqual(DEFAULT_SQUAD_CFG.doorOpenAngle);
+    // 静かに開ける（ノブ操作の大きい音は出さない）。半開き確認がないので開扉指示は 1 回だけ
+    expect(r.doorNoiseRadii.length).toBe(1);
+    expect(r.doorNoiseRadii.every((rad) => rad === DEFAULT_DOOR_CFG.noise.slowRadius)).toBe(true);
+    // 戸口の外に留まる（敷居を越えて室内へ進入しない）
+    expect(r.maxDepth).toBeLessThan(0.35);
+    expect(r.orders.every((o) => o === 'pieDoor')).toBe(true);
+  });
+
+  it('Open & Hold after Stealth Entry unlock: peeks, slices the pie and still holds outside', () => {
+    const r = runOpenAndHold(true);
+    expect(r.phases.has('pieing')).toBe(true);
+    expect(r.phases.has('entering')).toBe(false);
+    expect(r.doorAngle).toBeGreaterThanOrEqual(DEFAULT_SQUAD_CFG.doorOpenAngle);
+    // 半開き → 全開の 2 段階で開ける
+    expect(r.doorNoiseRadii.length).toBe(2);
+    expect(r.doorNoiseRadii.every((rad) => rad === DEFAULT_DOOR_CFG.noise.slowRadius)).toBe(true);
   });
 });
