@@ -24,6 +24,7 @@ import {
   resetProgression,
   setUnlockAll,
   subscribeProgression,
+  SWAT_AUTO_CUT_POWER_LEVEL,
   updateSquadMemberLoadout,
   updateSuspectLoadout,
   updateSwatLoadout,
@@ -266,6 +267,17 @@ describe('Map size, motif, weapon, vest, squad, negotiation, and fortify unlock 
 
     setLevel('swat', embassyLv);
     expect(isStageUnlocked('swat', 'random_embassy')).toBe(true);
+  });
+
+  it('lets auto-negotiation cut the power from SWAT Lv.3, without announcing it', () => {
+    expect(SWAT_AUTO_CUT_POWER_LEVEL).toBe(3);
+    expect(getSwatUnlocks().autoCutPower).toBe(false);
+    setLevel('swat', 2);
+    expect(getSwatUnlocks().autoCutPower).toBe(false);
+    setLevel('swat', 3);
+    expect(getSwatUnlocks().autoCutPower).toBe(true);
+    // 告知しない: 解放ロードマップ（レベルアップ通知・解放一覧）には載せない
+    expect(UNLOCK_ROADMAP.some((e) => e.mode === 'swat' && /auto|cut_power/i.test(e.id))).toBe(false);
   });
 
   it('gates SWAT weapons, vests, stealth entry, gadgets, squad loadouts, and negotiation cards', () => {

@@ -153,6 +153,8 @@ export interface SwatUnlocks {
   squadLoadoutCustom: boolean;
   squadGadgetCustom: boolean;
   negotiationCards: Record<SwatNegotiationCardId, boolean>;
+  /** オート交渉が「電気を止める」を選ぶようになるか（非告知: UNLOCK_ROADMAP に載せない） */
+  autoCutPower: boolean;
 }
 
 export interface SuspectUnlocks {
@@ -195,6 +197,11 @@ export const MAX_PROGRESSION_LEVEL = 12;
  * 1 レベルあたりの解放は 1〜2 個に抑え、後半ほど必要 XP を伸ばす
  * （小マップ A ランク 1 回 ≒ 155 XP → 序盤は 1〜2 回、終盤は 3〜4 回で 1 レベル）。
  */
+/**
+ * この SWAT レベル以上で、オート交渉が「電気を止める」も選ぶようになる。
+ * 初心者が知らずに停電のまま突入しないための猶予で、プレイヤーには告知しない（UNLOCK_ROADMAP に載せない）
+ */
+export const SWAT_AUTO_CUT_POWER_LEVEL = 3;
 export const LEVEL_XP_THRESHOLDS = [0, 100, 280, 500, 760, 1060, 1400, 1780, 2200, 2660, 3160, 3720] as const;
 
 /** Lv.1 の小マップで許可されるモチーフ */
@@ -739,6 +746,7 @@ export function getSwatUnlocks(state: Readonly<ProgressionState> = getProgressio
       intel: has('neg:intel'),
       ultimatum: has('neg:ultimatum'),
     },
+    autoCutPower: lv >= SWAT_AUTO_CUT_POWER_LEVEL,
   };
 }
 
