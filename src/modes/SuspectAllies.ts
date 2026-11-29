@@ -113,7 +113,23 @@ export interface AllyDirectorDeps {
   showGauge(label: string, ratio: number): void;
   /** 仲間の方針（未指定時は 'balanced'） */
   allyPolicy?: SuspectAllyPolicy;
+  /**
+   * 仲間の足音（player.json の speeds / footstep をそのまま使い、プレイヤーと同じ歩幅・半径で鳴らす）。
+   * 未指定なら仲間は足音を出さない
+   */
+  footstep?: AllyFootstepParams;
 }
+
+/** 仲間の足音の元データ（PlayerConfig の speeds / footstep と同じ形） */
+export interface AllyFootstepParams {
+  speeds: { run: number; quiet: number };
+  footstep: { interval: { run: number; quiet: number }; radius: { run: number; quiet: number } };
+}
+
+/** これより遅い移動（向き直り・押し合い）は足音にしない m/s */
+const ALLY_STEP_MIN_SPEED = 0.35;
+/** 1 フレームでこれ以上動いたらワープ扱いで足音にしない m */
+const ALLY_STEP_TELEPORT_DIST = 1.5;
 
 /**
  * 容疑者モードの味方 NPC との関わり（逆転の手段）:
@@ -130,6 +146,8 @@ export class SuspectAllyDirector {
   private calloutCd = 4;
   private rallyCd = 0;
   private freeDone = false;
+  /** 仲間の足音: 前フレームの位置と、次の一歩までに歩いた距離 */
+  private readonly stepTrack = new Map<string, { x: number; y: number; z: number; acc: number }>();
 
   constructor(private readonly d: AllyDirectorDeps) {
     this.policyValue = d.allyPolicy ?? 'balanced';
@@ -256,6 +274,7 @@ export class SuspectAllyDirector {
     const dt = Math.min(rawDt, 0.05);
     this.calloutCd = Math.max(0, this.calloutCd - dt);
     this.rallyCd = Math.max(0, this.rallyCd - dt);
+    this.emitAllyFootsteps(rawDt);
     this.tick -= dt;
     if (this.tick > 0) return;
     this.tick = TICK_SEC;
@@ -281,6 +300,50 @@ export class SuspectAllyDirector {
       }
     }
     if (this.calloutCd <= 0) this.maybeCallout(eye);
+  }
+
+  /**
+   * 仲間もプレイヤーと同じように足音を立てる（source: 'suspect'）。
+   * 敵 SWAT にとって「家の中の足音」がプレイヤーのものとは限らなくなる
+   */
+  private emitAllyFootsteps(dt: number): void {
+    const fs = this.d.footstep;
+    if (!fs || dt <= 0) return;
+    const runSpeedMin = (fs.speeds.run + fs.speeds.quiet) / 2;
+    const runStride = fs.speeds.run * fs.footstep.interval.run;
+    const quietStride = fs.speeds.quiet * fs.footstep.interval.quiet;
+    for (const s of this.d.suspects()) {
+      if (!s.friendly || !s.alive || s.state === SuspectState.SURRENDER || s.state === SuspectState.ARRESTED || s.isRestrained) {
+        this.stepTrack.delete(s.id);
+        continue;
+      }
+      const b = s.body;
+      const tr = this.stepTrack.get(s.id);
+      if (!tr) {
+        this.stepTrack.set(s.id, { x: b.px, y: b.footY, z: b.pz, acc: 0 });
+        continue;
+      }
+      const moved = Math.hypot(b.px - tr.x, b.pz - tr.z);
+      tr.x = b.px;
+      tr.y = b.footY;
+      tr.z = b.pz;
+      const speed = moved / dt;
+      if (moved > ALLY_STEP_TELEPORT_DIST || speed < ALLY_STEP_MIN_SPEED) {
+        tr.acc = 0; // 止まった後の一歩目から数え直す
+        continue;
+      }
+      const run = speed >= runSpeedMin;
+      tr.acc += moved;
+      const stride = run ? runStride : quietStride;
+      if (tr.acc < stride) continue;
+      tr.acc -= stride;
+      this.d.bus.emit('noise', {
+        pos: { x: b.px, y: b.footY, z: b.pz },
+        radius: run ? fs.footstep.radius.run : fs.footstep.radius.quiet,
+        kind: 'footstep',
+        source: 'suspect',
+      });
+    }
   }
 
   /** 味方が見ている SWAT の位置を、プレイヤー視点の方向で知らせる。プレイヤー自身に見えている隊員は言わない */

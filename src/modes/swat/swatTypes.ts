@@ -1,4 +1,4 @@
-import type { AimSettleParams, CombatParams, MobilityParams, RoomDef, Vec3, WindowDef } from '../../core/types';
+import type { AimSettleParams, CombatParams, MobilityParams, RoomDef, SwatHearingConfig, Vec3, WindowDef } from '../../core/types';
 import type { GameEventBus } from '../../core/events';
 import type { AllyTarget } from '../../ai/EngageBehavior';
 import type { HumanoidBody } from '../../ai/HumanoidBody';
@@ -61,7 +61,6 @@ export const VISION_RANGE_CROUCH = 11;
 /** 視認してから反応して交戦に入るまで。圧力で短くなる（SwatTeam が更新） */
 export const BASE_REACTION_SEC = 0.35;
 export const HEARING_MUL = 1.0;
-export const OCCLUDED_MUL = 0.5;
 export const ENGAGE_LOST_SEC = 5;
 export const SWEEP_SPEED = 1.0;
 export const HUNT_SPEED = 0.92;
@@ -297,6 +296,8 @@ export interface SwatSpawn {
 }
 
 export interface SwatTeamDeps {
+  /** 敵 SWAT の聴覚（perception.json の swatHearing）。未指定なら既定値 */
+  hearing?: SwatHearingConfig;
   /** 敵 SWAT の照準の収束（ai_profiles.json の swatAimSettle） */
   aimSettle?: AimSettleParams;
   spawns: readonly SwatSpawn[];

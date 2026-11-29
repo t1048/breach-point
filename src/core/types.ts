@@ -1311,7 +1311,35 @@ export interface RoeConfig {
 }
 
 /** 知覚パラメータ（public/data/perception.json）。距離 m・角度 度・時間 s。 */
+/**
+ * 敵 SWAT（容疑者モード）の聴覚。足音・ドア・声・リロードは容疑者側の調査くじと同じく、
+ * 聞こえても毎回は寄ってこない（発砲・ブリーチは対象外で必ず反応する）。
+ */
+export interface SwatHearingConfig {
+  /** 音源との間に遮蔽がある時の半径倍率 */
+  occludedMultiplier: number;
+  /** 種別ごとの「音の方へ向かう」確率（未記載の種別は 1） */
+  investigateChance: Record<string, number>;
+  /** 種別ごとの、音の方へ向かう最大距離 m（これより遠いと無線報告だけ。未記載は無制限） */
+  investigateMaxDist: Record<string, number>;
+  /** 一度判断したら、その隊員がしばらく再判定しない秒数（連続した足音でくじが積み上がらない） */
+  decisionHoldSec: number;
+  /** 壁越しに聞いた音は正確な位置ではなく、音源の部屋の中心へ向かう */
+  occludedToRoomCenter: boolean;
+}
+
+/** swatHearing 省略時の既定値（public/data/perception.json と同じ値） */
+export const DEFAULT_SWAT_HEARING: SwatHearingConfig = {
+  occludedMultiplier: 0.5,
+  investigateChance: { footstep: 0.3, door: 0.5, voice: 0.6, reload: 0.5 },
+  investigateMaxDist: { footstep: 10, door: 14, voice: 14, reload: 10 },
+  decisionHoldSec: 4,
+  occludedToRoomCenter: true,
+};
+
 export interface PerceptionConfig {
+  /** 敵 SWAT の聴覚（容疑者モード） */
+  swatHearing: SwatHearingConfig;
   hearing: {
     /** 音源との間に遮蔽(壁/閉じたドア)がある時の半径倍率（1=遮蔽無視） */
     occludedMultiplier: number;

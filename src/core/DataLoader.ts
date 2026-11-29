@@ -60,6 +60,7 @@ import type {
   MoveMode,
   NumRange,
   PerceptionConfig,
+  SwatHearingConfig,
   PlayerConfig,
   RoeConfig,
   RoomDef,
@@ -77,7 +78,7 @@ import type {
   WeaponDef,
   WeaponsData,
 } from './types';
-import { MOTIF_IDS } from './types';
+import { DEFAULT_SWAT_HEARING, MOTIF_IDS } from './types';
 import { generateMap, pickStageVariant, verifyFallbackFeasibility } from '../world/generator';
 
 import { DataError } from './DataError';
@@ -2056,6 +2057,30 @@ const OPTIONAL_SCORE_DEFAULTS: Partial<Record<ScoreKind, { points: number; label
   civilianGassed: { points: -10, label: '民間人にCSガスを浴びせた（不適切なガス使用）' },
 };
 
+function validateSwatHearing(r: Reader, raw: unknown): SwatHearingConfig {
+  const d = DEFAULT_SWAT_HEARING;
+  if (raw === undefined) {
+    return { ...d, investigateChance: { ...d.investigateChance }, investigateMaxDist: { ...d.investigateMaxDist } };
+  }
+  const o = r.obj(raw, 'swatHearing');
+  const numMap = (key: string, fallback: Record<string, number>, max: number): Record<string, number> => {
+    if (o[key] === undefined) return { ...fallback };
+    const m = r.obj(o[key], `swatHearing.${key}`);
+    const out: Record<string, number> = {};
+    for (const k of Object.keys(m)) out[k] = r.num(m, k, `swatHearing.${key}`, 0, max);
+    return out;
+  };
+  const toRoom = o.occludedToRoomCenter;
+  if (toRoom !== undefined && typeof toRoom !== 'boolean') r.fail('swatHearing.occludedToRoomCenter', '真偽値が必要です');
+  return {
+    occludedMultiplier: r.numOr(o, 'occludedMultiplier', 'swatHearing', d.occludedMultiplier, 0, 1),
+    investigateChance: numMap('investigateChance', d.investigateChance, 1),
+    investigateMaxDist: numMap('investigateMaxDist', d.investigateMaxDist, 500),
+    decisionHoldSec: r.numOr(o, 'decisionHoldSec', 'swatHearing', d.decisionHoldSec, 0, 60),
+    occludedToRoomCenter: toRoom === undefined ? d.occludedToRoomCenter : toRoom,
+  };
+}
+
 export function validatePerception(raw: unknown, source = 'perception'): PerceptionConfig {
   const r = new Reader(source);
   const o = r.obj(raw, '');
@@ -2065,6 +2090,7 @@ export function validatePerception(raw: unknown, source = 'perception'): Percept
   const kinds: Record<string, number> = {};
   for (const k of Object.keys(ks)) kinds[k] = r.num(ks, k, 'hearing.kinds', 0);
   return {
+    swatHearing: validateSwatHearing(r, o.swatHearing),
     hearing: {
       occludedMultiplier: r.num(h, 'occludedMultiplier', 'hearing', 0, 1),
       unoccludedKinds: r.arr(h.unoccludedKinds, 'hearing.unoccludedKinds').map((k, i): string => {

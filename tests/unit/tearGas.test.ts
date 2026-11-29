@@ -329,12 +329,15 @@ describe('F10 — Tear Gas (CS Gas) & Anti-Camping', () => {
     hunter.state = 'sweep';
     hunter.huntTarget = null;
     hunter.body.setPosition(0, 2.0, 0);
+    // 物音へ向かうかは確率で決まる（swatHearing.investigateChance）。ここでは向かう側に固定する
+    const rnd = vi.spyOn(Math, 'random').mockReturnValue(0);
     bus.emit('noise', {
       pos: { x: 0, y: 1.2, z: 0.5 }, // 1.5m from hunter (< 3.2m SELF_NOISE_RADIUS)
       radius: 16,
       kind: 'voice',
       source: 'player',
     });
+    rnd.mockRestore();
     expect(hunter.state).toBe('hunt');
 
     team.dispose();

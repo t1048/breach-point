@@ -637,6 +637,7 @@ class App {
           else this.pepper?.hit();
         },
         aimSettle: swatAimSettle,
+        hearing: perceptionCfg.swatHearing,
         isPlayerSurrendering: () => this.suspectMission?.isSurrendering ?? false,
         isPlayerSurrendered: () => this.suspectMission?.isSurrendered ?? false,
       });
@@ -666,6 +667,7 @@ class App {
         colliders: this.world.colliders,
         showGauge: (label, ratio) => sm.showGauge(label, ratio),
         allyPolicy: suspectLoadoutCfg.allyPolicy,
+        footstep: playerCfg,
       });
       sm.attachRally(() => this.allyDirector?.rallySurrendered());
       this.hostageGrab = new HostageGrab(

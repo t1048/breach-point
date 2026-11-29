@@ -4,6 +4,13 @@
     "unoccludedKinds": ["door", "breach"],
     "kinds": { "footstep": 1.0, "gunshot": 1.0, "door": 1.0, "breach": 1.0, "flash": 1.0, "voice": 1.0 }
   },
+  "swatHearing": {
+    "occludedMultiplier": 0.5,
+    "investigateChance": { "footstep": 0.3, "door": 0.5, "voice": 0.6, "reload": 0.5 },
+    "investigateMaxDist": { "footstep": 10, "door": 14, "voice": 14, "reload": 10 },
+    "decisionHoldSec": 4,
+    "occludedToRoomCenter": true
+  },
   "vision": {
     "fovDeg": 110,
     "range": 18,

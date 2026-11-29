@@ -112,6 +112,8 @@ export class Perception {
   private onNoise(pos: Vec3, radius: number, kind: NoiseKind, source?: NoiseSource): void {
     // 容疑者自身がドアを開閉した音による他容疑者の無限 ALERT 連鎖を防止
     if (kind === 'door' && (source === 'suspect' || this.anySuspectOpeningDoor())) return;
+    // 仲間同士の足音で警戒し合わない（容疑者モードの仲間は足音を立てる）
+    if (kind === 'footstep' && source === 'suspect') return;
     if (this.ignorePlayer && source === 'player') return;
     const h = this.cfg.hearing;
     const kindMul = h.kinds[kind] ?? 1;
