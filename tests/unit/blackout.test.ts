@@ -1,18 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PowerGrid } from '../../src/rules/Power';
-import {
-  BCSM_SKIP_MUL,
-  BCSM_STEPS,
-  bcsmStage,
-  buildSuspectNegotiation,
-  buildSwatNegotiation,
-  type NegotiationPowerCtl,
-} from '../../src/modes/PreAssaultNegotiation';
+import { BCSM_SKIP_MUL, BCSM_STEPS, bcsmStage } from '../../src/modes/PreAssaultNegotiation';
 import { findPanelPlacement } from '../../src/world/BreakerPanel';
 import type { Collider } from '../../src/world/WorldBuilder';
-import type { Suspect } from '../../src/ai/Suspect';
-import type { Civilian } from '../../src/ai/Civilian';
 import type { RoomDef } from '../../src/core/types';
+import { NEG_CFG, suspectFixture, swatFixture } from './helpers/negotiationFixtures';
 
 describe('PowerGrid: 外部の供給 × 配電盤', () => {
   it('両方が入っているときだけ通電し、変化したときだけ通知する', () => {
@@ -31,68 +23,26 @@ describe('PowerGrid: 外部の供給 × 配電盤', () => {
     expect(p.on).toBe(true);
     expect(seen).toEqual([false, true]);
   });
-});
 
-/** 交渉用の最小の容疑者・人質 */
-const fakeSuspect = (id: string, morale = 40): Suspect =>
-  ({
-    id,
-    alive: true,
-    state: 'BARRICADED',
-    morale: { value: morale },
-    body: { px: 0, pz: 0, footY: 0 },
-    adjustMorale: () => undefined,
-    forceSurrender: () => true,
-  }) as unknown as Suspect;
-
-function powerCtl(): NegotiationPowerCtl & { grid: PowerGrid; blackout: boolean; breachBlackout(): boolean; setBreachBlackout(v: boolean): void } {
-  const grid = new PowerGrid();
-  const ctl = {
-    grid,
-    blackout: false,
-    isOn: () => grid.on,
-    utilityOn: () => grid.utility,
-    cutUtility: () => grid.setUtility(false, 'negotiation'),
-    restoreUtility: () => grid.setUtility(true, 'restore'),
-    panelRoom: () => 'Kitchen',
-    breachBlackout: () => ctl.blackout,
-    setBreachBlackout: (v: boolean) => {
-      ctl.blackout = v;
-    },
-  };
-  return ctl;
-}
-
-function swatScenario(hostageCount = 2) {
-  const hostages: Civilian[] = Array.from({ length: hostageCount }, (_, i) => ({ id: `h${i}` }) as unknown as Civilian);
-  const power = powerCtl();
-  let fatigue = 40;
-  let planted = false;
-  const scenario = buildSwatNegotiation({
-    suspects: () => [fakeSuspect('s1')],
-    hostages: () => hostages,
-    releaseHostage: (c) => hostages.splice(hostages.indexOf(c), 1),
-    executeHostage: () => undefined,
-    roomName: () => 'Room',
-    fatigue: () => fatigue,
-    setFatigue: (v) => {
-      fatigue = Math.min(100, v);
-    },
-    supplyFatigue: () => 15,
-    siegeHour: () => 6,
-    fatigueTier: () => 1,
-    power,
-    bug: {
-      plant: () => {
-        planted = true;
-        return 'Living';
-      },
-      planted: () => planted,
-    },
+  it('交渉の約束: 突入開始から N 秒は SWAT 側だけ電源を落とせない', () => {
+    const p = new PowerGrid();
+    p.armSwatLock(90);
+    // 時計は突入開始まで動かない
+    expect(p.tick(30)).toBe(false);
+    expect(p.swatLockSec).toBe(90);
+    p.startSwatLockClock();
+    p.setUtility(false, 'breach');
+    expect(p.setBreaker(false, 'swat')).toBe(false);
+    expect(p.on).toBe(true);
+    // 容疑者側は縛られない
+    expect(p.setBreaker(false, 'suspect')).toBe(true);
+    p.setBreaker(true, 'suspect');
+    expect(p.tick(89)).toBe(false);
+    expect(p.tick(1)).toBe(true);
+    expect(p.swatCanCut).toBe(true);
+    expect(p.setBreaker(false, 'swat')).toBe(true);
   });
-  const opt = (icon: string) => scenario.options.find((o) => o.icon === icon)!;
-  return { scenario, power, hostages, opt, fatigue: () => fatigue };
-}
+});
 
 describe('SWAT 交渉: 行動変化の階段（BCSM）', () => {
   it('信頼の値から段階が決まる', () => {
@@ -102,157 +52,144 @@ describe('SWAT 交渉: 行動変化の階段（BCSM）', () => {
   });
 
   it('段階を飛ばした要求は成功率が下がり、傾聴で段階を上げると戻る', () => {
-    const { scenario, opt } = swatScenario();
-    const release = opt('🧍');
+    const { scenario, opt } = swatFixture();
+    const release = opt('swat_release');
     expect(release.requires?.()?.met).toBe(false);
     const skipped = release.chance!()!;
-    // 傾聴を重ねて「信頼関係」へ
-    for (let i = 0; i < 3; i++) opt('👂').run();
+    for (let i = 0; i < 3; i++) opt('swat_listen').run();
     expect(scenario.ladder!().index).toBeGreaterThanOrEqual(2);
     expect(release.requires?.()?.met).toBe(true);
     expect(release.chance!()!).toBeGreaterThan(skipped / BCSM_SKIP_MUL - 0.3);
     expect(release.chance!()!).toBeGreaterThan(skipped);
   });
 
-  it('傾聴の伸びは繰り返すほど鈍る', () => {
-    const { opt } = swatScenario();
-    const gainOf = () => Number(/\+(\d+)/.exec(opt('👂').effects!().gain![1]!)![1]);
-    const first = gainOf();
-    opt('👂').run();
-    opt('👂').run();
-    expect(gainOf()).toBeLessThan(first);
+  it('傾聴の伸びは繰り返すほど鈍る（予測の信頼の差分で確認）', () => {
+    const { scenario } = swatFixture();
+    const gain = () => scenario.previewAction!('swat_listen')!.stats.find((x) => x.stat === 'trust')!.onSuccessDelta;
+    const first = gain();
+    scenario.options.find((o) => o.id === 'swat_listen')!.run();
+    scenario.options.find((o) => o.id === 'swat_listen')!.run();
+    expect(gain()).toBeLessThan(first);
   });
 });
 
 describe('SWAT 交渉: 電源と盗聴器', () => {
-  it('電気を止めると消耗が上がり、電気と人質の取引が選べるようになる', () => {
-    const { power, opt, fatigue } = swatScenario();
-    const trade = opt('💡');
+  it('電気を止めると消耗が上がり（遮断分＋停電の自然上昇）、電気と人質の取引が選べるようになる', () => {
+    const { power, opt, st } = swatFixture({ fatigue: 40 });
+    const trade = opt('swat_power_trade');
     expect(trade.disabledReason()).not.toBeNull();
-    const before = fatigue();
-    opt('🔌').run();
+    opt('swat_cut_power').run();
     expect(power.grid.on).toBe(false);
-    expect(fatigue()).toBe(before + 15);
+    expect(st.fatigue).toBe(40 + 10 + NEG_CFG.fatiguePerTurnBlackout);
     expect(trade.disabledReason()).toBeNull();
-    expect(opt('🔌').disabledReason()).not.toBeNull();
+    expect(opt('swat_cut_power').disabledReason()).not.toBeNull();
   });
 
-  it('電気と引き換えの解放が成功すると、人質が減って電気が戻る', () => {
-    const { power, hostages, opt } = swatScenario();
-    opt('🔌').run();
+  it('電気と引き換えの解放が成功すると、人質が減って電気が戻り、もう止めない約束になる', () => {
+    const { scenario, power, hostages, opt } = swatFixture();
+    opt('swat_cut_power').run();
     const spy = vi.spyOn(Math, 'random').mockReturnValue(0);
-    opt('💡').run();
+    opt('swat_power_trade').run();
     spy.mockRestore();
     expect(hostages.length).toBe(1);
     expect(power.grid.on).toBe(true);
+    expect(opt('swat_cut_power').disabledReason()).not.toBeNull();
+    expect(scenario.plan!.toggles![0]!.disabledReason()).not.toBeNull();
+    expect(scenario.outcome().powerLockSec).toBe(NEG_CFG.powerLockSec);
+  });
+
+  it('電気と人質の取引は、室内の消耗が高いほど通りやすい', () => {
+    const low = swatFixture({ fatigue: 40, cutAtStart: true }).opt('swat_power_trade').chance!()!;
+    const high = swatFixture({ fatigue: 90, cutAtStart: true }).opt('swat_power_trade').chance!()!;
+    expect(high).toBeGreaterThan(low);
   });
 
   it('突入プランの停電は、電気が通っているときだけ切り替えられる', () => {
-    const { scenario, power, opt } = swatScenario();
+    const { scenario, power, opt } = swatFixture();
     const tg = scenario.plan!.toggles![0]!;
     expect(tg.disabledReason()).toBeNull();
     tg.set(true);
     expect(power.blackout).toBe(true);
-    opt('🔌').run();
+    expect(scenario.outcome().breachBlackout).toBe(true);
+    opt('swat_cut_power').run();
     expect(tg.disabledReason()).not.toBeNull();
   });
 
   it('スローフォンは 1 回だけ。成功すると盗聴器が仕掛かる', () => {
-    const { scenario, opt } = swatScenario();
+    const { scenario, opt } = swatFixture();
     const spy = vi.spyOn(Math, 'random').mockReturnValue(0);
-    opt('📞').run();
+    opt('swat_bug').run();
     spy.mockRestore();
-    expect(opt('📞').disabledReason()).not.toBeNull();
+    expect(opt('swat_bug').disabledReason()).not.toBeNull();
     expect(scenario.plan!.items().some((it) => it.icon === '📞' && it.tone === 'good')).toBe(true);
+    expect(scenario.outcome().bug).toEqual({ planted: true, discovered: false, roomId: 'living' });
   });
 
-  it('選択肢はグループの順に並び、10 個までに収まる（数字キー 1〜0）', () => {
-    const { scenario } = swatScenario();
-    const order = scenario.groups!.map((g) => g.id);
-    const idx = scenario.options.map((o) => order.indexOf(o.group ?? ''));
-    expect(idx.every((v) => v >= 0)).toBe(true);
-    expect([...idx].sort((a, b) => a - b)).toEqual(idx);
-    expect(scenario.options.length).toBeLessThanOrEqual(10);
+  it('選択肢は 6 軸のグループ順に並び、10 個までに収まる（数字キー 1〜0）', () => {
+    for (const scenario of [swatFixture().scenario, suspectFixture().scenario]) {
+      const order = scenario.groups!.map((g) => g.id);
+      expect(order).toEqual(['power', 'supplies', 'medical', 'intel', 'time', 'pressure']);
+      const idx = scenario.options.map((o) => order.indexOf(o.group ?? ''));
+      expect(idx.every((v) => v >= 0)).toBe(true);
+      expect([...idx].sort((a, b) => a - b)).toEqual(idx);
+      expect(scenario.options.length).toBeLessThanOrEqual(10);
+      // 6 軸すべてにカードがある
+      expect(new Set(idx).size).toBe(6);
+    }
   });
 });
 
 describe('容疑者側の交渉: SWAT の電源遮断', () => {
-  const suspectScenario = (opts: { cutAtStart?: boolean; hostageCount?: number } = {}) => {
-    const power = powerCtl();
-    if (opts.cutAtStart) power.cutUtility();
-    const hostages: Civilian[] = Array.from({ length: opts.hostageCount ?? 0 }, (_, i) => ({ id: `h${i}` }) as unknown as Civilian);
-    const st = { fatigue: 30 };
-    const scenario = buildSuspectNegotiation({
-      hostages: () => hostages,
-      releaseHostage: (c) => {
-        hostages.splice(hostages.indexOf(c), 1);
-      },
-      addPrep: () => undefined,
-      breakdown: () => undefined,
-      prepSec: () => 60,
-      vestTier: () => 'none',
-      equipVestTier: () => undefined,
-      vestSpec: () => ({ durability: 1, absorbPct: 50, speedMul: 0.9, footstepRadiusMul: 1.2, leanSpeedMul: 0.8 }),
-      giveMagazines: () => undefined,
-      giveMedkit: () => undefined,
-      medkitSpec: () => ({ holdSec: 3, heal: 40, tradeCount: 1 }),
-      withdrawSwat: () => false,
-      swatCount: () => 4,
-      allies: () => [],
-      fatigue: () => st.fatigue,
-      setFatigue: (v) => {
-        st.fatigue = v;
-      },
-      supplyFatigue: () => 10,
-      powerCutFatigue: () => 10,
-      siegeHour: () => 6,
-      fatigueTier: () => 0,
-      markScouted: () => undefined,
-      power,
-    });
-    const opt = (icon: string) => scenario.options.find((o) => o.icon === icon)!;
-    return { power, st, scenario, opt };
-  };
   /** 時間稼ぎを 2 回失敗させて忍耐を 40 まで削る */
-  const failStallTwice = (opt: (icon: string) => { run(): { text: string }[] }) => {
+  const failStallTwice = (opt: (id: string) => { run(): { text: string }[] }) => {
     const spy = vi.spyOn(Math, 'random').mockReturnValue(0.99);
-    const lines = [...opt('⏳').run(), ...opt('⏳').run()];
+    const lines = [...opt('sus_stall').run(), ...opt('sus_stall').run()];
     spy.mockRestore();
     return lines;
   };
 
   it('忍耐が半分を切ると SWAT が電気を止め、電気を戻せと要求できる', () => {
-    const { power, st, scenario, opt } = suspectScenario();
-    expect(scenario.intro.some((l) => /SWAT に建物の電気を止められ|SWAT cut the building/.test(l.text))).toBe(false);
-    expect(opt('💡').disabledReason()).not.toBeNull();
+    const { power, st, scenario, opt } = suspectFixture({ fatigue: 30, hostages: 0 });
+    expect(scenario.intro.some((l) => /電気を止められ|cut the power/.test(l.text))).toBe(false);
+    expect(opt('sus_power_back').disabledReason()).not.toBeNull();
     const lines = failStallTwice(opt);
     expect(power.grid.on).toBe(false);
-    expect(st.fatigue).toBe(40);
+    // 通電中の自然上昇 1 回 → 遮断（+10）→ 停電中の自然上昇 1 回
+    expect(st.fatigue).toBe(30 + NEG_CFG.fatiguePerTurn + 10 + NEG_CFG.fatiguePerTurnBlackout);
     expect(lines.some((l) => /電気が止められた|power was cut/.test(l.text))).toBe(true);
-    expect(opt('💡').disabledReason()).toBeNull();
+    expect(opt('sus_power_back').disabledReason()).toBeNull();
   });
 
   it('交渉の最初から停電していると導入で知らされ、電気を戻させたらもう止められない', () => {
-    const { power, st, scenario, opt } = suspectScenario({ cutAtStart: true, hostageCount: 1 });
-    expect(scenario.intro.some((l) => /SWAT に建物の電気を止められ|SWAT cut the building/.test(l.text))).toBe(true);
-    expect(opt('💡').disabledReason()).toBeNull();
-    expect(opt('💡').requires!()!.met).toBe(true);
+    const { power, scenario, opt, st } = suspectFixture({ cutAtStart: true, hostages: 1, fatigue: 70 });
+    expect(scenario.intro.some((l) => /電気を止められ|cut the power/.test(l.text))).toBe(true);
+    expect(opt('sus_power_back').disabledReason()).toBeNull();
     const spy = vi.spyOn(Math, 'random').mockReturnValue(0);
-    opt('💡').run();
+    opt('sus_power_back').run();
     spy.mockRestore();
     expect(power.grid.on).toBe(true);
     const before = st.fatigue;
     failStallTwice(opt);
     expect(power.grid.on).toBe(true);
-    expect(st.fatigue).toBe(before);
-    expect(scenario.plan!.items().some((it) => it.icon === '💡' && it.label !== '電源' && it.tone === 'good')).toBe(true);
+    // 通電中の自然上昇だけ（遮断は起きない）
+    expect(st.fatigue).toBe(Math.min(100, before + 2 * NEG_CFG.fatiguePerTurn));
+    expect(scenario.plan!.items().some((it) => it.icon === '🔒' && it.tone === 'good')).toBe(true);
+    expect(scenario.outcome().powerLockSec).toBe(NEG_CFG.powerLockSec);
   });
 
   it('人質がいないと「電気を戻せ」は通りにくい', () => {
-    const withHostage = suspectScenario({ cutAtStart: true, hostageCount: 1 }).opt('💡');
-    const without = suspectScenario({ cutAtStart: true, hostageCount: 0 }).opt('💡');
-    expect(without.requires!()!.met).toBe(false);
-    expect(without.chance!()!).toBeLessThan(withHostage.chance!()!);
+    const withHostage = suspectFixture({ cutAtStart: true, hostages: 1, fatigue: 80 });
+    const without = suspectFixture({ cutAtStart: true, hostages: 0, fatigue: 80 });
+    // 3 ターン目まで進める（傾聴に相当する安全な手が無いので時間稼ぎを成功させる）
+    for (const f of [withHostage, without]) {
+      const spy = vi.spyOn(Math, 'random').mockReturnValue(0);
+      f.opt('sus_stall').run();
+      f.opt('sus_stall').run();
+      spy.mockRestore();
+    }
+    expect(without.opt('sus_power_back').requires!()!.met).toBe(false);
+    expect(withHostage.opt('sus_power_back').requires!()!.met).toBe(true);
+    expect(without.opt('sus_power_back').chance!()!).toBeLessThan(withHostage.opt('sus_power_back').chance!()!);
   });
 });
 

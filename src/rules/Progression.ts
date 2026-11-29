@@ -51,16 +51,17 @@ export type SuspectAllyPolicy = 'balanced' | 'aggressive' | 'fortify';
 export const SUSPECT_ALLY_POLICIES: readonly SuspectAllyPolicy[] = ['balanced', 'aggressive', 'fortify'] as const;
 
 /** SWAT 側交渉カード ID */
-export type SwatNegotiationCardId = 'trust' | 'release_hostage' | 'persuade_surrender' | 'intel' | 'ultimatum';
+export type SwatNegotiationCardId = 'trust' | 'release_hostage' | 'persuade_surrender' | 'bug' | 'intel' | 'ultimatum';
 
 /** 容疑者側交渉カード ID */
 export type SuspectNegotiationCardId =
   | 'stall'
   | 'supplies'
-  | 'trade_ammo'
   | 'trade_medkit'
   | 'trade_time'
-  | 'trade_vest'
+  | 'keep_power'
+  | 'sweep'
+  | 'probe'
   | 'rally'
   | 'threaten';
 
@@ -237,8 +238,8 @@ export const UNLOCK_ROADMAP: readonly UnlockEntry[] = [
     '投げ込むと容疑者が咳き込み、投降しやすくなる', 'Gas a room to make suspects choke and give up'),
   ue('stage:random_house', 'swat', 5, '中規模マップ解放', 'Medium Map Unlocked',
     '部屋数の多い建物で戦える。クリア XP にボーナス', 'Bigger buildings with more rooms. Bonus clear XP'),
-  ue('neg:intel', 'swat', 5, '交渉カード: 内部の様子を聞き出す', 'Negotiation: Gather Intel',
-    '突入前交渉で犯人や人質の位置のヒントを得られる', 'Learn hints about suspect / hostage positions before entry'),
+  ue('neg:intel', 'swat', 5, '交渉カード: 情報戦（聞き出す・スローフォン）', 'Negotiation: Intel War (Gather Intel, Throw Phone)',
+    '会話の背後から犯人の位置を探り、盗聴器入りの専用電話を渡せる', 'Probe for suspect positions and slip them a bugged phone'),
   ue('weapon:suppressed_rifle', 'swat', 6, '消音カービン', 'Suppressed Carbine',
     '銃声が小さく、撃っても周囲に気付かれにくい', 'Quiet shots that alert fewer suspects'),
   ue('entry:stealth', 'swat', 6, 'ステルス突入モード', 'Stealth Entry Mode',
@@ -269,15 +270,15 @@ export const UNLOCK_ROADMAP: readonly UnlockEntry[] = [
     '窓の前で F 長押し。板で塞いで外からの視線と射線を遮る', 'Hold F at a window to board it up'),
   ue('weapon:suspect_smg', 'suspect', 3, '密輸 SMG', 'Smuggled SMG',
     'ブリーフィングで選択可。連射が速く中距離も戦える', 'Selectable in briefing. Fast fire, decent range'),
-  ue('neg:trade_vest', 'suspect', 3, '交渉カード: 防弾ベスト交換', 'Negotiation: Trade for Armor',
-    '人質と引き換えに防弾ベストを要求。着ていれば一段階上のベストに交換できる', 'Trade a hostage for a vest, or upgrade the one you wear by one tier'),
   ue('vest:light', 'suspect', 4, '軽量ベスト', 'Light Vest',
     '機動力を落とさずに少しだけ被弾に強くなる', 'A little protection without slowing you down'),
-  ue('neg:rally', 'suspect', 4, '交渉カード: 仲間を鼓舞', 'Negotiation: Rally Crew',
-    '仲間の士気を立て直し、投降しにくくする', 'Restore your crew\'s morale so they hold out'),
+  ue('neg:keep_power', 'suspect', 4, '交渉カード: 電源を落とすな', "Negotiation: Don't Cut the Power",
+    '人質の容体を盾に、突入後もしばらく電気を止めさせない約束を取る。解放後は SWAT も突入と同時に停電させてくる', 'Win a promise that the lights stay on after the breach. From now on SWAT may also cut power as they breach'),
   ue('stage:random_house', 'suspect', 5, '中規模マップ解放', 'Medium Map Unlocked',
     '部屋数の多い建物で籠城できる。クリア XP にボーナス', 'Hold out in bigger buildings. Bonus clear XP'),
-  ue('vest:standard', 'suspect', 5, '標準ベスト', 'Standard Vest',
+  ue('neg:probe', 'suspect', 5, '交渉カード: 情報戦（探りを入れる・盗聴器を調べる）', 'Negotiation: Intel War (Probe, Sweep for Bugs)',
+    '突入班の様子を聞き出し、差し入れや電話の盗聴器を壊せる。解放後は SWAT もスローフォンを差し入れてくる', 'Pump them for intel and smash their bugs. From now on SWAT also sends bugged phones'),
+  ue('vest:standard', 'suspect', 6, '標準ベスト', 'Standard Vest',
     'しっかり守れるがやや重い', 'Solid protection, slightly heavier'),
   ue('fortify:trap', 'suspect', 6, 'ドア・ブービートラップ', 'Door Booby Trap',
     'ドア前でしゃがみ＋F 長押し。開けた SWAT が爆発に巻き込まれる', 'Crouch + hold F at a door to rig it'),
@@ -734,6 +735,7 @@ export function getSwatUnlocks(state: Readonly<ProgressionState> = getProgressio
       trust: true,
       release_hostage: true,
       persuade_surrender: true,
+      bug: has('neg:intel'),
       intel: has('neg:intel'),
       ultimatum: has('neg:ultimatum'),
     },
@@ -774,11 +776,12 @@ export function getSuspectUnlocks(state: Readonly<ProgressionState> = getProgres
     negotiationCards: {
       stall: true,
       supplies: true,
-      trade_ammo: true,
       trade_medkit: true,
       trade_time: true,
-      trade_vest: has('neg:trade_vest'),
-      rally: has('neg:rally'),
+      keep_power: has('neg:keep_power'),
+      sweep: has('neg:probe'),
+      probe: has('neg:probe'),
+      rally: true,
       threaten: has('neg:threaten'),
     },
   };

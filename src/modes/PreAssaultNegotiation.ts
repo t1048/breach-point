@@ -2,9 +2,19 @@ import type { Civilian } from '../ai/Civilian';
 import type { Suspect } from '../ai/Suspect';
 import { SuspectState } from '../core/events';
 import { t, tRoomName } from '../core/i18n';
-import type { SuspectAlertConfig, VestTier } from '../core/types';
+import type {
+  NegotiationAxis,
+  NegotiationCardId,
+  NegotiationDeltaPreview,
+  NegotiationOutcome,
+  NegotiationStat,
+  SiegeNegotiationConfig,
+  StatDeltaPreview,
+  SuspectAlertConfig,
+} from '../core/types';
 import { negotiationAlertBaseline, type NegotiationAlertInfo } from '../ai/SuspectAlert';
 import type {
+  NegotiationGroup,
   NegotiationLine,
   NegotiationOption,
   NegotiationPlanItem,
@@ -14,6 +24,7 @@ import type {
 import { unlockLevel, type SuspectNegotiationCardId, type SwatNegotiationCardId } from '../rules/Progression';
 
 const pick = <T>(arr: readonly T[]): T => arr[Math.floor(Math.random() * arr.length)]!;
+const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 
 /**
  * 交渉から操作できる建物の電源（rules/Power.ts の PowerGrid を main が包む）。
@@ -29,13 +40,258 @@ export interface NegotiationPowerCtl {
   /** 配電盤のある部屋（表示用） */
   panelRoom(): string | null;
 }
-const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
+
+// ======================================================================
+// 共通エンジン: 1 枚のカード = 成否ごとの「純粋な差分」＋「実行時の副作用」
+// 予測（previewAction）と実行（run）が同じ投影（project）を通るので、表示と結果が必ず一致する。
+// ======================================================================
+
+type Polarity = 'good' | 'bad' | 'neutral';
+type StatState = Record<NegotiationStat, number>;
+type StatMap = Partial<StatState>;
+export type NegotiationResult = 'success' | 'fail' | 'compromised' | 'breakdown';
+
+interface CardEffect {
+  /** 加算する差分（ターンの自然変動は含めない） */
+  d?: StatMap;
+  /** 消耗を絶対値に置き換える（差し入れ）。d.fatigue より先に効く */
+  fatigueTo?: number;
+  /** このカードの後の外部電源（未指定 = 変わらない）。自然上昇（通電 / 停電）の判定に使う */
+  utilityAfter?: boolean;
+  /** 既定（増減の向き）と違う有利・不利の色 */
+  polarity?: Partial<Record<NegotiationStat, Polarity>>;
+  /** このカードで電源の約束を取る（このターンの後の SWAT の電源遮断は起きない） */
+  powerPromise?: boolean;
+  /** 成功したが代償がある（位置の漏洩・回復手段を渡す など）: COMPROMISED と表示 */
+  compromise?: boolean;
+  /** 実行時の副作用（人質の解放・電源の操作・カウンタなど）。値の更新はエンジンがやる */
+  apply?(): void;
+  /** 結果の行（副作用と値の更新の後に作る） */
+  lines(): NegotiationLine[];
+}
+
+interface CardDef {
+  id: NegotiationCardId;
+  axis: NegotiationAxis;
+  icon: string;
+  label: string;
+  /** 1 行のフレーバー / 意図 */
+  desc: string;
+  lockedReason?: string;
+  chance?(): number | null;
+  requires?(): NegotiationRequirement | null;
+  badges?(): string[];
+  warn?(): string | undefined;
+  disabledReason(): string | null;
+  /** 自分の発言（成否の前に出る） */
+  opening(): NegotiationLine[];
+  /** 成否ごとの効果（副作用を起こさない純粋関数） */
+  resolve(success: boolean): CardEffect;
+}
+
+interface EngineHost {
+  /** 予測を出す値（表示順） */
+  stats: readonly NegotiationStat[];
+  get(stat: NegotiationStat): number;
+  /** 値を変える（hostages は副作用側で変わるので無視する） */
+  add(stat: NegotiationStat, delta: number): void;
+  bounds(stat: NegotiationStat): [number, number];
+  /** 増減の向きから見た有利・不利（プレイヤー陣営視点） */
+  polarity(stat: NegotiationStat, delta: number): Polarity;
+  utilityOn(): boolean;
+  /**
+   * ターンの後の出来事（SWAT の電源遮断・人質の殺害・決裂など）。
+   * 予測（real=false）でも実行（real=true）でも同じ判定をし、state と電源を書き換える。実行時だけ副作用を起こし行を返す。
+   */
+  postTurn(
+    state: StatState,
+    utility: boolean,
+    real: boolean,
+    polarity: Partial<Record<NegotiationStat, Polarity>>,
+    eff: CardEffect,
+  ): { utility: boolean; lines: NegotiationLine[] };
+  /** 消耗以外のターンの自然変動（SWAT モードの犯人の準備など） */
+  natural?(state: StatState): void;
+  isBroken(): boolean;
+}
+
+const ALL_STATS: readonly NegotiationStat[] = ['fatigue', 'trust', 'tension', 'patience', 'hostages', 'prepSeconds', 'medkits', 'morale'];
+
+class NegotiationEngine {
+  turnsUsed = 0;
+  lastResult: NegotiationResult | null = null;
+
+  constructor(
+    private readonly h: EngineHost,
+    private readonly cfg: SiegeNegotiationConfig,
+  ) {}
+
+  /** 1 ターンごとの消耗の自然上昇（このターンの後の電源で決まる） */
+  naturalFatigue(utility: boolean): number {
+    return utility ? this.cfg.fatiguePerTurn : this.cfg.fatiguePerTurnBlackout;
+  }
+
+  private snapshot(): StatState {
+    const s = {} as StatState;
+    for (const k of ALL_STATS) s[k] = this.h.get(k);
+    return s;
+  }
+
+  private clampAll(s: StatState): void {
+    for (const k of ALL_STATS) {
+      const [lo, hi] = this.h.bounds(k);
+      s[k] = clamp(s[k], lo, hi);
+    }
+  }
+
+  /** カードの効果を今の状態に当てた結果（mid = ターン後の出来事の前、final = 自然変動まで込み） */
+  private project(eff: CardEffect): { mid: StatState; final: StatState; utilityMid: boolean; polarity: Partial<Record<NegotiationStat, Polarity>> } {
+    const s = this.snapshot();
+    if (eff.fatigueTo !== undefined) s.fatigue = eff.fatigueTo;
+    for (const [k, v] of Object.entries(eff.d ?? {}) as [NegotiationStat, number][]) s[k] += v;
+    this.clampAll(s);
+    const utilityMid = eff.utilityAfter ?? this.h.utilityOn();
+    const mid = { ...s };
+    const polarity = { ...(eff.polarity ?? {}) };
+    const ev = this.h.postTurn(s, utilityMid, false, polarity, eff);
+    this.clampAll(s);
+    if (!this.h.isBroken() && !this.wouldBreak(s)) {
+      s.fatigue += this.naturalFatigue(ev.utility);
+      this.h.natural?.(s);
+    }
+    this.clampAll(s);
+    return { mid, final: s, utilityMid, polarity };
+  }
+
+  /** 予測上、このターンで交渉が決裂するか（決裂したら自然変動は起きない） */
+  private wouldBreak(s: StatState): boolean {
+    return this.h.stats.includes('patience') ? s.patience <= 0 : this.h.stats.includes('tension') && s.tension >= 100;
+  }
+
+  preview(card: CardDef): NegotiationDeltaPreview {
+    const chance = card.chance?.() ?? null;
+    const cur = this.snapshot();
+    const ok = this.project(card.resolve(true));
+    const ng = chance !== null ? this.project(card.resolve(false)) : null;
+    const stats: StatDeltaPreview[] = [];
+    for (const k of this.h.stats) {
+      const onSuccessDelta = Math.round(ok.final[k] - cur[k]);
+      const onFailureDelta = ng ? Math.round(ng.final[k] - cur[k]) : undefined;
+      if (onSuccessDelta === 0 && !onFailureDelta) continue;
+      const p: StatDeltaPreview = {
+        stat: k,
+        current: cur[k],
+        onSuccessDelta,
+        polarity: ok.polarity[k] ?? this.h.polarity(k, onSuccessDelta),
+      };
+      if (ng && onFailureDelta !== undefined) {
+        p.onFailureDelta = onFailureDelta;
+        p.failurePolarity = ng.polarity[k] ?? this.h.polarity(k, onFailureDelta);
+      }
+      stats.push(p);
+    }
+    return { cardId: card.id, chance, stats };
+  }
+
+  run(card: CardDef): NegotiationLine[] {
+    const chance = card.chance?.() ?? null;
+    const success = chance === null || Math.random() < chance;
+    const opening = card.opening();
+    const eff = card.resolve(success);
+    const before = this.snapshot();
+    const proj = this.project(eff);
+    eff.apply?.();
+    this.turnsUsed++;
+    for (const k of ALL_STATS) {
+      if (k === 'hostages') continue;
+      const d = proj.final[k] - before[k];
+      if (d !== 0) this.h.add(k, d);
+    }
+    const lines = [...opening, ...eff.lines()];
+    const ev = this.h.postTurn({ ...proj.mid }, proj.utilityMid, true, {}, eff);
+    lines.push(...ev.lines);
+    this.lastResult = this.h.isBroken() ? 'breakdown' : !success ? 'fail' : eff.compromise ? 'compromised' : 'success';
+    return lines;
+  }
+}
+
+/** 6 軸の見出し（両モードで同じ順・同じ意味） */
+function axisGroups(mode: 'swat' | 'suspect'): NegotiationGroup[] {
+  const sw = mode === 'swat';
+  return [
+    {
+      id: 'power',
+      label: t('💡 電源', '💡 POWER'),
+      hint: sw ? t('消耗を早め、電気を取引材料にする', 'Speed up the wear and trade the power') : t('時間をかけ、人質の容体を盾に勝ち取る', 'Win it late, citing the hostages'),
+    },
+    {
+      id: 'supplies',
+      label: t('🥪 水・食料', '🥪 FOOD & WATER'),
+      hint: t('消耗の回復 ⇔ 居場所の漏洩', 'Fatigue relief ⇔ location leak'),
+    },
+    { id: 'medical', label: t('⛑ 医療品', '⛑ MEDICAL'), hint: t('唯一の人道的な物資の取引', 'The only humanitarian trade') },
+    { id: 'intel', label: t('📡 情報・盗聴', '📡 INTEL & BUGS'), hint: t('相手の様子を探る / 盗聴に備える', 'Probe the other side / guard against bugs') },
+    {
+      id: 'time',
+      label: t('⏳ 時間と準備', '⏳ TIME & PREP'),
+      hint: sw ? t('信頼を積むほど、犯人の準備も進む', 'More trust, but they keep fortifying') : t('時間を稼ぐほど補強が進む', 'More time, more fortification'),
+    },
+    { id: 'pressure', label: t('☠ 心理戦・圧力', '☠ PRESSURE'), hint: t('見返りは大きいが決裂の危険', 'Big payoff, risk of breakdown') },
+  ];
+}
+
+const toOption = (engine: NegotiationEngine, c: CardDef): NegotiationOption => ({
+  id: c.id,
+  group: c.axis,
+  icon: c.icon,
+  get label() {
+    return c.label;
+  },
+  get desc() {
+    return c.desc;
+  },
+  lockedReason: c.lockedReason,
+  chance: c.chance,
+  requires: c.requires,
+  badges: c.badges,
+  warn: c.warn,
+  disabledReason: () => c.disabledReason(),
+  run: () => engine.run(c),
+});
+
+const FATIGUE_COLORS = ['#5cd67d', '#f2c14e', '#ff5555'] as const;
+
+/** 電源の要求の説得力の条件（ターン・室内の消耗・人質） */
+export interface PowerGateState {
+  turn: number;
+  fatigue: number;
+  hostages: number;
+}
+export function powerGateMet(cfg: SiegeNegotiationConfig, s: PowerGateState): boolean {
+  const g = cfg.powerGate;
+  return s.turn >= g.minTurn && s.fatigue >= g.minFatigue && s.hostages >= g.minHostages;
+}
+function powerGateRequirement(cfg: SiegeNegotiationConfig, s: PowerGateState): NegotiationRequirement {
+  const g = cfg.powerGate;
+  const missing: string[] = [];
+  if (s.turn < g.minTurn) missing.push(t(`${g.minTurn} ターン目から`, `from turn ${g.minTurn}`));
+  if (s.fatigue < g.minFatigue) missing.push(t(`消耗不足（${g.minFatigue} 以上必要）`, `fatigue too low (${g.minFatigue}+ needed)`));
+  if (s.hostages < g.minHostages) missing.push(t('人質がいない', 'no hostages'));
+  const met = missing.length === 0;
+  return {
+    label: met ? t('室内は限界: 人質の容体を盾にできる', 'Inside is at its limit: the hostages are your argument') : missing.join(' / '),
+    met,
+    note: t(`説得力が弱い: 成功率 ×${g.penaltyMul}・忍耐 −${g.patiencePenalty}`, `Weak case: odds ×${g.penaltyMul}, patience −${g.patiencePenalty}`),
+  };
+}
 
 // ======================================================================
 // 容疑者モード: 自分（立てこもり犯）が SWAT の交渉人と取引する
 // ======================================================================
 
 export interface SuspectNegotiationContext {
+  /** 交渉のルール（siege.json の negotiation） */
+  cfg: SiegeNegotiationConfig;
   /** 交渉材料になる人質（生存・未解放・未拘束） */
   hostages(): Civilian[];
   releaseHostage(c: Civilian): void;
@@ -44,16 +300,9 @@ export interface SuspectNegotiationContext {
   /** 交渉決裂: 準備時間を短縮して即突入 */
   breakdown(): void;
   prepSec(): number;
-  /** いま着ている防弾ベストの段階（未着用は 'none'。ブリーフィングのロードアウトで決まる） */
-  vestTier(): VestTier;
-  /** 指定段階の防弾ベストに新品で着替える（仕様は player.json の armor.vests.suspect） */
-  equipVestTier(tier: UpgradeVestTier): void;
-  /** 防弾ベストの段階ごとの仕様（説明文を設定値から作るため） */
-  vestSpec(tier: UpgradeVestTier): { durability: number; absorbPct: number; speedMul: number; footstepRadiusMul: number; leanSpeedMul: number };
-  giveMagazines(n: number): void;
-  /** 救急キットを n 個渡す（容疑者モードだけ） */
-  giveMedkit(n: number): void;
-  /** 救急キットの仕様（説明文を設定値から作るため） */
+  /** いま持っている救急キットの数（交渉で受け取った分は交渉の結果として突入準備の開始時に渡る） */
+  medkitCount(): number;
+  /** 救急キットの仕様 */
   medkitSpec(): { holdSec: number; heal: number; tradeCount: number };
   /** 突入班を 1 名下げさせる。成功で true */
   withdrawSwat(): boolean;
@@ -73,69 +322,59 @@ export interface SuspectNegotiationContext {
   fatigueTier(): 0 | 1 | 2;
   /** 差し入れに乗じて偵察された（突入時に SWAT がプレイヤーの部屋を知る） */
   markScouted(): void;
+  /** 偵察が無効になった（盗聴器・カメラを見つけて壊した） */
+  clearScouted?(): void;
+  /** 受け渡し・盗聴で SWAT に漏れる容疑者側の部屋 ID（プレイヤーのいる部屋など） */
+  leakRoomIds?(): string[];
+  /** 「探りを入れる」で聞き出せる SWAT の様子（例: 突入口・方針） */
+  swatPlanHint?(): string;
   /** 進行度に応じたカード解放マップ（省略時は全解放） */
   unlockedCards?: Partial<Record<SuspectNegotiationCardId, boolean>>;
-  /**
-   * 建物の電源（未指定なら電源まわりの選択肢・イベントは出ない）。
-   * 交渉が始まる時点で止められているかは main が決めておく。突入の瞬間に SWAT が隠れて止めることは無い。
-   */
+  /** 建物の電源（未指定なら電源まわりの選択肢・イベントは出ない） */
   power?: NegotiationPowerCtl;
 }
 
-export type UpgradeVestTier = Exclude<VestTier, 'none'>;
+/** 容疑者側の交渉のシナリオ（UI 用 + 共通の結果） */
+export type SuspectNegotiationScenario = NegotiationScenario & {
+  outcome(): NegotiationOutcome;
+  lastResult(): NegotiationResult | null;
+};
 
 /**
- * 人質と交換で受け取る防弾ベストの段階。
- * 持っていなければ軽量、持っていれば一段階上（重装ならそれ以上は無い = null）。
- */
-export function nextVestTier(tier: VestTier): UpgradeVestTier | null {
-  switch (tier) {
-    case 'none':
-      return 'light';
-    case 'light':
-      return 'standard';
-    case 'standard':
-      return 'heavy';
-    case 'heavy':
-      return null;
-  }
-}
-
-const vestTierName = (tier: VestTier): string =>
-  tier === 'light'
-    ? t('軽量ベスト', 'Light Vest')
-    : tier === 'standard'
-      ? t('標準ベスト', 'Standard Vest')
-      : tier === 'heavy'
-        ? t('重装ベスト', 'Heavy Vest')
-        : t('ベストなし', 'No Vest');
-
-const FATIGUE_COLORS = ['#5cd67d', '#f2c14e', '#ff5555'] as const;
-
-/**
- * 時間稼ぎ・水食料の要求・人質交換（防弾ベスト強化 / 弾薬 / 時間）・脅迫。
+ * 電源（落とすな / 戻せ）・水食料・救急キット・探り / 盗聴の警戒・時間稼ぎ / 人質と時間・鼓舞 / 脅迫。
  * SWAT 側の「忍耐」が 0 になると交渉決裂で即突入。人質を手放すほど盾が減るトレードオフ。
  */
-export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): NegotiationScenario {
+export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): SuspectNegotiationScenario {
+  const cfg = ctx.cfg;
   let patience = 100;
   const MAX_TURNS = 7;
-  let turns = MAX_TURNS;
   let broken = false;
-  /** 交渉が始まった時点で、すでに電気が止められていた */
-  const cutAtStart = !!ctx.power && !ctx.power.utilityOn();
-  /** SWAT が電気を止めた・戻したか（交渉中に止めるのは 1 回だけ。戻した後はもう止めない） */
-  let swatCutPower = cutAtStart;
-  /** 選択肢の結果のあとに割り込む SWAT 側の出来事（電源遮断など） */
-  const events: NegotiationLine[] = [];
   const power = ctx.power;
+  /** 交渉が始まった時点で、すでに電気が止められていた */
+  const cutAtStart = !!power && !power.utilityOn();
+  /** SWAT が電気を止めたか（交渉中に止めるのは 1 回だけ） */
+  let swatCutPower = cutAtStart;
+  /** 電源の約束を勝ち取った（もう止めない / 戻した） */
+  let powerPromised = false;
+  /** SWAT が突入と同時に電気を止めるかのくじ（状態が決まれば結果も決まる） */
+  const swatCutRoll = Math.random();
   let stallCount = 0;
+  let rallyCount = 0;
   const released: string[] = [];
   const gains: string[] = [];
-  let rallyCount = 0;
   let suppliesReceived = false;
   let medkitReceived = false;
-  /** 防弾ベストの交換は 1 回だけ（強化を重ねて一気に重装まで上げることはできない） */
-  let vestTraded = false;
+  let medkitsGiven = 0;
+  let probed = false;
+  let swept = false;
+  /** SWAT の盗聴（差し入れのカメラ / スローフォン）が仕込まれている */
+  let bugPlanted = false;
+  let bugDiscovered = false;
+  let throwPhoneDone = false;
+  const leaked = new Set<string>();
+  let prepBonus = 0;
+  let withdrawn = 0;
+
   const activeAllies = (): Suspect[] =>
     ctx.allies().filter((s) => s.alive && s.state !== SuspectState.SURRENDER && s.state !== SuspectState.ARRESTED);
   const teamMorale = (): number => {
@@ -145,613 +384,516 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Negotia
   const shiftMorale = (d: number): void => {
     for (const s of activeAllies()) s.adjustMorale(d);
   };
-
-  /** 「電気を戻せ」の成功率: 人質を理由にできると通りやすい */
-  const powerBackChance = (): number =>
-    clamp(0.15 + patience / 160 + (ctx.hostages().length > 0 ? 0.15 : -0.1), 0.1, 0.9);
-
-  const spend = (dp: number): void => {
-    turns--;
-    patience = clamp(patience + dp, 0, 100);
-    if (patience <= 0 && !broken) {
-      broken = true;
-      ctx.breakdown();
-    }
-    // 忍耐が半分を切ると、交渉人は電気を止めて圧力をかけてくる（実務のユーティリティ・コントロール）
-    if (!broken && power && !swatCutPower && patience < 55 && power.utilityOn()) {
-      swatCutPower = true;
-      power.cutUtility();
-      const cutFatigue = ctx.powerCutFatigue();
-      ctx.setFatigue(ctx.fatigue() + cutFatigue);
-      events.push(
-        {
-          text: t(
-            '交渉人「話が進まないなら、こちらにも考えがある」 — 建物の電気が止められた',
-            'Negotiator: "If we\'re not getting anywhere, we have options too." — The building\'s power was cut.',
-          ),
-          tone: 'them',
-        },
-        {
-          text: t(
-            `停電: 冷房もテレビも止まった。消耗 +${cutFatigue}（${Math.round(ctx.fatigue())}）。暗闇では V でライト。「電気を戻せ」と要求できる`,
-            `Blackout: AC and TV are dead. Fatigue +${cutFatigue} (${Math.round(ctx.fatigue())}). Press V for your flashlight in the dark. You can demand the power back.`,
-          ),
-          tone: 'bad',
-        },
-      );
-    }
+  const hasAllies = (): boolean => activeAllies().length > 0;
+  /**
+   * 鏡合わせの進行度: 対抗手段のカードが未解放のうちは、SWAT 側もその手を使わない
+   * （「調べる」未解放 → スローフォンを差し入れない / 「電源を落とすな」未解放 → 突入と同時に停電させない）
+   */
+  const cardUnlocked = (k: SuspectNegotiationCardId): boolean => ctx.unlockedCards?.[k] !== false;
+  const leak = (): void => {
+    bugPlanted = true;
+    for (const id of ctx.leakRoomIds?.() ?? []) leaked.add(id);
   };
-  const breakdownLines = (): NegotiationLine[] => [...events.splice(0), ...(
-    broken
-      ? [
-          {
-            text: t(
-              '交渉人「……交渉は終わりだ。突入班、配置につけ」 — 交渉決裂。SWAT がまもなく突入する！',
-              'Negotiator: "...Negotiations are over. Entry team, move into position." — Talks broke down. SWAT is breaching soon!',
-            ),
-            tone: 'bad' as const,
-            critical: true,
-          },
-        ]
-      : [])];
-  /** 忍耐が dp 下がると決裂するときの警告 */
-  const patienceWarn = (dp: number): string | undefined =>
-    patience + dp <= 0
-      ? t(
-          '交渉人の忍耐が尽きて交渉決裂（即突入）になる',
-          "Negotiator's patience will run out — talks break down (immediate breach)",
-        )
-      : undefined;
-  const hostageCost = (): string[] => [
-    t('人質 -1', 'Hostage -1'),
-    ...(activeAllies().length > 0 ? [t('仲間の士気 -10', 'Crew Morale -10')] : []),
-  ];
+
+  let engine!: NegotiationEngine;
+  const gateState = (): PowerGateState => ({ turn: engine.turnsUsed + 1, fatigue: ctx.fatigue(), hostages: ctx.hostages().length });
+  const gateMet = (): boolean => powerGateMet(cfg, gateState());
+  const gatePenalty = (): number => (gateMet() ? 0 : cfg.powerGate.patiencePenalty);
+  /** 電源の要求の成功率: 忍耐・室内の消耗で上がり、条件未達なら大きく下がる */
+  const powerChance = (): number =>
+    clamp(0.2 + patience / 160 + (ctx.fatigue() - 50) / 120, 0.1, 0.9) * (gateMet() ? 1 : cfg.powerGate.penaltyMul);
   const stallChance = (): number => clamp(patience / 110 - stallCount * 0.15, 0.1, 0.9);
   const rallyChance = (): number => clamp(0.55 + patience / 250, 0.4, 0.9);
   const rallyGain = (): number => [22, 14, 8][rallyCount] ?? 8;
   const threatChance = (): number => clamp(0.35 + ctx.hostages().length * 0.05, 0, 1);
-  const needHostage = (): string | null =>
-    ctx.hostages().length === 0 ? t('交換できる人質がいない', 'No hostages left to trade') : null;
-  const trade = (gain: string, apply: () => void, dp: number, theirLine: string): NegotiationLine[] => {
-    const h = ctx.hostages()[0]!;
+  const probeChance = (): number => clamp(0.4 + patience / 200, 0.2, 0.9);
+  const sweepChance = (): number => 0.65;
+  const needHostage = (): string | null => (ctx.hostages().length === 0 ? t('交換できる人質がいない', 'No hostages left to trade') : null);
+  const patienceWarn = (dp: number): string | undefined =>
+    patience + dp <= 0 ? t('忍耐が尽きて交渉決裂（即突入）', 'Patience runs out — immediate breach') : undefined;
+  const hostageBadges = (): string[] => [t('人質 −1', 'Hostage −1'), ...(hasAllies() ? [t('仲間が動揺', 'Crew shaken')] : [])];
+
+  /** 人質 1 人と引き換え（解放・士気の低下は副作用、差分は呼び出し側） */
+  const releaseOne = (): void => {
+    const h = ctx.hostages()[0];
+    if (!h) return;
     ctx.releaseHostage(h);
     released.push(h.id);
-    apply();
-    gains.push(gain);
-    spend(dp);
-    const hasAllies = activeAllies().length > 0;
-    if (hasAllies) shiftMorale(-10);
-    return [
-      {
-        text: t(
-          `あなた「人質を 1 人解放する。代わりに${gain}をよこせ」`,
-          `You: "I'll release one hostage. In return, give me ${gain}."`,
-        ),
-        tone: 'me',
-      },
-      { text: theirLine, tone: 'them' },
-      {
-        text: t(
-          `人質 1 名を解放 → ${gain}を入手（残りの人質 ${ctx.hostages().length} 名）`,
-          `Released 1 hostage → Received ${gain} (${ctx.hostages().length} hostages left)`,
-        ),
-        tone: 'good',
-      },
-      ...(hasAllies
-        ? [
-            {
-              text: t(
-                '仲間「おい、切り札を手放してどうする……」 — 仲間の士気 -10',
-                'Crew: "Hey, why are you giving up our leverage...?" — Crew Morale -10',
-              ),
-              tone: 'bad' as const,
-            },
-          ]
-        : []),
-      ...breakdownLines(),
-    ];
   };
+  const tradeLines = (gain: string, theirLine: string): NegotiationLine[] => [
+    { text: theirLine, tone: 'them' },
+    {
+      text: t(`人質 1 名を解放 → ${gain}（残りの人質 ${ctx.hostages().length} 名）`, `Released 1 hostage → ${gain} (${ctx.hostages().length} left)`),
+      tone: 'good',
+    },
+    ...(hasAllies()
+      ? [{ text: t('仲間「おい、切り札を手放してどうする……」', 'Crew: "Hey, why are you giving up our leverage...?"'), tone: 'bad' as const }]
+      : []),
+  ];
+  const tradeMorale = (): StatMap => (hasAllies() ? { morale: -10 } : {});
 
-  const options: NegotiationOption[] = [
+  const lockedBy = (key: SuspectNegotiationCardId, id: string): string | undefined =>
+    ctx.unlockedCards?.[key] === false ? t(`容疑者 Lv.${unlockLevel('suspect', id)} で解放`, `Unlocks at Suspect Lv.${unlockLevel('suspect', id)}`) : undefined;
+
+  const cards: CardDef[] = [
+    // ---- 1. 電源 ----
     {
-      group: 'time',
-      icon: '⏳',
-      label: t('時間稼ぎ', 'Stall for Time'),
-      desc: t(
-        '車やヘリを要求して引き延ばす。稼いだ時間で仲間が窓を塞ぎ・武器を改造し・トラップを作る。繰り返すほど見抜かれやすい',
-        'Demand a getaway car or chopper to buy time. Your crew boards windows, mods weapons, and rigs traps. Harder to pull off repeatedly.',
-      ),
-      chance: stallChance,
-      effects: () => ({
-        gain: [t('準備時間 +25秒', 'Prep Time +25s'), t('仲間の士気 +4', 'Crew Morale +4')],
-        cost: [t('忍耐 -12', 'Patience -12')],
-        fail: [t('忍耐 -30', 'Patience -30')],
-        warn: patienceWarn(-30),
+      id: 'sus_keep_power',
+      axis: 'power',
+      icon: '🔌',
+      label: t('電源を落とすな', "Don't Cut the Power"),
+      lockedReason: lockedBy('keep_power', 'neg:keep_power'),
+      desc: t('人質の容体を盾に、突入後もしばらく電気を止めさせない約束を取る', 'Use the hostages’ condition to make them promise the lights stay on'),
+      requires: () => powerGateRequirement(cfg, gateState()),
+      chance: powerChance,
+      badges: () => [t(`突入後 ${cfg.powerLockSec} 秒ロック`, `${cfg.powerLockSec}s lock after breach`)],
+      warn: () => patienceWarn(-18 - gatePenalty()),
+      disabledReason: () =>
+        !power ? t('電源は操作できない', 'Power cannot be controlled') : !power.utilityOn() ? t('電気はもう止められている', 'Power is already cut') : powerPromised ? t('約束はもう取った', 'Promise already secured') : null,
+      opening: () => [
+        {
+          text: gateMet()
+            ? t('あなた「電気だけは止めるな。人質はもう何時間もこの暑さで限界だ。止めたら倒れるぞ」', 'You: "Do NOT cut the power. The hostages have been in this heat for hours. Kill the AC and they drop."')
+            : t('あなた「電気を止めるなよ。いいな」', 'You: "Don\'t you dare cut the power. Got it?"'),
+          tone: 'me',
+        },
+      ],
+      resolve: (ok) => ({
+        d: { patience: (ok ? -8 : -18) - gatePenalty() },
+        powerPromise: ok,
+        apply: () => {
+          if (!ok) return;
+          powerPromised = true;
+          gains.push(t('電源の約束', 'Power promise'));
+        },
+        lines: () =>
+          ok
+            ? [
+                { text: t('交渉人「……わかった。人質のためだ、電気は止めない」', 'Negotiator: "...Understood. For the hostages, the power stays on."'), tone: 'them' },
+                { text: t(`約束を取った: 突入から ${cfg.powerLockSec} 秒は SWAT も電源を落とせない`, `Promise secured: SWAT can't cut the power for ${cfg.powerLockSec}s after the breach`), tone: 'good' },
+              ]
+            : [
+                {
+                  text: gateMet()
+                    ? t('交渉人「約束はできない」', 'Negotiator: "I can\'t promise that."')
+                    : t('交渉人「人質は元気そうじゃないか。そんな約束はしない」', 'Negotiator: "The hostages sound fine to me. No deal."'),
+                  tone: 'them',
+                },
+                { text: t('拒否された: 忍耐が低下', 'Refused: patience dropped'), tone: 'bad' },
+              ],
       }),
-      disabledReason: () => null,
-      run: () => {
-        const chance = stallChance();
-        stallCount++;
-        const lines: NegotiationLine[] = [
-          {
-            text: t(
-              `あなた「${pick(['逃走用の車を用意しろ。満タンでだ', '弁護士とテレビ局を呼べ', 'ヘリを屋上に回せ、話はそれからだ'])}」`,
-              `You: "${pick([
-                'Get me a getaway car, full tank.',
-                'Bring a lawyer and the press out here.',
-                'Put a chopper on the roof, then we talk.',
-              ])}"`,
-            ),
-            tone: 'me',
-          },
-        ];
-        if (Math.random() < chance) {
-          ctx.addPrep(25);
-          spend(-12);
-          shiftMorale(4);
-          lines.push({
-            text: t(
-              '交渉人「……わかった、手配に時間がかかる。少し待ってくれ」',
-              'Negotiator: "...Understood, it takes time to arrange. Hold tight."',
-            ),
-            tone: 'them',
-          });
-          lines.push({
-            text: t(
-              `時間稼ぎ成功: 突入まで ${Math.round(ctx.prepSec())} 秒${activeAllies().length > 0 ? '（その間に仲間が窓の補強・武器の改造・トラップ作りを進める）' : ''}`,
-              `Stalled successfully: ${Math.round(ctx.prepSec())}s until breach${activeAllies().length > 0 ? ' (crew fortifies windows, mods weapons, and sets traps)' : ''}`,
-            ),
-            tone: 'good',
-          });
-        } else {
-          spend(-30);
-          lines.push({
-            text: t(
-              '交渉人「時間稼ぎなのはわかっている。いい加減にしろ」',
-              'Negotiator: "We know you\'re stalling. Cut the games."',
-            ),
-            tone: 'them',
-          });
-          lines.push({
-            text: t('見抜かれた: 交渉人の忍耐が大きく低下', "Bluff called: Negotiator's patience dropped sharply"),
-            tone: 'bad',
-          });
-        }
-        return [...lines, ...breakdownLines()];
-      },
     },
     {
-      group: 'time',
-      icon: '💧',
-      label: t('水・食料を要求', 'Demand Food & Water'),
-      desc: t(
-        '何時間も飲まず食わずだ。差し入れであなたと仲間の消耗が回復する。ただし差し入れに偵察機材を仕込まれ、突入時に SWAT にあなたの居場所を知られる',
-        "You've gone hours without food or water. Supplies restore fatigue for you and your crew, but the delivery is bugged: at breach, SWAT will know which room you're in.",
-      ),
-      effects: () => ({
-        gain: [
-          t(`消耗 ${Math.round(ctx.fatigue())}→${Math.round(ctx.supplyFatigue())}`, `Fatigue ${Math.round(ctx.fatigue())}→${Math.round(ctx.supplyFatigue())}`),
-          t('忍耐 +5', 'Patience +5'),
-        ],
-        cost: [
-          t(
-            '偵察される（突入時、SWAT があなたのいる部屋を把握）',
-            'Scouted (at breach, SWAT knows the room you are in)',
-          ),
-        ],
-      }),
-      disabledReason: () => (suppliesReceived ? t('差し入れはもう受け取った', 'Supplies already received') : null),
-      run: () => {
-        suppliesReceived = true;
-        ctx.setFatigue(ctx.supplyFatigue());
-        ctx.markScouted();
-        spend(+5);
-        gains.push(t('水・食料', 'Food & Water'));
-        const v = Math.round(ctx.fatigue());
-        return [
-          {
-            text: t('あなた「水と食い物をよこせ。話はそれからだ」', 'You: "Food and water. Then we talk."'),
-            tone: 'me',
-          },
-          {
-            text: t('交渉人「……いいだろう。玄関前に置く」', 'Negotiator: "...Fine. We\'ll leave it at the front door."'),
-            tone: 'them',
-          },
-          { text: t(`消耗が ${v} に回復した`, `Fatigue recovered to ${v}`), tone: 'good' },
-          {
-            text: t('（差し入れの袋に何か仕込まれていないか……）', '(Is there something hidden in that bag...?)'),
-            tone: 'bad',
-          },
-          ...breakdownLines(),
-        ];
-      },
-    },
-    {
-      group: 'time',
+      id: 'sus_power_back',
+      axis: 'power',
       icon: '💡',
-      label: t('電気を戻せと要求', 'Demand Power Back'),
-      desc: t(
-        '止められた電気を戻させる。「病人がいる」「人質が暑さで参っている」と人質を理由にすれば通りやすい。戻れば突入まで明るいままで、暗闇で不利にならない。屋内の配電盤のブレーカーでは、外から止められた電気は戻らない',
-        "Make them turn the power back on. Citing the hostages (someone's sick, they're wilting in the heat) makes it land easier. With the lights back, the dark won't work against you at the breach. Flipping the indoor breaker can't undo a cut from outside.",
-      ),
-      requires: () => ({
-        label: t('人質がいる（人質の容体を理由にできる）', 'Hostages present (their condition is your argument)'),
-        met: ctx.hostages().length > 0,
-        note: t('人質がいないと理由が弱く、成功率が下がる', 'Without hostages your case is weak — lower odds'),
-      }),
-      chance: powerBackChance,
-      effects: () => ({
-        gain: [t('電気が戻る（突入時も明るいまま）', 'Power restored (stays on through the breach)')],
-        cost: [t('忍耐 -8', 'Patience -8')],
-        fail: [t('忍耐 -18', 'Patience -18')],
-        warn: patienceWarn(-18),
-      }),
+      label: t('電気を戻せ', 'Turn the Power Back On'),
+      desc: t('止められた電気を戻させる。人質が憔悴しきっているほど通りやすい', 'Make them restore the power. The more drained the hostages, the better it lands'),
+      requires: () => powerGateRequirement(cfg, gateState()),
+      chance: powerChance,
+      badges: () => [t(`戻れば突入後 ${cfg.powerLockSec} 秒ロック`, `${cfg.powerLockSec}s lock after breach`)],
+      warn: () => patienceWarn(-18 - gatePenalty()),
       disabledReason: () =>
         !power ? t('電源は操作できない', 'Power cannot be controlled') : power.utilityOn() ? t('電気は止められていない', 'Power has not been cut') : null,
-      run: () => {
-        const chance = powerBackChance();
-        const reason =
-          ctx.hostages().length > 0
+      opening: () => [
+        {
+          text: gateMet()
             ? pick([
-                {
-                  me: t(
-                    'あなた「電気を戻せ！ 人質に持病持ちがいる。冷やしとかなきゃならねえ薬が、停電でもう何時間もぬるいままだ。このままじゃ死ぬぞ」',
-                    'You: "Turn the power back on! One of the hostages has a condition. Their meds need to stay cold, and they\'ve been warm for hours. They\'ll die."',
-                  ),
-                  them: t('交渉人「……容体の悪い人質がいるのか。わかった、電気は戻す」', 'Negotiator: "...A hostage in bad shape? Alright, we\'ll restore power."'),
-                },
-                {
-                  me: t(
-                    'あなた「電気を戻せ。何時間も冷房無しでこの暑さだ、人質はもう憔悴しきってる。ぶっ倒れても知らねえぞ」',
-                    'You: "Get the power back on. Hours without AC in this heat — the hostages are completely drained. If they collapse, that\'s on you."',
-                  ),
-                  them: t('交渉人「……わかった。人質のためだ」', 'Negotiator: "...Fine. For the hostages\' sake."'),
-                },
-                {
-                  me: t(
-                    'あなた「人質の中に年寄りがいる。何時間も暗闇と暑さの中で、息が荒くなってきた。電気を戻さねえなら、お前らの責任だ」',
-                    'You: "There\'s an old man in here. Hours of heat and darkness, and now he\'s gasping. Keep the power off and it\'s on you."',
-                  ),
-                  them: t('交渉人「……救急の心配はさせたくない。電気は戻す」', 'Negotiator: "...We don\'t want a medical emergency. Power\'s coming back."'),
-                },
+                t('あなた「電気を戻せ！ 人質に持病持ちがいる。冷やしておく薬がもう何時間もぬるいままだ」', 'You: "Turn the power back on! A hostage has a condition — their meds have been warm for hours."'),
+                t('あなた「何時間も冷房無しだ。人質はもう憔悴しきってる。倒れても知らねえぞ」', 'You: "Hours without AC. The hostages are completely drained. If they collapse, that\'s on you."'),
               ])
-            : {
-                me: t(
-                  'あなた「電気を戻せ。仲間が熱でやられかけてるんだ」',
-                  'You: "Turn the power back on. My crew\'s cooking in here."',
-                ),
-                them: t('交渉人「……今回だけだ。電気は戻す」', 'Negotiator: "...Just this once. We\'ll restore power."'),
-              };
-        const lines: NegotiationLine[] = [{ text: reason.me, tone: 'me' }];
-        if (Math.random() < chance) {
+            : t('あなた「電気を戻せ。暑くてかなわねえ」', 'You: "Turn the power back on. It\'s boiling in here."'),
+          tone: 'me',
+        },
+      ],
+      resolve: (ok) => ({
+        d: { patience: (ok ? -8 : -18) - gatePenalty() },
+        utilityAfter: ok ? true : undefined,
+        powerPromise: ok,
+        apply: () => {
+          if (!ok) return;
           power!.restoreUtility();
           swatCutPower = true;
-          spend(-8);
+          powerPromised = true;
           gains.push(t('電気の復旧', 'Power restored'));
-          lines.push(
-            { text: reason.them, tone: 'them' },
-            { text: t('電気が戻った。突入まで明るいままだ', 'Power is back on, and it stays on until the breach'), tone: 'good' },
-          );
-        } else {
-          spend(-18);
-          lines.push(
-            {
-              text:
-                ctx.hostages().length > 0
-                  ? t('交渉人「電気は、人質を出してからの話だ」', 'Negotiator: "Power comes after you release someone."')
-                  : t('交渉人「人質もいないのに、何を言っている」', 'Negotiator: "You have no hostages. Why would we?"'),
-              tone: 'them',
-            },
-            { text: t('拒否された: 忍耐が低下', 'Refused: Patience dropped'), tone: 'bad' },
-          );
-        }
-        return [...lines, ...breakdownLines()];
-      },
-    },
-    {
-      group: 'trade',
-      icon: '🦺',
-      // ブリーフィングでベストを着替えると段階が変わるので、表示文は開くたびに作り直す
-      get label(): string {
-        const cur = ctx.vestTier();
-        const next = nextVestTier(cur);
-        if (cur === 'none' || next === null) return t('人質と交換: 防弾ベスト', 'Trade Hostage: Body Armor');
-        return t(`人質と交換: ベスト強化（→${vestTierName(next)}）`, `Trade Hostage: Armor Upgrade (→ ${vestTierName(next)})`);
-      },
-      lockedReason:
-        ctx.unlockedCards?.trade_vest === false ? t(`容疑者 Lv.${unlockLevel('suspect', 'neg:trade_vest')} で解放`, `Unlocks at Suspect Lv.${unlockLevel('suspect', 'neg:trade_vest')}`) : undefined,
-      get desc(): string {
-        const cur = ctx.vestTier();
-        const next = nextVestTier(cur);
-        if (next === null) {
-          return t('すでに最も硬い重装ベストを着ている。これ以上の防弾ベストは無い', 'You already wear the heaviest vest. There is nothing better to ask for.');
-        }
-        const v = ctx.vestSpec(next);
-        const move = Math.round((1 - v.speedMul) * 100);
-        const noise = Math.round((v.footstepRadiusMul - 1) * 100);
-        const head =
-          cur === 'none'
-            ? t(`${vestTierName(next)}を受け取る。`, `Receive a ${vestTierName(next)}. `)
-            : t(`${vestTierName(cur)}を${vestTierName(next)}に交換する（新品）。`, `Swap your ${vestTierName(cur)} for a fresh ${vestTierName(next)}. `);
-        const weight =
-          move > 0 || noise > 0
-            ? t(`移動 −${move}%・足音が ${noise}% 遠くまで届く。`, `Move -${move}%, footsteps carry ${noise}% farther. `)
-            : '';
-        return (
-          head +
-          t(
-            `被弾ダメージの ${v.absorbPct}% を肩代わり（耐久 ${v.durability}）。${weight}人質を手放すので盾が減り、仲間も動揺する`,
-            `Absorbs ${v.absorbPct}% of incoming damage (${v.durability} durability). ${weight}Costs a hostage and shakes crew morale.`,
-          )
-        );
-      },
-      effects: () => {
-        const next = nextVestTier(ctx.vestTier());
-        if (next === null) return { gain: [], cost: [] };
-        const v = ctx.vestSpec(next);
-        const move = Math.round((1 - v.speedMul) * 100);
-        const noise = Math.round((v.footstepRadiusMul - 1) * 100);
-        return {
-          gain: [t(`${vestTierName(next)}（耐久 ${v.durability}）`, `${vestTierName(next)} (${v.durability} dur.)`), t('忍耐 +8', 'Patience +8')],
-          cost: [
-            ...hostageCost(),
-            ...(move > 0 ? [t(`移動 −${move}%`, `Move -${move}%`)] : []),
-            ...(noise > 0 ? [t(`足音 +${noise}%・リーン遅く`, `Footsteps +${noise}%, slower lean`)] : []),
-          ],
-        };
-      },
-      disabledReason: () =>
-        needHostage() ??
-        (vestTraded
-          ? t('防弾ベストはもう受け取った', 'Already received body armor')
-          : nextVestTier(ctx.vestTier()) === null
-            ? t('すでに重装ベストを着ている', 'Already wearing the heaviest vest')
-            : null),
-      run: () => {
-        const next = nextVestTier(ctx.vestTier())!;
-        vestTraded = true;
-        return trade(
-          vestTierName(next),
-          () => ctx.equipVestTier(next),
-          +8,
-          t(
-            '交渉人「……いいだろう。玄関前に置く。人質を先に出せ」',
-            'Negotiator: "...Fine. Leaving it by the front door. Send the hostage out first."',
-          ),
-        );
-      },
-    },
-    {
-      group: 'trade',
-      icon: '🔫',
-      label: t('人質と交換: 弾薬', 'Trade Hostage: Ammo'),
-      desc: t(
-        '予備マガジン 2 本を受け取る。人質を手放すので盾が減り、仲間も動揺する',
-        'Receive 2 spare magazines. Costs a hostage and shakes crew morale.',
-      ),
-      effects: () => ({
-        gain: [t('予備マガジン +2', 'Spare Mags +2'), t('忍耐 +5', 'Patience +5')],
-        cost: hostageCost(),
+        },
+        lines: () =>
+          ok
+            ? [
+                { text: t('交渉人「……人質のためだ。電気は戻す」', 'Negotiator: "...For the hostages. Power\'s coming back."'), tone: 'them' },
+                { text: t(`電気が戻った。突入から ${cfg.powerLockSec} 秒は止められない`, `Power is back. It can't be cut for ${cfg.powerLockSec}s after the breach`), tone: 'good' },
+              ]
+            : [
+                {
+                  text: ctx.hostages().length > 0
+                    ? t('交渉人「電気は、人質を出してからの話だ」', 'Negotiator: "Power comes after you release someone."')
+                    : t('交渉人「人質もいないのに、何を言っている」', 'Negotiator: "You have no hostages. Why would we?"'),
+                  tone: 'them',
+                },
+                { text: t('拒否された: 忍耐が低下', 'Refused: patience dropped'), tone: 'bad' },
+              ],
       }),
-      disabledReason: needHostage,
-      run: () =>
-        trade(
-          t('予備マガジン 2 本', '2 Spare Magazines'),
-          () => ctx.giveMagazines(2),
-          +5,
-          t(
-            '交渉人「弾を渡すのは本意じゃないが……人質の安全が優先だ」',
-            'Negotiator: "I hate handing over ammo... but the hostage\'s life comes first."',
-          ),
-        ),
     },
+    // ---- 2. 水・食料 ----
     {
-      group: 'trade',
+      id: 'sus_supplies',
+      axis: 'supplies',
+      icon: '💧',
+      label: t('水・食料を要求', 'Demand Food & Water'),
+      desc: t('室内の消耗を回復する代わりに、受け渡し口から居場所を覗かれる', 'Relieves the fatigue inside, but the hand-off lets them peek at where you are'),
+      lockedReason: lockedBy('supplies', 'neg:supplies'),
+      badges: () => [t('居場所が漏れる', 'Location leaks')],
+      disabledReason: () => (suppliesReceived ? t('差し入れはもう受け取った', 'Supplies already received') : null),
+      opening: () => [{ text: t('あなた「水と食い物をよこせ。話はそれからだ」', 'You: "Food and water. Then we talk."'), tone: 'me' }],
+      resolve: () => ({
+        fatigueTo: ctx.supplyFatigue(),
+        d: { patience: 5 },
+        compromise: true,
+        polarity: { fatigue: 'good' },
+        apply: () => {
+          suppliesReceived = true;
+          ctx.markScouted();
+          leak();
+          gains.push(t('水・食料', 'Food & Water'));
+        },
+        lines: () => [
+          { text: t('交渉人「……いいだろう。玄関前に置く」', 'Negotiator: "...Fine. We\'ll leave it at the front door."'), tone: 'them' },
+          { text: t(`消耗が ${Math.round(ctx.fatigue())} に回復した`, `Fatigue recovered to ${Math.round(ctx.fatigue())}`), tone: 'good' },
+          { text: t('（受け取るとき、外から中を覗かれた気がする……）', '(While you grabbed it, it felt like someone looked inside...)'), tone: 'bad' },
+        ],
+      }),
+    },
+    // ---- 3. 医療品 ----
+    {
+      id: 'sus_medkit_trade',
+      axis: 'medical',
       icon: '⛑',
       label: t('人質と交換: 救急キット', 'Trade Hostage: Medkit'),
       desc: (() => {
         const m = ctx.medkitSpec();
-        return t(
-          `救急キット ${m.tradeCount} 個（H を ${m.holdSec} 秒押し続けて HP +${m.heal}。使っている間は撃てず、歩きになる）。人質を手放すので盾が減り、仲間も動揺する`,
-          `Receive ${m.tradeCount} medkit(s) (hold H for ${m.holdSec}s to heal ${m.heal} HP; you can't shoot and move at walking speed while using it). Costs a hostage and shakes crew morale.`,
-        );
+        return t(`確実に手に入る（H 長押し ${m.holdSec} 秒で HP +${m.heal}）。鎮痛剤で消耗も少し和らぐ`, `Guaranteed (hold H ${m.holdSec}s: +${m.heal} HP). Painkillers ease the fatigue too`);
       })(),
-      effects: () => {
-        const m = ctx.medkitSpec();
+      lockedReason: lockedBy('trade_medkit', 'neg:trade_medkit'),
+      badges: hostageBadges,
+      disabledReason: () => needHostage() ?? (medkitReceived ? t('救急キットはもう受け取った', 'Medkit already received') : null),
+      opening: () => [
+        { text: t('あなた「人質を 1 人出す。代わりに救急キットをよこせ」', 'You: "One hostage walks. I want a medkit in return."'), tone: 'me' },
+      ],
+      resolve: () => {
+        const n = ctx.medkitSpec().tradeCount;
         return {
-          gain: [t(`救急キット ×${m.tradeCount}`, `Medkit ×${m.tradeCount}`), t('忍耐 +5', 'Patience +5')],
-          cost: hostageCost(),
+          d: { hostages: -1, medkits: n, fatigue: -cfg.painkillerFatigue, patience: 5, ...tradeMorale() },
+          apply: () => {
+            medkitReceived = true;
+            medkitsGiven += n;
+            releaseOne();
+            gains.push(t('救急キット', 'Medkit'));
+          },
+          lines: () => tradeLines(t(`救急キット ×${n}`, `Medkit ×${n}`), t('交渉人「……医療品なら渡そう。人質が先だ」', 'Negotiator: "...Medical supplies we can do. The hostage comes out first."')),
         };
       },
-      disabledReason: () =>
-        needHostage() ?? (medkitReceived ? t('救急キットはもう受け取った', 'Medkit already received') : null),
-      run: () =>
-        trade(
-          t('救急キット', 'Medkit'),
-          () => {
-            medkitReceived = true;
-            ctx.giveMedkit(ctx.medkitSpec().tradeCount);
-          },
-          +5,
-          t(
-            '交渉人「……医療品なら渡そう。人質が先だ」',
-            'Negotiator: "...Medical supplies we can do. The hostage comes out first."',
-          ),
-        ),
+    },
+    // ---- 4. 情報・盗聴 ----
+    {
+      id: 'sus_probe',
+      axis: 'intel',
+      icon: '🕵',
+      label: t('通話で探りを入れる', 'Probe Them on the Call'),
+      desc: t('世間話に混ぜて、突入班の人数や構えを聞き出す', 'Slip questions into small talk to learn the entry team’s size and posture'),
+      lockedReason: lockedBy('probe', 'neg:probe'),
+      chance: probeChance,
+      warn: () => patienceWarn(-12),
+      disabledReason: () => (probed ? t('もう探りを入れた', 'Already probed') : null),
+      opening: () => [{ text: t('あなた「外は何人いるんだ？ どうせ突っ込んでくる気なんだろ」', 'You: "How many of you out there? You\'re planning to rush in, aren\'t you?"'), tone: 'me' }],
+      resolve: (ok) => ({
+        d: { patience: ok ? -5 : -12 },
+        apply: () => {
+          probed = true;
+          if (ok) gains.push(t('SWAT の様子', 'SWAT intel'));
+        },
+        lines: () =>
+          ok
+            ? [
+                { text: t('交渉人「……誰も無茶はしない。私たちは待っている」 — 背後の無線が聞こえた', 'Negotiator: "...No one is rushing anything. We\'re waiting." — You hear radio chatter behind them.'), tone: 'them' },
+                {
+                  text: t(`情報: 突入班 ${ctx.swatCount()} 名${ctx.swatPlanHint ? ` / ${ctx.swatPlanHint()}` : ''}`, `Intel: ${ctx.swatCount()} on the entry team${ctx.swatPlanHint ? ` / ${ctx.swatPlanHint()}` : ''}`),
+                  tone: 'good',
+                },
+              ]
+            : [
+                { text: t('交渉人「それは言えない。話を戻そう」', 'Negotiator: "I can\'t tell you that. Let\'s get back on track."'), tone: 'them' },
+                { text: t('はぐらかされた: 忍耐が低下', 'Deflected: patience dropped'), tone: 'bad' },
+              ],
+      }),
     },
     {
-      group: 'trade',
+      id: 'sus_sweep',
+      axis: 'intel',
+      icon: '🔍',
+      label: t('差し入れ・電話を調べる', 'Sweep for Bugs'),
+      lockedReason: lockedBy('sweep', 'neg:probe'),
+      desc: t('差し入れの袋や渡された電話に盗聴器・カメラが無いか探す', 'Search the supply bag and the phone they gave you for bugs and cameras'),
+      chance: sweepChance,
+      disabledReason: () => (swept ? t('もう調べた', 'Already swept') : null),
+      opening: () => [{ text: t('（通話を保留にして、届いた物を分解して調べる）', '(You put them on hold and take apart what they sent in.)'), tone: 'me' }],
+      resolve: (ok) => {
+        const found = ok && bugPlanted;
+        return {
+          d: found ? (hasAllies() ? { morale: 6 } : {}) : { patience: -6 },
+          apply: () => {
+            swept = true;
+            if (!found) return;
+            bugDiscovered = true;
+            bugPlanted = false;
+            leaked.clear();
+            ctx.clearScouted?.();
+            gains.push(t('盗聴器を除去', 'Bug removed'));
+          },
+          lines: () =>
+            found
+              ? [
+                  { text: t('あなた「……ふざけやがって、盗聴器が仕込んであったぞ！」', 'You: "...You snakes. There was a bug in here!"'), tone: 'me' },
+                  { text: t('盗聴器を壊した: SWAT はもうあなたの居場所を知らない', 'Bug destroyed: SWAT no longer knows where you are'), tone: 'good' },
+                ]
+              : ok
+                ? [{ text: t('何も見つからなかった（電話を保留にされて交渉人は苛立っている）', 'Nothing found (the negotiator is annoyed at being put on hold)'), tone: 'info' }]
+                : [{ text: t('見落とした。何もないように見える……', 'You missed it. Everything looks clean...'), tone: 'info' }],
+        };
+      },
+    },
+    // ---- 5. 時間と準備 ----
+    {
+      id: 'sus_stall',
+      axis: 'time',
+      icon: '⏳',
+      label: t('時間稼ぎ', 'Stall for Time'),
+      desc: t('車やヘリを要求して引き延ばす。繰り返すほど見抜かれる', 'Demand a car or a chopper to drag it out. Harder to pull off twice'),
+      lockedReason: lockedBy('stall', 'neg:stall'),
+      chance: stallChance,
+      warn: () => patienceWarn(-30),
+      disabledReason: () => null,
+      opening: () => [
+        {
+          text: t(
+            `あなた「${pick(['逃走用の車を用意しろ。満タンでだ', '弁護士とテレビ局を呼べ', 'ヘリを屋上に回せ、話はそれからだ'])}」`,
+            `You: "${pick(['Get me a getaway car, full tank.', 'Bring a lawyer and the press out here.', 'Put a chopper on the roof, then we talk.'])}"`,
+          ),
+          tone: 'me',
+        },
+      ],
+      resolve: (ok) => ({
+        d: ok ? { prepSeconds: 25, patience: -12, ...(hasAllies() ? { morale: 4 } : {}) } : { patience: -30 },
+        apply: () => {
+          stallCount++;
+          if (ok) prepBonus += 25;
+        },
+        lines: () =>
+          ok
+            ? [
+                { text: t('交渉人「……わかった、手配に時間がかかる。少し待ってくれ」', 'Negotiator: "...Understood, it takes time to arrange. Hold tight."'), tone: 'them' },
+                { text: t(`時間稼ぎ成功: 突入まで ${Math.round(ctx.prepSec())} 秒`, `Stalled: ${Math.round(ctx.prepSec())}s until breach`), tone: 'good' },
+              ]
+            : [
+                { text: t('交渉人「時間稼ぎなのはわかっている。いい加減にしろ」', 'Negotiator: "We know you\'re stalling. Cut the games."'), tone: 'them' },
+                { text: t('見抜かれた: 忍耐が大きく低下', 'Bluff called: patience dropped sharply'), tone: 'bad' },
+              ],
+      }),
+    },
+    {
+      id: 'sus_trade_time',
+      axis: 'time',
       icon: '⏱',
       label: t('人質と交換: 時間', 'Trade Hostage: Time'),
-      desc: t(
-        '人質を解放する代わりに突入を待たせる（確実に時間を稼げる）',
-        'Release a hostage in exchange for delaying the breach (guaranteed time).',
-      ),
-      effects: () => ({
-        gain: [t('準備時間 +40秒', 'Prep Time +40s'), t('忍耐 +15', 'Patience +15')],
-        cost: hostageCost(),
-      }),
+      desc: t('人質を出す代わりに突入を待たせる。確実だが盾が減る', 'Release a hostage to hold off the breach. Guaranteed, but one shield fewer'),
+      lockedReason: lockedBy('trade_time', 'neg:trade_time'),
+      badges: hostageBadges,
       disabledReason: needHostage,
-      run: () =>
-        trade(
-          t('準備時間 +40 秒', 'Prep Time +40s'),
-          () => ctx.addPrep(40),
-          +15,
-          t(
-            '交渉人「誠意は受け取った。こちらも待とう」',
-            'Negotiator: "Good faith noted. We\'ll hold off for now."',
-          ),
-        ),
+      opening: () => [{ text: t('あなた「人質を 1 人出す。その代わり、しばらく待て」', 'You: "One hostage walks. In exchange, you wait."'), tone: 'me' }],
+      resolve: () => ({
+        d: { hostages: -1, prepSeconds: 40, patience: 15, ...tradeMorale() },
+        apply: () => {
+          releaseOne();
+          prepBonus += 40;
+          gains.push(t('準備時間 +40 秒', 'Prep +40s'));
+        },
+        lines: () => tradeLines(t('準備時間 +40 秒', 'Prep Time +40s'), t('交渉人「誠意は受け取った。こちらも待とう」', 'Negotiator: "Good faith noted. We\'ll hold off for now."')),
+      }),
     },
+    // ---- 6. 心理戦・圧力 ----
     {
-      group: 'press',
+      id: 'sus_rally',
+      axis: 'pressure',
       icon: '📣',
       label: t('強気の要求で仲間を鼓舞', 'Rally Crew with Bold Demands'),
-      lockedReason:
-        ctx.unlockedCards?.rally === false ? t(`容疑者 Lv.${unlockLevel('suspect', 'neg:rally')} で解放`, `Unlocks at Suspect Lv.${unlockLevel('suspect', 'neg:rally')}`) : undefined,
-      desc: t(
-        '通話を仲間に聞かせて奮い立たせる。士気が高い仲間は投降しにくく粘り強く戦う。繰り返すほど効果は薄れる',
-        'Let your crew hear you stand firm. High-morale allies resist surrender and fight harder. Diminishing returns.',
-      ),
+      desc: t('通話を仲間に聞かせて奮い立たせる。繰り返すほど効果は薄れる', 'Let your crew hear you stand firm. Diminishing returns'),
+      lockedReason: lockedBy('rally', 'neg:rally'),
       chance: rallyChance,
-      effects: () => ({
-        gain: [t(`仲間の士気 +${rallyGain()}`, `Crew Morale +${rallyGain()}`)],
-        cost: [t('忍耐 -10', 'Patience -10')],
-        fail: [
-          t(`仲間の士気 +${Math.round(rallyGain() / 3)} のみ`, `Crew Morale +${Math.round(rallyGain() / 3)} only`),
-          t('忍耐 -20', 'Patience -20'),
-        ],
-        warn: patienceWarn(-20),
-      }),
+      warn: () => patienceWarn(-20),
       disabledReason: () =>
-        activeAllies().length === 0
-          ? t('鼓舞する仲間がいない', 'No active crew to rally')
-          : rallyCount >= 3
-            ? t('仲間はもう十分に奮い立っている', 'Crew is already fully fired up')
-            : null,
-      run: () => {
-        const gain = rallyGain();
-        rallyCount++;
-        const lines: NegotiationLine[] = [
-          {
-            text: t(
-              `あなた「${pick(['俺たちは本気だ。全員で最後までやる', '仲間の家族と話をさせろ。それまで一歩も引かない', '聞こえたか、お前ら！ 警察は手出しできねえ！'])}」`,
-              `You: "${pick([
-                "We're not bluffing. We see this through together!",
-                "Let my crew call their families. We don't budge till then!",
-                "Hear that, boys?! The cops can't touch us!",
-              ])}"`,
-            ),
-            tone: 'me',
+        !hasAllies() ? t('鼓舞する仲間がいない', 'No active crew to rally') : rallyCount >= 3 ? t('仲間はもう十分に奮い立っている', 'Crew is already fired up') : null,
+      opening: () => [
+        {
+          text: t(
+            `あなた「${pick(['俺たちは本気だ。全員で最後までやる', '聞こえたか、お前ら！ 警察は手出しできねえ！'])}」`,
+            `You: "${pick(["We're not bluffing. We see this through together!", "Hear that, boys?! The cops can't touch us!"])}"`,
+          ),
+          tone: 'me',
+        },
+      ],
+      resolve: (ok) => {
+        const gain = ok ? rallyGain() : Math.round(rallyGain() / 3);
+        return {
+          d: { morale: gain, patience: ok ? -10 : -20 },
+          apply: () => {
+            rallyCount++;
+            if (ok) gains.push(t('仲間の士気↑', 'Crew Morale ↑'));
           },
-        ];
-        if (Math.random() < rallyChance()) {
-          shiftMorale(gain);
-          spend(-10);
-          gains.push(t('仲間の士気↑', 'Crew Morale ↑'));
-          lines.push({
-            text: t(
-              '交渉人「……落ち着いてくれ。誰の家族だ？ 連絡を取ってみる」',
-              'Negotiator: "...Calm down. Whose family? Let me try to reach them."',
-            ),
-            tone: 'them',
-          });
-          lines.push({
-            text: t(
-              `仲間「よし……やってやる！」 — 仲間の士気 +${gain}（平均 ${Math.round(teamMorale())}）`,
-              `Crew: "Alright... let's do this!" — Crew Morale +${gain} (avg ${Math.round(teamMorale())})`,
-            ),
-            tone: 'good',
-          });
-        } else {
-          shiftMorale(Math.round(gain / 3));
-          spend(-20);
-          lines.push({
-            text: t(
-              '交渉人「虚勢を張っても状況は変わらない」',
-              'Negotiator: "Bluster won\'t change your situation."',
-            ),
-            tone: 'them',
-          });
-          lines.push({
-            text: t(
-              `仲間の士気 +${Math.round(gain / 3)} / 交渉人の忍耐が大きく低下`,
-              `Crew Morale +${Math.round(gain / 3)} / Negotiator's patience dropped sharply`,
-            ),
-            tone: 'bad',
-          });
-        }
-        return [...lines, ...breakdownLines()];
+          lines: () =>
+            ok
+              ? [
+                  { text: t('交渉人「……落ち着いてくれ」', 'Negotiator: "...Calm down."'), tone: 'them' },
+                  { text: t(`仲間「よし……やってやる！」（士気 ${Math.round(teamMorale())}）`, `Crew: "Alright... let's do this!" (morale ${Math.round(teamMorale())})`), tone: 'good' },
+                ]
+              : [
+                  { text: t('交渉人「虚勢を張っても状況は変わらない」', 'Negotiator: "Bluster won\'t change your situation."'), tone: 'them' },
+                  { text: t('空回り: 忍耐が大きく低下', 'Fell flat: patience dropped sharply'), tone: 'bad' },
+                ],
+        };
       },
     },
     {
-      group: 'press',
+      id: 'sus_threaten',
+      axis: 'pressure',
       icon: '☠',
       label: t('脅迫して包囲を緩めさせる', 'Threaten to Pull Back Perimeter'),
-      lockedReason:
-        ctx.unlockedCards?.threaten === false ? t(`容疑者 Lv.${unlockLevel('suspect', 'neg:threaten')} で解放`, `Unlocks at Suspect Lv.${unlockLevel('suspect', 'neg:threaten')}`) : undefined,
-      desc: t(
-        '人質の命を盾に突入班を下げさせる。人質が多いほど成功しやすい',
-        'Use hostages as leverage to force SWAT to pull back an officer. More hostages improve odds.',
-      ),
+      desc: t('人質の命を盾に突入班を下げさせる。外せば即突入もありうる', 'Use the hostages to force an officer off the team. Miss, and they may breach now'),
+      lockedReason: lockedBy('threaten', 'neg:threaten'),
       chance: threatChance,
-      effects: () => ({
-        gain: [t('突入班 SWAT -1名', 'SWAT Entry -1')],
-        cost: [t('忍耐 -25', 'Patience -25')],
-        fail: [t('忍耐 -45', 'Patience -45')],
-        warn: patienceWarn(-45),
-      }),
+      badges: () => [t('突入班 −1', 'Entry team −1')],
+      warn: () => patienceWarn(-45),
       disabledReason: () =>
-        ctx.hostages().length === 0
-          ? t('人質がいないと脅せない', 'Need hostages to threaten')
-          : ctx.swatCount() <= 3
-            ? t('これ以上は下げさせられない', 'Cannot pull back any more officers')
-            : null,
-      run: () => {
-        const lines: NegotiationLine[] = [
-          {
-            text: t(
-              'あなた「建物の周りの連中を下げろ。さもないと人質がどうなるか分かってるな」',
-              'You: "Pull your guys off the perimeter, or the hostages pay for it."',
-            ),
-            tone: 'me',
-          },
-        ];
-        if (Math.random() < threatChance() && ctx.withdrawSwat()) {
-          spend(-25);
-          lines.push({
-            text: t('交渉人「……落ち着け。一部を下げる」', 'Negotiator: "...Easy. I\'ll pull some back."'),
-            tone: 'them',
-          });
-          lines.push({
-            text: t(
-              `突入班が 1 名減った（SWAT ${ctx.swatCount()} 名）`,
-              `Entry team reduced by 1 (${ctx.swatCount()} SWAT remaining)`,
-            ),
-            tone: 'good',
-          });
-          gains.push(t('SWAT -1 名', 'SWAT -1'));
-        } else {
-          spend(-45);
-          lines.push({
-            text: t('交渉人「脅しには屈しない」', 'Negotiator: "We don\'t cave to threats."'),
-            tone: 'them',
-          });
-          lines.push({
-            text: t('脅迫失敗: 交渉人の忍耐が激減', "Threat failed: Negotiator's patience plummeted"),
-            tone: 'bad',
-          });
-        }
-        return [...lines, ...breakdownLines()];
-      },
+        ctx.hostages().length === 0 ? t('人質がいないと脅せない', 'Need hostages to threaten') : ctx.swatCount() <= 3 ? t('これ以上は下げさせられない', 'Cannot pull back any more officers') : null,
+      opening: () => [{ text: t('あなた「建物の周りの連中を下げろ。さもないと人質がどうなるか分かってるな」', 'You: "Pull your guys off the perimeter, or the hostages pay for it."'), tone: 'me' }],
+      resolve: (ok) => ({
+        d: { patience: ok ? -25 : -45 },
+        apply: () => {
+          if (ok && ctx.withdrawSwat()) {
+            withdrawn++;
+            gains.push(t('SWAT −1 名', 'SWAT −1'));
+          }
+        },
+        lines: () =>
+          ok
+            ? [
+                { text: t('交渉人「……落ち着け。一部を下げる」', 'Negotiator: "...Easy. I\'ll pull some back."'), tone: 'them' },
+                { text: t(`突入班が 1 名減った（SWAT ${ctx.swatCount()} 名）`, `Entry team reduced (${ctx.swatCount()} SWAT)`), tone: 'good' },
+              ]
+            : [
+                { text: t('交渉人「脅しには屈しない」', 'Negotiator: "We don\'t cave to threats."'), tone: 'them' },
+                { text: t('脅迫失敗: 忍耐が激減', 'Threat failed: patience plummeted'), tone: 'bad' },
+              ],
+      }),
     },
   ];
+
+  engine = new NegotiationEngine(
+    {
+      stats: ['patience', 'fatigue', 'prepSeconds', 'hostages', 'morale', 'medkits'],
+      get: (k) =>
+        k === 'patience'
+          ? patience
+          : k === 'fatigue'
+            ? ctx.fatigue()
+            : k === 'prepSeconds'
+              ? ctx.prepSec()
+              : k === 'hostages'
+                ? ctx.hostages().length
+                : k === 'morale'
+                  ? teamMorale()
+                  : k === 'medkits'
+                    ? ctx.medkitCount() + medkitsGiven
+                    : 0,
+      add: (k, d) => {
+        if (k === 'patience') patience = clamp(patience + d, 0, 100);
+        else if (k === 'fatigue') ctx.setFatigue(ctx.fatigue() + d);
+        else if (k === 'prepSeconds') ctx.addPrep(d);
+        else if (k === 'morale') shiftMorale(d);
+        // medkits は交渉の結果で渡し、hostages は releaseHostage の副作用で変わる
+      },
+      bounds: (k) => (k === 'prepSeconds' || k === 'medkits' || k === 'hostages' ? [0, Infinity] : k === 'morale' && !hasAllies() ? [0, 0] : [0, 100]),
+      polarity: (k, d) => {
+        if (d === 0) return 'neutral';
+        if (k === 'hostages') return 'neutral';
+        if (k === 'fatigue') return d < 0 ? 'good' : 'bad';
+        return d > 0 ? 'good' : 'bad';
+      },
+      utilityOn: () => power?.utilityOn() ?? true,
+      postTurn: (s, utility, real, pol, eff) => {
+        const lines: NegotiationLine[] = [];
+        if (s.patience <= 0) {
+          if (real && !broken) {
+            broken = true;
+            ctx.breakdown();
+            lines.push({
+              text: t('交渉人「……交渉は終わりだ。突入班、配置につけ」 — 交渉決裂。SWAT がまもなく突入する！', 'Negotiator: "...Negotiations are over. Entry team, move in." — Talks broke down. SWAT is breaching soon!'),
+              tone: 'bad',
+              critical: true,
+            });
+          }
+          return { utility, lines };
+        }
+        // 忍耐が半分を切ると、交渉人は電気を止めて圧力をかけてくる（約束を取っていれば止めない）
+        if (power && !swatCutPower && !powerPromised && !eff.powerPromise && utility && s.patience < 55) {
+          s.fatigue += ctx.powerCutFatigue();
+          pol.fatigue = 'bad';
+          if (real) {
+            swatCutPower = true;
+            power.cutUtility();
+            lines.push(
+              { text: t('交渉人「話が進まないなら、こちらにも考えがある」 — 建物の電気が止められた', 'Negotiator: "If we\'re not getting anywhere, we have options too." — The power was cut.'), tone: 'them' },
+              {
+                text: t(
+                  `停電: 冷房が止まった。消耗が早く進む（+${cfg.fatiguePerTurnBlackout}/ターン）。V でライト`,
+                  `Blackout: the AC is dead, fatigue climbs faster (+${cfg.fatiguePerTurnBlackout}/turn). V for flashlight`,
+                ),
+                tone: 'bad',
+              },
+            );
+          }
+          utility = false;
+        }
+        // SWAT もスローフォンを差し入れてくる（盗聴器入り。鏡合わせ）
+        if (real && !throwPhoneDone && cardUnlocked('sweep') && engine.turnsUsed >= cfg.swatThrowPhoneAfterTurn) {
+          throwPhoneDone = true;
+          if (Math.random() < cfg.swatThrowPhoneChance) {
+            lines.push({
+              text: t('交渉人「携帯の電池が持たないだろう。玄関前に専用の電話を置く」 — 電話を受け取った', 'Negotiator: "Your battery won\'t last. I\'m leaving a dedicated phone by the door." — You took the phone.'),
+              tone: 'them',
+            });
+            if (swept) {
+              // 一度盗聴器を見つけているので、届いた電話もすぐに分解して確かめる
+              lines.push({ text: t('（今度は最初から分解して調べた。仕込まれていた盗聴器を壊した）', '(This time you took it apart right away and smashed the bug inside.)'), tone: 'good' });
+            } else {
+              leak();
+            }
+          }
+        }
+        return { utility, lines };
+      },
+      isBroken: () => broken,
+    },
+    cfg,
+  );
+
+  const options = cards.map((c) => toOption(engine, c));
+  const breachBlackout = (): boolean =>
+    !!power && cardUnlocked('keep_power') && power.utilityOn() && !powerPromised && swatCutRoll < cfg.swatBreachCutChance;
 
   return {
     title: t('立てこもり — SWAT 交渉人との通話', 'Standoff — Call with SWAT Negotiator'),
     subtitle: t(
-      '突入前に SWAT の交渉人と取引できる。時間を稼げば仲間が窓を塞ぎ・武器を改造し・トラップを作る。強気の要求は仲間の士気を上げる。人質を差し出せば装備は得られるが、仲間は動揺し、盾も減る（盾にしても SWAT はペッパーボールで崩してくる）。交渉人の忍耐が尽きると即突入される。',
-      'Bargain with the SWAT negotiator before the breach. Buying time lets your crew fortify windows, mod weapons, and rig traps. Bold demands raise crew morale. Trading hostages gets gear, but shakes your crew and reduces human shields (SWAT can still break shields with pepperballs). If patience hits 0, SWAT breaches immediately.',
+      `籠城 ${ctx.siegeHour()} 時間目。交渉が長引くほど室内は消耗し（通電 +${cfg.fatiguePerTurn} / 停電 +${cfg.fatiguePerTurnBlackout}）、人質の容体が電源を勝ち取る材料になる。交渉人の忍耐が尽きると即突入。`,
+      `Hour ${ctx.siegeHour()} of the siege. The longer this drags on, the more worn out it gets inside (+${cfg.fatiguePerTurn} powered / +${cfg.fatiguePerTurnBlackout} blackout) — and the hostages' condition becomes your case for the power. If patience runs out, SWAT breaches.`,
     ),
     intro: [
       {
@@ -761,19 +903,12 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Negotia
         ),
         tone: 'them',
       },
-      {
-        text: t(
-          `状況: 籠城 ${ctx.siegeHour()} 時間目 / 消耗 ${Math.round(ctx.fatigue())} / 人質 ${ctx.hostages().length} 名 / 突入班 SWAT ${ctx.swatCount()} 名 / 突入まで ${Math.round(ctx.prepSec())} 秒`,
-          `Status: Hour ${ctx.siegeHour()} of siege / Fatigue ${Math.round(ctx.fatigue())} / ${ctx.hostages().length} Hostages / ${ctx.swatCount()} SWAT / ${Math.round(ctx.prepSec())}s to breach`,
-        ),
-        tone: 'info',
-      },
       ...(cutAtStart
         ? [
             {
               text: t(
-                `籠城の途中で SWAT に建物の電気を止められ、それから何時間も冷房無しの蒸し風呂だ（消耗 +${ctx.powerCutFatigue()}）。人質の容体を理由に「電気を戻せ」と要求できる`,
-                `Partway through the siege SWAT cut the building's power, and it's been hours of sweltering with no AC (fatigue +${ctx.powerCutFatigue()}). You can cite the hostages' condition to demand the power back.`,
+                `籠城の途中で電気を止められ、何時間も冷房無しの蒸し風呂だ。人質が憔悴しきれば「電気を戻せ」が通る`,
+                `They cut the power partway through the siege — hours of sweltering heat. Once the hostages are drained enough, "Turn the power back on" will land.`,
               ),
               tone: 'bad' as const,
             },
@@ -782,74 +917,86 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Negotia
     ],
     meters: () => [
       {
+        stat: 'patience',
         label: t('交渉人の忍耐', 'Negotiator Patience'),
         value: patience,
         max: 100,
         color: patience > 50 ? '#5cd67d' : patience > 25 ? '#f2c14e' : '#ff5555',
-        hint: t('0 になると交渉決裂 → 即突入', 'Hits 0 → Talks break down (immediate breach)'),
+        hint: t('0 になると交渉決裂 → 即突入', 'Hits 0 → immediate breach'),
       },
       {
-        label: t(`消耗（籠城 ${ctx.siegeHour()} 時間目）`, `Fatigue (Hour ${ctx.siegeHour()})`),
+        stat: 'fatigue',
+        label: t(`室内の消耗（${ctx.siegeHour()} 時間目）`, `Fatigue Inside (Hour ${ctx.siegeHour()})`),
         value: ctx.fatigue(),
         max: 100,
         color: FATIGUE_COLORS[ctx.fatigueTier()],
         text: `${Math.round(ctx.fatigue())}`,
         hint: t(
-          '高いほど弾がばらつき、装填と足が遅くなる。さらに手が震えて照準がずれ、すぐ息が切れて走れなくなり、装填でもたつく。あなたと仲間に効く',
-          'The higher it is, the more your shots scatter and the slower you reload and move. Your hands shake your aim off, you run out of breath fast, and you fumble reloads. Affects you and your crew.',
+          `あなた・仲間・人質の憔悴。高いほど手が震え息が切れる。${cfg.powerGate.minFatigue} 以上で人質を盾に電源を要求できる`,
+          `How drained you, your crew and the hostages are. High = shaky aim, short breath. At ${cfg.powerGate.minFatigue}+ the hostages back your power demands.`,
         ),
       },
       {
-        label: t('突入までの準備時間', 'Prep Time Before Breach'),
+        stat: 'prepSeconds',
+        compact: true,
+        label: t('突入まで', 'Breach in'),
         value: ctx.prepSec(),
         max: 180,
         color: '#ffd24d',
         text: t(`${Math.round(ctx.prepSec())} 秒`, `${Math.round(ctx.prepSec())}s`),
-        hint: t('長いほど籠城の準備が進む', 'More time to fortify your holdout'),
+        hint: t('長いほど補強・罠の準備が進む', 'More time to fortify and rig traps'),
       },
       {
+        stat: 'hostages',
+        compact: true,
         label: t('人質', 'Hostages'),
         value: ctx.hostages().length,
         max: Math.max(1, ctx.hostages().length + released.length),
         color: '#f2a65a',
         text: t(`${ctx.hostages().length} 名`, `${ctx.hostages().length}`),
-        hint: t('交換・脅迫の材料（盾にもなる）', 'Leverage for trades/threats (and human shields)'),
+        hint: t('交換・脅迫・電源要求の材料（盾にもなる）', 'Leverage for trades, threats and power demands'),
       },
       ...(ctx.allies().length > 0
         ? [
             {
+              stat: 'morale' as const,
+              compact: true,
               label: t('仲間の士気', 'Crew Morale'),
               value: teamMorale(),
               max: 100,
               color: teamMorale() >= 60 ? '#5cd67d' : teamMorale() >= 35 ? '#f2c14e' : '#ff5555',
-              text: t(
-                `${Math.round(teamMorale())}（${activeAllies().length} 名）`,
-                `${Math.round(teamMorale())} (${activeAllies().length})`,
-              ),
+              text: `${Math.round(teamMorale())}`,
               hint: t('高いほど投降しにくく粘り強い', 'Higher morale resists surrender'),
             },
           ]
         : []),
+      {
+        stat: 'medkits',
+        compact: true,
+        label: t('救急キット', 'Medkits'),
+        value: ctx.medkitCount() + medkitsGiven,
+        max: 5,
+        color: '#8fe38f',
+        text: `${ctx.medkitCount() + medkitsGiven}`,
+        hint: t('H 長押しで回復', 'Hold H to heal'),
+      },
     ],
-    turnsLeft: () => (broken ? 0 : turns),
+    turnsLeft: () => (broken ? 0 : MAX_TURNS - engine.turnsUsed),
+    turn: () => engine.turnsUsed + 1,
     maxTurns: MAX_TURNS,
     isOver: () => broken,
     options,
-    groups: [
-      { id: 'time', label: t('⏳ 時間と物資', '⏳ TIME & SUPPLIES'), hint: t('人質を手放さずに得る', 'Gain without giving up hostages') },
-      { id: 'trade', label: t('🤝 人質と交換', '🤝 HOSTAGE TRADES'), hint: t('確実に得るが盾が減り、仲間が動揺する', 'Guaranteed, but fewer shields and shaken crew') },
-      { id: 'press', label: t('☠ 圧力', '☠ PRESSURE'), hint: t('忍耐を大きく削る', 'Burns a lot of patience') },
-    ],
+    groups: axisGroups('suspect'),
+    previewAction: (id) => {
+      const c = cards.find((x) => x.id === id);
+      return c ? engine.preview(c) : null;
+    },
+    lastResult: () => engine.lastResult,
     plan: {
       title: t('籠城プラン', 'HOLDOUT PLAN'),
       items: () => {
         const items: NegotiationPlanItem[] = [
-          {
-            icon: '⏱',
-            label: t('突入まで', 'Breach in'),
-            value: t(`${Math.round(ctx.prepSec())} 秒`, `${Math.round(ctx.prepSec())}s`),
-            tone: 'info',
-          },
+          { icon: '⏱', label: t('突入まで', 'Breach in'), value: t(`${Math.round(ctx.prepSec())} 秒`, `${Math.round(ctx.prepSec())}s`), tone: 'info' },
         ];
         if (power) {
           const room = power.panelRoom();
@@ -857,62 +1004,50 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Negotia
             power.isOn()
               ? { icon: '💡', label: t('電源', 'Power'), value: t('通電中', 'On'), tone: 'good' }
               : { icon: '🌑', label: t('電源', 'Power'), value: t('停電中（外部から遮断）', 'Off (cut from outside)'), tone: 'bad' },
-            {
-              icon: '🔌',
-              label: t('配電盤', 'Breaker'),
-              value: room
-                ? t(`${room}。F 長押しでブレーカーを落とす / 上げる`, `${room}. Hold F to flip the main breaker`)
-                : t('なし', 'None'),
-              tone: 'info',
-            },
-            power.isOn() && swatCutPower
-              ? {
-                  icon: '💡',
-                  label: t('停電', 'Blackout'),
-                  value: t('電気は戻させた。突入まで止められない', 'You got the power back. It stays on until the breach'),
-                  tone: 'good',
-                }
-              : power.isOn()
-              ? {
-                  icon: '⚠',
-                  label: t('停電', 'Blackout'),
-                  value: t(
-                    '交渉人の忍耐が半分を切ると、圧力として電気を止めてくる',
-                    "If the negotiator's patience drops below half, they'll cut the power to pressure you",
-                  ),
-                  tone: 'warn',
-                }
-              : {
-                  icon: '🔦',
-                  label: t('暗闇', 'Darkness'),
-                  value: t(
-                    'V でライト。照らせば見えるが位置がバレる。SWAT の暗視装置を照らすと目が眩む',
-                    'V: flashlight. You see, but you give away your position. Shine it at SWAT night vision to dazzle them.',
-                  ),
-                  tone: 'warn',
-                },
+            powerPromised
+              ? { icon: '🔒', label: t('約束', 'Promise'), value: t(`突入から ${cfg.powerLockSec} 秒は SWAT も電源を落とせない`, `SWAT can't cut power for ${cfg.powerLockSec}s after breach`), tone: 'good' }
+              : power.utilityOn()
+                ? {
+                    icon: '⚠',
+                    label: t('停電の恐れ', 'Blackout risk'),
+                    value: cardUnlocked('keep_power')
+                      ? t('約束が無いと、忍耐が半分を切ったときや突入の瞬間に電気を止めてくる', 'Without a promise they may cut it when patience drops below half, or as they breach')
+                      : t('忍耐が半分を切ると電気を止めてくる', 'They will cut the power if patience drops below half'),
+                    tone: 'warn',
+                  }
+                : { icon: '🔦', label: t('暗闇', 'Darkness'), value: t('V でライト。SWAT の暗視装置を照らすと目が眩む', 'V: flashlight. Shine it at SWAT NVGs to dazzle them'), tone: 'warn' },
+            { icon: '🔌', label: t('配電盤', 'Breaker'), value: room ? t(`${room}（F 長押し）`, `${room} (hold F)`) : t('なし', 'None'), tone: 'info' },
           );
         }
-        if (suppliesReceived) {
-          items.push({ icon: '📡', label: t('偵察', 'Scouted'), value: t('差し入れで居場所を知られている', 'SWAT knows your room'), tone: 'bad' });
-        }
+        if (bugPlanted) items.push({ icon: '📡', label: t('偵察', 'Scouted'), value: t('居場所が SWAT に漏れている恐れ', 'Your location may have leaked'), tone: 'bad' });
+        else if (bugDiscovered) items.push({ icon: '🔍', label: t('盗聴', 'Bug'), value: t('見つけて壊した', 'Found and destroyed'), tone: 'good' });
         return items;
       },
     },
     finishLabel: t('交渉を打ち切って籠城開始', 'End Call & Start Holdout'),
     summary: () => [
-      broken
-        ? t('交渉は決裂した。', 'Negotiations broke down.')
-        : t('交渉は終了した。', 'Negotiations ended.'),
-      t(
-        `獲得: ${gains.length > 0 ? gains.join(' / ') : 'なし'}`,
-        `Gained: ${gains.length > 0 ? gains.join(' / ') : 'None'}`,
-      ),
-      t(
-        `解放した人質: ${released.length} 名 / 突入まで ${Math.round(ctx.prepSec())} 秒`,
-        `Hostages released: ${released.length} / Breach in ${Math.round(ctx.prepSec())}s`,
-      ),
+      broken ? t('交渉は決裂した。', 'Negotiations broke down.') : t('交渉は終了した。', 'Negotiations ended.'),
+      t(`獲得: ${gains.length > 0 ? gains.join(' / ') : 'なし'}`, `Gained: ${gains.length > 0 ? gains.join(' / ') : 'None'}`),
+      t(`解放した人質: ${released.length} 名 / 突入まで ${Math.round(ctx.prepSec())} 秒`, `Hostages released: ${released.length} / Breach in ${Math.round(ctx.prepSec())}s`),
     ],
+    outcome: () => ({
+      mode: 'suspect',
+      broken,
+      turnsUsed: engine.turnsUsed,
+      fatigue: ctx.fatigue(),
+      utilityOn: power?.utilityOn() ?? true,
+      powerLockSec: powerPromised ? cfg.powerLockSec : 0,
+      breachBlackout: breachBlackout(),
+      leakedIntelRoomIds: [...leaked],
+      bug: { planted: bugPlanted, discovered: bugDiscovered, roomId: bugPlanted ? ([...leaked][0] ?? null) : null },
+      releasedHostageIds: [...released],
+      surrenderedSuspectIds: [],
+      executedHostageIds: [],
+      suspectMedkits: medkitsGiven,
+      prepBonusSec: prepBonus,
+      fortifyBonusSlots: 0,
+      swatWithdrawn: withdrawn,
+    }),
   };
 }
 
@@ -921,12 +1056,16 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Negotia
 // ======================================================================
 
 export interface SwatNegotiationContext {
+  /** 交渉のルール（siege.json の negotiation） */
+  cfg: SiegeNegotiationConfig;
   suspects(): Suspect[];
   hostages(): Civilian[];
   releaseHostage(c: Civilian): void;
   /** 人質が殺害された（交渉失敗） */
   executeHostage(c: Civilian): void;
   roomName(s: Suspect): string;
+  /** 容疑者のいる部屋 ID（差し入れ・聞き出しで得た位置情報。未指定なら位置は残らない） */
+  roomIdOf?(s: Suspect): string | null;
   /** 警戒度の設定（指定時は「突入時の警戒度予測」を表示し、結果を onOutcome で通知する） */
   alertCfg?: SuspectAlertConfig;
   /** 交渉の状態が変わるたびに呼ばれる（突入時の警戒度ベースラインと緊張など） */
@@ -935,6 +1074,8 @@ export interface SwatNegotiationContext {
   fatigue(): number;
   setFatigue(v: number): void;
   supplyFatigue(): number;
+  /** 電気を止めたときの消耗の増加（siege.powerCutFatigue） */
+  powerCutFatigue(): number;
   siegeHour(): number;
   /** 消耗の段階（表示の色分け用） */
   fatigueTier(): 0 | 1 | 2;
@@ -949,6 +1090,11 @@ export interface SwatNegotiationContext {
   /** スローフォンの盗聴器。plant は仕掛けた部屋名を返す */
   bug?: { plant(s: Suspect): string; planted(): boolean };
 }
+
+export type SwatNegotiationScenario = NegotiationScenario & {
+  outcome(): NegotiationOutcome;
+  lastResult(): NegotiationResult | null;
+};
 
 /**
  * 行動変化の階段モデル（FBI の BCSM）の 5 段階。信頼の値で段階が決まる。
@@ -972,34 +1118,46 @@ export const BCSM_SKIP_MUL = 0.4;
 const LISTEN_GAINS = [14, 11, 8, 6] as const;
 
 /**
- * 傾聴・信頼構築（差し入れ）・人質解放要求・電気と人質の取引・投降説得・情報収集・
- * スローフォン（盗聴器）・電気を止める・最後通告。
+ * 電気を止める / 電気と人質の取引・差し入れ・医療品と人質・聞き出す / スローフォン・傾聴 / 解放要求・投降説得 / 最後通告。
  * 犯人側の「緊張」が 100 に達すると人質が 1 名殺害され、交渉は決裂する。
  */
-export function buildSwatNegotiation(ctx: SwatNegotiationContext): NegotiationScenario {
+export function buildSwatNegotiation(ctx: SwatNegotiationContext): SwatNegotiationScenario {
+  const cfg = ctx.cfg;
   let tension = 45;
   let trust = 10;
   const MAX_TURNS = 8;
-  let turns = MAX_TURNS;
   let broken = false;
   let ultimatums = 0;
   let listens = 0;
   let bugTried = false;
   let bugRoom = '';
+  let bugRoomId: string | null = null;
+  let bugDiscovered = false;
+  let suppliesSent = false;
+  let medicalDone = false;
+  let intelDone = false;
+  /** 電気と人質の取引で「もう止めない」と約束した */
+  let powerPromised = false;
+  /** 犯人側の籠城の準備（秒）。交渉が長引くほど進む */
+  let suspectPrep = 0;
+  let suspectMedkits = 0;
+  const leaked = new Set<string>();
+  const released: string[] = [];
+  const surrendered: string[] = [];
+  const executed: string[] = [];
+  const results: string[] = [];
   const power = ctx.power;
   const stage = (): number => bcsmStage(trust);
   const stageName = (i: number): string => {
     const st = BCSM_STEPS[i]!;
     return t(st.ja, st.en);
   };
-  /** 必要な段階に届いていないと成功率に BCSM_SKIP_MUL が掛かる */
   const gate = (need: number, base: number): number => (stage() >= need ? base : base * BCSM_SKIP_MUL);
   const requireStage = (need: number) => (): NegotiationRequirement => ({
     label: t(`段階「${stageName(need)}」から`, `From "${stageName(need)}"`),
     met: stage() >= need,
     note: t(`まだ早い: 成功率 ×${BCSM_SKIP_MUL}`, `Too early: odds ×${BCSM_SKIP_MUL}`),
   });
-  const results: string[] = [];
   const alertInfo = (): NegotiationAlertInfo => ({ tension, trust, ultimatums, broken });
   const alertForecast = (): number => (ctx.alertCfg ? negotiationAlertBaseline(ctx.alertCfg, alertInfo()) : 0);
   const notifyOutcome = (): void => ctx.onOutcome?.(alertInfo(), alertForecast());
@@ -1007,587 +1165,477 @@ export function buildSwatNegotiation(ctx: SwatNegotiationContext): NegotiationSc
 
   const active = (): Suspect[] =>
     ctx.suspects().filter((s) => s.alive && s.state !== SuspectState.SURRENDER && s.state !== SuspectState.ARRESTED);
-  const spend = (dTension: number, dTrust: number): NegotiationLine[] => {
-    turns--;
-    tension = clamp(tension + dTension, 0, 100);
-    trust = clamp(trust + dTrust, 0, 100);
-    if (tension >= 100 && !broken) {
-      broken = true;
-      notifyOutcome();
-      const h = ctx.hostages()[0];
-      if (h) {
-        ctx.executeHostage(h);
-        results.push(t('人質 1 名が殺害された', '1 hostage executed'));
-        return [
-          {
-            text: t('犯人「もう我慢ならねえ！」 — 銃声が響いた', 'Suspect: "I\'ve had enough!" — A gunshot rings out.'),
-            tone: 'them',
-          },
-          {
-            text: t(
-              '交渉決裂: 人質 1 名が殺害された。直ちに突入せよ',
-              'Talks broke down: 1 hostage was executed. Breach immediately!',
-            ),
-            tone: 'bad',
-            critical: true,
-          },
-        ];
-      }
-      return [
-        {
-          text: t('交渉決裂: 犯人が通話を切った', 'Talks broke down: Suspect hung up.'),
-          tone: 'bad',
-          critical: true,
-        },
-      ];
-    }
-    notifyOutcome();
-    return [];
-  };
-
-  /** 緊張が dt 上がると人質が殺害されるときの警告 */
   const tensionWarn = (dt: number): string | undefined =>
     tension + dt >= 100
       ? ctx.hostages().length > 0
-        ? t('緊張が限界を超えて人質が殺害される！', 'Tension will max out — a hostage will be executed!')
-        : t('緊張が限界を超えて交渉決裂', 'Tension will max out — talks will break down')
+        ? t('緊張が限界を超えて人質が殺害される！', 'Tension maxes out — a hostage will be executed!')
+        : t('緊張が限界を超えて交渉決裂', 'Tension maxes out — talks break down')
       : undefined;
+  const releaseOne = (): void => {
+    const h = ctx.hostages()[0];
+    if (!h) return;
+    ctx.releaseHostage(h);
+    released.push(h.id);
+  };
+  const noHostage = (): string | null => (ctx.hostages().length === 0 ? t('解放を求める人質がいない', 'No hostages to release') : null);
+  const lockedBy = (key: SwatNegotiationCardId, id: string): string | undefined =>
+    ctx.unlockedCards?.[key] === false ? t(`SWAT Lv.${unlockLevel('swat', id)} で解放`, `Unlocks at SWAT Lv.${unlockLevel('swat', id)}`) : undefined;
+
   const releaseChance = (): number => gate(2, clamp(0.25 + trust / 100 - tension / 220, 0.08, 0.92));
-  const powerTradeChance = (): number => gate(1, clamp(0.55 + trust / 150 - tension / 300, 0.2, 0.92));
-  const persuadeTarget = (): Suspect | undefined => active().sort((a, b) => a.morale.value - b.morale.value)[0];
-  const persuadeChance = (target: Suspect): number =>
-    gate(3, clamp(0.12 + trust / 140 + (60 - target.morale.value) / 200, 0.05, 0.8));
+  /** 電気と人質の取引: 室内の消耗が高いほど成立しやすい */
+  const powerTradeChance = (): number => gate(1, clamp(0.35 + trust / 150 - tension / 300 + (ctx.fatigue() - 50) / 100, 0.1, 0.92));
+  /** 医療品と人質: 人道的な取引なので信頼が低くても通りやすい */
+  const medicalChance = (): number => clamp(0.6 + trust / 250 - tension / 300, 0.3, 0.92);
+  const persuadeTarget = (): Suspect | undefined => [...active()].sort((a, b) => a.morale.value - b.morale.value)[0];
+  const persuadeChance = (target: Suspect): number => gate(3, clamp(0.12 + trust / 140 + (60 - target.morale.value) / 200, 0.05, 0.8));
   const intelChance = (): number => gate(1, clamp(0.45 + trust / 200 - tension / 300, 0.15, 0.95));
   const bugChance = (): number => gate(1, clamp(0.5 + trust / 200 - tension / 250, 0.15, 0.9));
   const listenGain = (): number => LISTEN_GAINS[Math.min(listens, LISTEN_GAINS.length - 1)]!;
+  const roomsOf = (list: Suspect[]): string[] => list.flatMap((s) => (ctx.roomIdOf ? [ctx.roomIdOf(s)] : [])).filter((x): x is string => !!x);
 
-  const options: NegotiationOption[] = [
+  const cards: CardDef[] = [
+    // ---- 1. 電源 ----
     {
-      group: 'talk',
-      icon: '👂',
-      label: t('傾聴・共感（アクティブリスニング）', 'Active Listening'),
-      desc: t(
-        '要求には触れず、相手の気持ちを言葉にして返す。すぐには何も得られないが、緊張を下げて信頼を積み、段階を上げる。繰り返すほど伸びは鈍る',
-        'Skip the demands and reflect their feelings back. No immediate gain, but it lowers tension and builds trust to climb the stairway. Diminishing returns.',
-      ),
-      effects: () => ({
-        gain: [t('緊張 -8', 'Tension -8'), t(`信頼 +${listenGain()}`, `Trust +${listenGain()}`)],
-      }),
-      disabledReason: () => null,
-      run: () => {
-        const gain = listenGain();
-        listens++;
-        const before = stage();
-        const lines: NegotiationLine[] = [
-          {
-            text: t(
-              `あなた「${pick(['……ずいぶん追い詰められているように聞こえる', '誰もあんたの話を聞いてこなかったんだな', 'こうなるまでに、何があったのか聞かせてくれ'])}」`,
-              `You: "${pick([
-                'Sounds like you\'re feeling cornered.',
-                'Seems like nobody\'s been listening to you.',
-                'Tell me what happened that led to this.',
-              ])}"`,
-            ),
-            tone: 'me',
-          },
-          {
-            text: t(
-              `犯人「${pick(['……ああ、そうだよ。誰も聞きやしねえ', 'あんたに何がわかる……いや、少しはわかるのか', '……長い話になるぞ'])}」`,
-              `Suspect: "${pick(['...Yeah. Nobody ever listens.', 'What do you know... well, maybe you get it.', '...It\'s a long story.'])}"`,
-            ),
-            tone: 'them',
-          },
-          { text: t(`緊張 -8 / 信頼 +${gain}`, `Tension -8 / Trust +${gain}`), tone: 'info' },
-        ];
-        const out = spend(-8, +gain);
-        if (stage() > before) {
-          lines.push({
-            text: t(`段階が「${stageName(stage())}」に上がった`, `Stairway advanced to "${stageName(stage())}"`),
-            tone: 'good',
-          });
-        }
-        return [...lines, ...out];
-      },
-    },
-    {
-      group: 'talk',
-      icon: '🥪',
-      label: t('信頼構築（食料・水を差し入れ）', 'Build Trust (Send Food & Water)'),
-      desc: t(
-        '場を落ち着かせて信頼を築く。信頼は他の交渉の成功率を上げる。ただし犯人は休息で士気が少し回復し、食事で消耗が回復して、狙いと反応が戻る',
-        'De-escalate and build trust, boosting odds on other options. Suspects recover a little morale, and rest and food restore their fatigue so their aim and reactions recover.',
-      ),
-      effects: () => ({
-        gain: [t('緊張 -15', 'Tension -15'), t('信頼 +20', 'Trust +20')],
-        cost: [
-          t('犯人の士気 +4', 'Suspect Morale +4'),
-          ...(ctx.fatigue() > ctx.supplyFatigue()
-            ? [
-                t(
-                  `犯人の消耗 ${Math.round(ctx.fatigue())}→${Math.round(ctx.supplyFatigue())}（手強くなる）`,
-                  `Suspect Fatigue ${Math.round(ctx.fatigue())}→${Math.round(ctx.supplyFatigue())} (tougher)`,
-                ),
-              ]
-            : []),
+      id: 'swat_cut_power',
+      axis: 'power',
+      icon: '🔌',
+      label: t('電気を止める', 'Cut the Power'),
+      desc: t('冷房を止めて室内の消耗を早める。止めた電気は人質と取引できる', 'Kill the AC to speed up the wear inside. The power becomes a chip to trade'),
+      badges: () => [t('暗いまま突入すると犯人はライトで待つ', 'Dark until breach: they wait with lights')],
+      warn: () => tensionWarn(12),
+      disabledReason: () =>
+        !power ? t('電源は操作できない', 'Power cannot be controlled') : !power.utilityOn() ? t('電気はもう止めてある', 'Power is already cut') : powerPromised ? t('止めないと約束した', 'You promised to keep it on') : null,
+      opening: () => [{ text: t('あなた（無線）「電力会社へ。建物の電気を止めてくれ」', 'You (radio): "Utility, kill the power to the building."'), tone: 'me' }],
+      resolve: () => ({
+        d: { fatigue: ctx.powerCutFatigue(), tension: 12, trust: -8 },
+        utilityAfter: false,
+        apply: () => {
+          power!.cutUtility();
+          results.push(t('電気を止めた', 'Power cut'));
+        },
+        lines: () => [
+          { text: t('犯人「おい、電気が消えたぞ！ 何しやがった！」', 'Suspect: "Hey, the lights went out! What did you do?!"'), tone: 'them' },
+          { text: t(`停電: 室内の消耗が早く進む（+${cfg.fatiguePerTurnBlackout}/ターン）`, `Blackout: fatigue inside climbs faster (+${cfg.fatiguePerTurnBlackout}/turn)`), tone: 'info' },
         ],
       }),
-      disabledReason: () => null,
-      run: () => {
-        for (const s of active()) s.adjustMorale(4);
-        const fatigueBefore = Math.round(ctx.fatigue());
-        const recovered = ctx.fatigue() > ctx.supplyFatigue();
-        if (recovered) ctx.setFatigue(ctx.supplyFatigue());
-        const fatigueAfter = Math.round(ctx.fatigue());
-        return [
-          {
-            text: t(
-              'あなた「食料と水を玄関前に置く。誰も傷つけないでくれ」',
-              'You: "Leaving food and water by the front door. Don\'t hurt anyone."',
-            ),
-            tone: 'me',
-          },
-          {
-            text: t('犯人「……わかった。変な真似はするなよ」', 'Suspect: "...Alright. Don\'t try anything funny."'),
-            tone: 'them',
-          },
-          {
-            text: t('緊張 -15 / 信頼 +20（犯人の士気 +4）', 'Tension -15 / Trust +20 (Suspect Morale +4)'),
-            tone: 'info',
-          },
-          ...(recovered
+    },
+    {
+      id: 'swat_power_trade',
+      axis: 'power',
+      requires: requireStage(1),
+      icon: '💡',
+      label: t('電気の復旧と人質の取引', 'Trade Power for a Hostage'),
+      desc: t('止めた電気を見返りに 1 人出させる。室内が消耗しているほど通る', 'Offer the power back for one hostage. The more drained they are, the better'),
+      chance: powerTradeChance,
+      badges: () => [t(`成功で突入後 ${cfg.powerLockSec} 秒は電源を落とせない`, `On success: no power cut for ${cfg.powerLockSec}s after breach`)],
+      warn: () => tensionWarn(10),
+      disabledReason: () =>
+        !power ? t('電源は操作できない', 'Power cannot be controlled') : power.utilityOn() ? t('先に電気を止める必要がある', 'Cut the power first') : noHostage(),
+      opening: () => [{ text: t('あなた「電気を戻してほしいなら、まず 1 人出してくれ。それが条件だ」', 'You: "You want the power back? Send one person out first."'), tone: 'me' }],
+      resolve: (ok) => ({
+        d: ok ? { hostages: -1, tension: -10, trust: 5 } : { tension: 10 },
+        utilityAfter: ok ? true : undefined,
+        polarity: ok ? { hostages: 'good' } : undefined,
+        apply: () => {
+          if (!ok) return;
+          releaseOne();
+          power!.restoreUtility();
+          powerPromised = true;
+          power!.setBreachBlackout(false);
+          results.push(t('電気と引き換えに人質 1 名を解放', '1 hostage released for power'));
+        },
+        lines: () =>
+          ok
             ? [
+                { text: t('犯人「……わかった。1 人出す。電気を戻せ」', 'Suspect: "...Fine. One walks. Turn the power on."'), tone: 'them' },
                 {
-                  text: t(
-                    `犯人の消耗が ${fatigueBefore}→${fatigueAfter} に回復した（狙いと反応が戻る）`,
-                    `Suspect fatigue recovered ${fatigueBefore}→${fatigueAfter} (aim and reactions recover)`,
-                  ),
-                  tone: 'info' as const,
+                  text: t(`人質 1 名が退避し、電気が戻った（約束: 突入から ${cfg.powerLockSec} 秒は落とせない）`, `1 hostage out, power restored (promise: no cut for ${cfg.powerLockSec}s after breach)`),
+                  tone: 'good',
                 },
               ]
-            : []),
-          ...spend(-15, +20),
-        ];
+            : [
+                { text: t('犯人「足元を見やがって……」', 'Suspect: "Don\'t you dare squeeze me..."'), tone: 'them' },
+                { text: t('取引は拒否された', 'Trade refused'), tone: 'bad' },
+              ],
+      }),
+    },
+    // ---- 2. 水・食料 ----
+    {
+      id: 'swat_supplies',
+      axis: 'supplies',
+      icon: '🥪',
+      label: t('水・食料を差し入れ', 'Send Food & Water'),
+      desc: t('信頼を築き、玄関の受け取りで犯人の気配を掴む。ただし犯人は回復する', 'Build trust and spot who picks it up at the door — but they recover'),
+      lockedReason: lockedBy('trust', 'neg:trust'),
+      badges: () => [t('受け取りで 1 部屋の位置情報', 'Door pickup reveals a room')],
+      disabledReason: () => (suppliesSent ? t('差し入れはもう渡した', 'Supplies already sent') : null),
+      opening: () => [{ text: t('あなた「食料と水を玄関前に置く。誰も傷つけないでくれ」', 'You: "Leaving food and water by the front door. Don\'t hurt anyone."'), tone: 'me' }],
+      resolve: () => ({
+        fatigueTo: Math.min(ctx.fatigue(), ctx.supplyFatigue()),
+        d: { tension: -15, trust: 20 },
+        polarity: { fatigue: 'bad' },
+        compromise: true,
+        apply: () => {
+          suppliesSent = true;
+          for (const s of active()) s.adjustMorale(4);
+          const holder = active()[0];
+          if (holder) for (const id of roomsOf([holder])) leaked.add(id);
+          results.push(t('差し入れ', 'Supplies sent'));
+        },
+        lines: () => {
+          const holder = active()[0];
+          return [
+            { text: t('犯人「……わかった。変な真似はするなよ」', 'Suspect: "...Alright. Don\'t try anything funny."'), tone: 'them' },
+            ...(holder
+              ? [
+                  {
+                    text: t(`受け取りの気配: ${tRoomName(ctx.roomName(holder))}へ運び込んだ（突入時ミニマップに表示）`, `Pickup spotted: carried into ${tRoomName(ctx.roomName(holder))} (shown on the minimap at breach)`),
+                    tone: 'good' as const,
+                  },
+                ]
+              : []),
+            { text: t('犯人は休息と食事で回復した（狙いと反応が戻る）', 'They rested and ate (aim and reactions recover)'), tone: 'bad' },
+          ];
+        },
+      }),
+    },
+    // ---- 3. 医療品 ----
+    {
+      id: 'swat_medical_trade',
+      axis: 'medical',
+      icon: '⛑',
+      label: t('医療品と引き換えに人質解放', 'Medical Supplies for a Hostage'),
+      desc: t('人道的な取引なので信頼が低くても通りやすい。犯人に回復手段を与える', 'A humanitarian deal that lands even on low trust — but it gives them a way to heal'),
+      chance: medicalChance,
+      badges: () => [t('犯人に救急キット +1', 'Suspects get a medkit')],
+      warn: () => tensionWarn(8),
+      disabledReason: () => noHostage() ?? (medicalDone ? t('医療品はもう渡した', 'Already sent medical supplies') : null),
+      opening: () => [{ text: t('あなた「医療品を渡す。怪我人がいるなら手当てしてくれ。その代わり 1 人出してほしい」', 'You: "I\'ll send in medical supplies. Treat anyone hurt — and send one person out."'), tone: 'me' }],
+      resolve: (ok) => ({
+        d: ok ? { hostages: -1, medkits: 1, fatigue: -cfg.painkillerFatigue, tension: -5 } : { tension: 8 },
+        polarity: ok ? { hostages: 'good', medkits: 'bad', fatigue: 'bad' } : undefined,
+        compromise: ok,
+        apply: () => {
+          medicalDone = true;
+          if (!ok) return;
+          releaseOne();
+          suspectMedkits++;
+          results.push(t('医療品と引き換えに人質 1 名を解放', '1 hostage released for medical supplies'));
+        },
+        lines: () =>
+          ok
+            ? [
+                { text: t('犯人「……薬は助かる。1 人だけだ」', 'Suspect: "...The meds help. Just one."'), tone: 'them' },
+                { text: t(`人質 1 名が退避した（残り ${ctx.hostages().length} 名）。犯人は救急キットを手にした`, `1 hostage out (${ctx.hostages().length} left). The suspects now have a medkit`), tone: 'good' },
+              ]
+            : [
+                { text: t('犯人「薬で釣ろうってのか」', 'Suspect: "Trying to bribe me with pills?"'), tone: 'them' },
+                { text: t('取引は拒否された', 'Deal refused'), tone: 'bad' },
+              ],
+      }),
+    },
+    // ---- 4. 情報・盗聴 ----
+    {
+      id: 'swat_intel',
+      axis: 'intel',
+      requires: requireStage(1),
+      icon: '🕵',
+      label: t('内部の様子を聞き出す', 'Gather Interior Intel'),
+      desc: t('会話の背後の声から、抵抗を続ける犯人の人数と居場所を探る', 'Listen for background voices to learn how many resist and where'),
+      lockedReason: lockedBy('intel', 'neg:intel'),
+      chance: intelChance,
+      warn: () => tensionWarn(10),
+      disabledReason: () => (intelDone ? t('もう聞き出した', 'Already gathered') : null),
+      opening: () => [{ text: t('あなた「みんな無事か？ そっちには何人いるんだ？」', 'You: "Is everyone okay in there? How many of you are there?"'), tone: 'me' }],
+      resolve: (ok) => ({
+        d: ok ? { tension: 5 } : { tension: 10, trust: -5 },
+        apply: () => {
+          intelDone = true;
+          if (!ok) return;
+          for (const id of roomsOf(active())) leaked.add(id);
+          results.push(t('内部情報を入手', 'Interior intel gathered'));
+        },
+        lines: () => {
+          if (!ok)
+            return [
+              { text: t('犯人「何を探ってやがる」', 'Suspect: "What are you fishing for?"'), tone: 'them' },
+              { text: t('情報は得られなかった', 'No intel gained'), tone: 'bad' },
+            ];
+          const list = active();
+          const rooms = [...new Set(list.map((s) => tRoomName(ctx.roomName(s))))];
+          return [
+            { text: t('犯人「余計な詮索はするな……おい、窓から離れろ！」 — 背後の声を聞き取った', 'Suspect: "Stop snooping... Hey, get away from the window!" — Background voices overheard.'), tone: 'them' },
+            {
+              text: t(`情報: 抵抗を続ける犯人 ${list.length} 名 — ${rooms.join('、') || '不明'}（突入時ミニマップに表示）`, `Intel: ${list.length} active — ${rooms.join(', ') || 'Unknown'} (on the minimap at breach)`),
+              tone: 'good',
+            },
+          ];
+        },
+      }),
+    },
+    {
+      id: 'swat_bug',
+      axis: 'intel',
+      requires: requireStage(1),
+      icon: '📞',
+      label: t('スローフォン（盗聴器）を投入', 'Deliver a Bugged Throw Phone'),
+      lockedReason: lockedBy('bug', 'neg:intel'),
+      desc: t('専用電話に仕込んだ盗聴器で、突入中もその部屋の犯人をミニマップに映す', 'The bug in the phone keeps suspects in that room on your minimap during the breach'),
+      chance: bugChance,
+      warn: () => tensionWarn(20),
+      disabledReason: () =>
+        !ctx.bug ? t('盗聴器は使えない', 'No bug available') : bugTried ? t('スローフォンはもう渡した', 'Throw phone already delivered') : active().length === 0 ? t('電話を受け取る犯人がいない', 'No suspect to receive it') : null,
+      opening: () => [{ text: t('あなた「携帯の電池が心配だろう。玄関前に専用の電話を置く。これで話そう」', 'You: "Your battery won\'t last. I\'m leaving a dedicated phone by the door."'), tone: 'me' }],
+      resolve: (ok) => ({
+        d: ok ? { trust: 5 } : { tension: 20, trust: -15 },
+        apply: () => {
+          bugTried = true;
+          const holder = active()[0];
+          if (!holder) return;
+          if (ok) {
+            bugRoom = ctx.bug!.plant(holder);
+            bugRoomId = ctx.roomIdOf?.(holder) ?? null;
+            results.push(t(`盗聴器を設置（${bugRoom}）`, `Bug planted (${bugRoom})`));
+          } else {
+            bugDiscovered = true;
+          }
+        },
+        lines: () =>
+          ok
+            ? [
+                { text: t('犯人「……鳴ったら出てやる」', 'Suspect: "...I\'ll pick up when it rings."'), tone: 'them' },
+                { text: t(`盗聴器が作動: ${bugRoom}の会話が聞こえる`, `Bug live: you can hear ${bugRoom}`), tone: 'good' },
+              ]
+            : [
+                { text: t('犯人「なんだこれは……盗聴器じゃねえか！ ふざけやがって！」', 'Suspect: "What\'s this... a bug?! You think I\'m stupid?!"'), tone: 'them' },
+                { text: t('盗聴器が見つかった: 信頼が大きく低下', 'Bug discovered: trust took a big hit'), tone: 'bad' },
+              ],
+      }),
+    },
+    // ---- 5. 時間と準備 ----
+    {
+      id: 'swat_listen',
+      axis: 'time',
+      icon: '👂',
+      label: t('傾聴・共感（アクティブリスニング）', 'Active Listening'),
+      desc: t('要求に触れず気持ちを言葉にして返す。信頼は積めるが、その間も犯人は備える', 'Reflect their feelings back. Builds trust — while they keep fortifying'),
+      lockedReason: undefined,
+      disabledReason: () => null,
+      opening: () => [
+        {
+          text: t(
+            `あなた「${pick(['……ずいぶん追い詰められているように聞こえる', '誰もあんたの話を聞いてこなかったんだな', 'こうなるまでに、何があったのか聞かせてくれ'])}」`,
+            `You: "${pick(["Sounds like you're feeling cornered.", "Seems like nobody's been listening to you.", 'Tell me what happened that led to this.'])}"`,
+          ),
+          tone: 'me',
+        },
+      ],
+      resolve: () => {
+        const before = stage();
+        const gain = listenGain();
+        return {
+          d: { tension: -8, trust: gain },
+          apply: () => {
+            listens++;
+          },
+          lines: () => [
+            { text: t(`犯人「${pick(['……ああ、そうだよ。誰も聞きやしねえ', 'あんたに何がわかる……いや、少しはわかるのか'])}」`, `Suspect: "${pick(['...Yeah. Nobody ever listens.', 'What do you know... well, maybe you get it.'])}"`), tone: 'them' },
+            ...(stage() > before ? [{ text: t(`段階が「${stageName(stage())}」に上がった`, `Stairway advanced to "${stageName(stage())}"`), tone: 'good' as const }] : []),
+          ],
+        };
       },
     },
     {
-      group: 'ask',
+      id: 'swat_release',
+      axis: 'time',
       requires: requireStage(2),
       icon: '🧍',
       label: t('人質の解放を要求', 'Demand Hostage Release'),
-      desc: t(
-        '解放された人質は保護として加点。信頼が高く緊張が低いほど成功しやすい',
-        'Released hostages count as secured for bonus points. High trust and low tension improve odds.',
-      ),
+      desc: t('積んだ信頼を使って 1 人出させる。信頼が高く緊張が低いほど通る', 'Spend the trust you built to get one out. High trust, low tension'),
+      lockedReason: lockedBy('release_hostage', 'neg:release_hostage'),
       chance: releaseChance,
-      effects: () => ({
-        gain: [t('人質 1名 救出', 'Rescue 1 Hostage')],
-        cost: [t('緊張 +5', 'Tension +5'), t('信頼 -10', 'Trust -10')],
-        fail: [t('緊張 +15', 'Tension +15'), t('信頼 -5', 'Trust -5')],
-        warn: tensionWarn(15),
-      }),
-      disabledReason: () => (ctx.hostages().length === 0 ? t('解放を求める人質がいない', 'No hostages to release') : null),
-      run: () => {
-        const chance = releaseChance();
-        const lines: NegotiationLine[] = [
-          {
-            text: t(
-              'あなた「誠意を見せてくれ。せめて 1 人、人質を解放してほしい」',
-              'You: "Show us good faith. Let at least one hostage walk out."',
-            ),
-            tone: 'me',
-          },
-        ];
-        if (Math.random() < chance) {
-          const h = ctx.hostages()[0]!;
-          ctx.releaseHostage(h);
+      badges: () => [t('信頼を使う', 'Spends trust')],
+      warn: () => tensionWarn(15),
+      disabledReason: noHostage,
+      opening: () => [{ text: t('あなた「誠意を見せてくれ。せめて 1 人、人質を解放してほしい」', 'You: "Show us good faith. Let at least one hostage walk out."'), tone: 'me' }],
+      resolve: (ok) => ({
+        d: ok ? { hostages: -1, tension: 5, trust: -10 } : { tension: 15, trust: -5 },
+        polarity: ok ? { hostages: 'good' } : undefined,
+        apply: () => {
+          if (!ok) return;
+          releaseOne();
           results.push(t('人質 1 名を解放', '1 hostage released'));
-          lines.push({
-            text: t('犯人「……1 人だけだ。出ていけ」', 'Suspect: "...Just one. Get out of here."'),
-            tone: 'them',
-          });
-          lines.push({
-            text: t(
-              `人質 1 名が建物から退避した（残り ${ctx.hostages().length} 名）`,
-              `1 hostage evacuated the building (${ctx.hostages().length} remaining)`,
-            ),
-            tone: 'good',
-          });
-          return [...lines, ...spend(+5, -10)];
-        }
-        lines.push({
-          text: t('犯人「調子に乗るな。人質は渡さねえ」', 'Suspect: "Don\'t push your luck. Nobody\'s leaving."'),
-          tone: 'them',
-        });
-        lines.push({
-          text: t('要求は拒否された（緊張 +15）', 'Demand refused (Tension +15)'),
-          tone: 'bad',
-        });
-        return [...lines, ...spend(+15, -5)];
-      },
-    },
-    {
-      group: 'ask',
-      requires: requireStage(1),
-      icon: '💡',
-      label: t('電気の復旧と引き換えに解放', 'Trade Power for a Hostage'),
-      desc: t(
-        '止めた電気を交換材料にする（見返り型の取引）。相手が欲しいものを渡すので、ふつうの解放要求より通りやすい。成功すると電気は戻る',
-        'Use the cut power as a bargaining chip (quid pro quo). Since you give them something they want, it lands easier than a plain release demand. On success the power comes back.',
-      ),
-      chance: powerTradeChance,
-      effects: () => ({
-        gain: [t('人質 1名 救出', 'Rescue 1 Hostage'), t('緊張 -10', 'Tension -10'), t('信頼 +5', 'Trust +5')],
-        cost: [t('電気が戻る（暗闇の優位を失う）', 'Power returns (lose the dark)')],
-        fail: [t('緊張 +10', 'Tension +10')],
-        warn: tensionWarn(10),
+        },
+        lines: () =>
+          ok
+            ? [
+                { text: t('犯人「……1 人だけだ。出ていけ」', 'Suspect: "...Just one. Get out of here."'), tone: 'them' },
+                { text: t(`人質 1 名が建物から退避した（残り ${ctx.hostages().length} 名）`, `1 hostage evacuated (${ctx.hostages().length} remaining)`), tone: 'good' },
+              ]
+            : [
+                { text: t('犯人「調子に乗るな。人質は渡さねえ」', 'Suspect: "Don\'t push your luck. Nobody\'s leaving."'), tone: 'them' },
+                { text: t('要求は拒否された', 'Demand refused'), tone: 'bad' },
+              ],
       }),
-      disabledReason: () =>
-        !power
-          ? t('電源は操作できない', 'Power cannot be controlled')
-          : power.utilityOn()
-            ? t('先に電気を止める必要がある', 'Cut the power first')
-            : ctx.hostages().length === 0
-              ? t('解放を求める人質がいない', 'No hostages to release')
-              : null,
-      run: () => {
-        const chance = powerTradeChance();
-        const lines: NegotiationLine[] = [
-          {
-            text: t(
-              'あなた「電気を戻してほしいなら、まず 1 人出してくれ。それが条件だ」',
-              'You: "You want the power back? Send one person out first. That\'s the deal."',
-            ),
-            tone: 'me',
-          },
-        ];
-        if (Math.random() < chance) {
-          const h = ctx.hostages()[0]!;
-          ctx.releaseHostage(h);
-          power!.restoreUtility();
-          results.push(t('電気と引き換えに人質 1 名を解放', '1 hostage released for power'));
-          lines.push(
-            { text: t('犯人「……わかった。1 人出す。電気を戻せ」', 'Suspect: "...Fine. One walks. Turn the power on."'), tone: 'them' },
-            {
-              text: t(
-                `人質 1 名が退避し、電気が戻った（残り ${ctx.hostages().length} 名）`,
-                `1 hostage evacuated and power restored (${ctx.hostages().length} remaining)`,
-              ),
-              tone: 'good',
-            },
-          );
-          return [...lines, ...spend(-10, +5)];
-        }
-        lines.push(
-          { text: t('犯人「足元を見やがって……」', 'Suspect: "Don\'t you dare squeeze me..."'), tone: 'them' },
-          { text: t('取引は拒否された（緊張 +10）', 'Trade refused (Tension +10)'), tone: 'bad' },
-        );
-        return [...lines, ...spend(+10, 0)];
-      },
     },
+    // ---- 6. 心理戦・圧力 ----
     {
-      group: 'ask',
+      id: 'swat_persuade',
+      axis: 'pressure',
       requires: requireStage(3),
       icon: '🏳',
       label: t('投降を説得', 'Persuade to Surrender'),
-      desc: t(
-        '最も弱気な犯人がその場で投降する（突入後に拘束が必要）。信頼が高く、犯人の士気が低いほど成功しやすい',
-        'The lowest-morale suspect surrenders on the spot (still needs cuffing after breach). High trust and low suspect morale help.',
-      ),
+      desc: t('最も弱気な犯人がその場で投降する（突入後に拘束が必要）', 'The shakiest suspect gives up on the spot (still needs cuffing)'),
+      lockedReason: lockedBy('persuade_surrender', 'neg:persuade_surrender'),
       chance: () => {
         const target = persuadeTarget();
         return target ? persuadeChance(target) : 0;
       },
-      effects: () => ({
-        gain: [t('犯人 1名 投降', '1 Suspect Surrenders')],
-        cost: [t('緊張 +10', 'Tension +10')],
-        fail: [t('緊張 +10', 'Tension +10'), t('信頼 -5', 'Trust -5')],
-        warn: tensionWarn(10),
-      }),
+      warn: () => tensionWarn(10),
       disabledReason: () => (active().length === 0 ? t('説得できる犯人がいない', 'No active suspects left') : null),
-      run: () => {
-        const target = persuadeTarget()!;
-        const chance = persuadeChance(target);
-        const lines: NegotiationLine[] = [
-          {
-            text: t(
-              'あなた「今ならまだやり直せる。武器を置いて出てきてくれ」',
-              'You: "It\'s not too late. Drop your weapon and come out."',
-            ),
-            tone: 'me',
-          },
-        ];
-        if (Math.random() < chance && target.forceSurrender()) {
-          results.push(t('犯人 1 名が投降', '1 suspect surrendered'));
-          lines.push({
-            text: t('犯人の一人「……もう嫌だ。俺は降りる」', 'A Suspect: "...I can\'t do this anymore. I\'m out."'),
-            tone: 'them',
-          });
-          const room = tRoomName(ctx.roomName(target));
-          lines.push({
-            text: t(
-              `犯人 1 名が投降した（${room}で拘束待ち）`,
-              `1 suspect surrendered (awaiting arrest in ${room})`,
-            ),
-            tone: 'good',
-          });
-          return [...lines, ...spend(+10, 0)];
-        }
-        lines.push({
-          text: t('犯人「説教は聞き飽きた」', 'Suspect: "Save the lecture."'),
-          tone: 'them',
-        });
-        lines.push({
-          text: t('説得は失敗した（緊張 +10 / 信頼 -5）', 'Persuasion failed (Tension +10 / Trust -5)'),
-          tone: 'bad',
-        });
-        return [...lines, ...spend(+10, -5)];
-      },
-    },
-    {
-      group: 'ask',
-      requires: requireStage(1),
-      icon: '🕵',
-      label: t('内部の様子を聞き出す', 'Gather Interior Intel'),
-      lockedReason:
-        ctx.unlockedCards?.intel === false ? t(`SWAT Lv.${unlockLevel('swat', 'neg:intel')} で解放`, `Unlocks at SWAT Lv.${unlockLevel('swat', 'neg:intel')}`) : undefined,
-      desc: t(
-        '会話の背後の声から、抵抗を続ける犯人の人数と居場所を探る',
-        'Listen for background voices to estimate active suspect count and locations.',
-      ),
-      chance: intelChance,
-      effects: () => ({
-        gain: [t('犯人の人数・居場所', 'Suspect Count & Rooms')],
-        cost: [t('緊張 +5', 'Tension +5')],
-        fail: [t('緊張 +10', 'Tension +10'), t('信頼 -5', 'Trust -5')],
-        warn: tensionWarn(10),
+      opening: () => [{ text: t('あなた「今ならまだやり直せる。武器を置いて出てきてくれ」', 'You: "It\'s not too late. Drop your weapon and come out."'), tone: 'me' }],
+      resolve: (ok) => ({
+        d: ok ? { tension: 10 } : { tension: 10, trust: -5 },
+        apply: () => {
+          if (!ok) return;
+          const target = persuadeTarget();
+          if (target?.forceSurrender()) {
+            surrendered.push(target.id);
+            results.push(t('犯人 1 名が投降', '1 suspect surrendered'));
+          }
+        },
+        lines: () =>
+          ok
+            ? [
+                { text: t('犯人の一人「……もう嫌だ。俺は降りる」', 'A suspect: "...I can\'t do this anymore. I\'m out."'), tone: 'them' },
+                { text: t('犯人 1 名が投降した（突入後に拘束）', '1 suspect surrendered (cuff after breach)'), tone: 'good' },
+              ]
+            : [
+                { text: t('犯人「説教は聞き飽きた」', 'Suspect: "Save the lecture."'), tone: 'them' },
+                { text: t('説得は失敗した', 'Persuasion failed'), tone: 'bad' },
+              ],
       }),
-      disabledReason: () => null,
-      run: () => {
-        const chance = intelChance();
-        const lines: NegotiationLine[] = [
-          {
-            text: t(
-              'あなた「みんな無事か？ そっちには何人いるんだ？」',
-              'You: "Is everyone okay in there? How many of you are there?"',
-            ),
-            tone: 'me',
-          },
-        ];
-        if (Math.random() < chance) {
-          const list = active();
-          const rooms = [...new Set(list.map((s) => tRoomName(ctx.roomName(s))))];
-          results.push(t('内部情報を入手', 'Interior intel gathered'));
-          lines.push({
-            text: t(
-              '犯人「余計な詮索はするな……おい、窓から離れろ！」 — 背後の声を聞き取った',
-              'Suspect: "Stop snooping... Hey, get away from the window!" — Background voices overheard.',
-            ),
-            tone: 'them',
-          });
-          lines.push({
-            text: t(
-              `情報: 抵抗を続ける犯人 ${list.length} 名。気配がある場所 — ${rooms.join('、') || '不明'}`,
-              `Intel: ${list.length} active suspects. Movement detected in — ${rooms.join(', ') || 'Unknown'}`,
-            ),
-            tone: 'good',
-          });
-          return [...lines, ...spend(+5, 0)];
-        }
-        lines.push({
-          text: t('犯人「何を探ってやがる」', 'Suspect: "What are you fishing for?"'),
-          tone: 'them',
-        });
-        lines.push({
-          text: t('情報は得られなかった（緊張 +10）', 'No intel gained (Tension +10)'),
-          tone: 'bad',
-        });
-        return [...lines, ...spend(+10, -5)];
-      },
     },
     {
-      group: 'press',
-      requires: requireStage(1),
-      icon: '📞',
-      label: t('スローフォンを投げ入れる（盗聴器入り）', 'Deliver a Bugged Throw Phone'),
-      desc: t(
-        '「この電話で話そう」と専用電話を渡す。中の盗聴器で、突入中もその部屋にいる犯人がミニマップに映る。見つかると信頼を大きく失う',
-        '"Let\'s talk on this line." The hidden bug keeps suspects in that room on your minimap during the breach. If they find it, trust takes a big hit.',
-      ),
-      chance: bugChance,
-      effects: () => ({
-        gain: [t('盗聴: 突入中、その部屋の犯人を常時表示', 'Bug: suspects in that room stay on the minimap'), t('信頼 +5', 'Trust +5')],
-        fail: [t('盗聴器が見つかる', 'Bug discovered'), t('緊張 +20', 'Tension +20'), t('信頼 -15', 'Trust -15')],
-        warn: tensionWarn(20),
-      }),
-      disabledReason: () =>
-        !ctx.bug
-          ? t('盗聴器は使えない', 'No bug available')
-          : bugTried
-            ? t('スローフォンはもう渡した', 'Throw phone already delivered')
-            : active().length === 0
-              ? t('電話を受け取る犯人がいない', 'No suspect to receive it')
-              : null,
-      run: () => {
-        bugTried = true;
-        const chance = bugChance();
-        const lines: NegotiationLine[] = [
-          {
-            text: t(
-              'あなた「携帯の電池が心配だろう。玄関前に専用の電話を置く。これで話そう」',
-              'You: "Your phone battery won\'t last. I\'m leaving a dedicated phone by the door. Let\'s use that."',
-            ),
-            tone: 'me',
-          },
-        ];
-        const holder = active()[0]!;
-        if (Math.random() < chance) {
-          bugRoom = ctx.bug!.plant(holder);
-          results.push(t(`盗聴器を設置（${bugRoom}）`, `Bug planted (${bugRoom})`));
-          lines.push(
-            { text: t('犯人「……鳴ったら出てやる」', 'Suspect: "...I\'ll pick up when it rings."'), tone: 'them' },
-            {
-              text: t(`盗聴器が作動: ${bugRoom}の会話が聞こえる`, `Bug live: you can hear everything in ${bugRoom}`),
-              tone: 'good',
-            },
-          );
-          return [...lines, ...spend(0, +5)];
-        }
-        lines.push(
-          { text: t('犯人「なんだこれは……盗聴器じゃねえか！ ふざけやがって！」', 'Suspect: "What\'s this... a bug?! You think I\'m stupid?!"'), tone: 'them' },
-          { text: t('盗聴器が見つかった（緊張 +20 / 信頼 -15）', 'Bug discovered (Tension +20 / Trust -15)'), tone: 'bad' },
-        );
-        return [...lines, ...spend(+20, -15)];
-      },
-    },
-    {
-      group: 'press',
-      icon: '🔌',
-      label: t('電気を止める', 'Cut the Power'),
-      desc: t(
-        '電力会社に建物の電気を止めさせる。冷房もテレビも止まり、犯人は消耗する。止めた電気は人質解放の交換材料になる。ただし突入まで暗いままだと犯人は暗闇に慣れ、最初からライトを点けて待ち構える',
-        'Have the utility kill the building\'s power. No AC, no TV: suspects wear down, and the power becomes a chip to trade for hostages. But if it stays dark until the breach, they adapt and wait with flashlights already on.',
-      ),
-      effects: () => ({
-        gain: [
-          t(`犯人の消耗 +15（${Math.round(ctx.fatigue())}→${Math.min(100, Math.round(ctx.fatigue()) + 15)}）`, `Suspect Fatigue +15 (${Math.round(ctx.fatigue())}→${Math.min(100, Math.round(ctx.fatigue()) + 15)})`),
-          t('「電気と引き換えに解放」が使える', 'Unlocks "Trade Power for a Hostage"'),
-        ],
-        cost: [t('緊張 +12', 'Tension +12'), t('信頼 -8', 'Trust -8'), t('暗いまま突入すると犯人はライトで待ち構える', 'Dark until breach: they wait with lights on')],
-        warn: tensionWarn(12),
-      }),
-      disabledReason: () =>
-        !power ? t('電源は操作できない', 'Power cannot be controlled') : !power.utilityOn() ? t('電気はもう止めてある', 'Power is already cut') : null,
-      run: () => {
-        power!.cutUtility();
-        const before = Math.round(ctx.fatigue());
-        ctx.setFatigue(ctx.fatigue() + 15);
-        results.push(t('電気を止めた', 'Power cut'));
-        return [
-          {
-            text: t('あなた（無線）「電力会社へ。建物の電気を止めてくれ」', 'You (radio): "Utility, kill the power to the building."'),
-            tone: 'me',
-          },
-          {
-            text: t('犯人「おい、電気が消えたぞ！ 何しやがった！」', 'Suspect: "Hey, the lights went out! What did you do?!"'),
-            tone: 'them',
-          },
-          {
-            text: t(
-              `停電: 犯人の消耗 ${before}→${Math.round(ctx.fatigue())} / 緊張 +12 / 信頼 -8`,
-              `Blackout: Suspect fatigue ${before}→${Math.round(ctx.fatigue())} / Tension +12 / Trust -8`,
-            ),
-            tone: 'info',
-          },
-          ...spend(+12, -8),
-        ];
-      },
-    },
-    {
-      group: 'press',
+      id: 'swat_ultimatum',
+      axis: 'pressure',
       icon: '⚡',
       label: t('最後通告（威圧）', 'Ultimatum (Intimidate)'),
-      lockedReason:
-        ctx.unlockedCards?.ultimatum === false ? t(`SWAT Lv.${unlockLevel('swat', 'neg:ultimatum')} で解放`, `Unlocks at SWAT Lv.${unlockLevel('swat', 'neg:ultimatum')}`) : undefined,
-      desc: t(
-        '全犯人を動揺させ、突入時に投降しやすくする。緊張が大きく上がるので使いどころに注意',
-        'Rattle all suspects so they surrender more easily during breach. Spikes tension sharply — use with care.',
-      ),
-      effects: () => ({
-        gain: [t('全犯人の士気 -15', 'All Suspect Morale -15')],
-        cost: [t('緊張 +30', 'Tension +30'), t('信頼 -10', 'Trust -10')],
-        warn: tensionWarn(30),
-      }),
+      desc: t('全犯人を動揺させ投降しやすくする。人質に危害が及ぶ危険が跳ね上がる', 'Rattle them all toward surrender — but the risk to hostages spikes'),
+      lockedReason: lockedBy('ultimatum', 'neg:ultimatum'),
+      badges: () => [t('犯人の士気 −15', 'Suspect morale −15')],
+      warn: () => tensionWarn(30),
       disabledReason: () => null,
-      run: () => {
-        for (const s of active()) s.adjustMorale(-15);
-        ultimatums++;
-        results.push(t('最後通告で犯人の士気低下', 'Ultimatum lowered suspect morale'));
-        return [
-          {
-            text: t(
-              'あなた「建物は完全に包囲した。10 分以内に出てこなければ突入する」',
-              'You: "The building is completely surrounded. Come out in 10 minutes or we breach."',
-            ),
-            tone: 'me',
-          },
-          {
-            text: t(
-              '犯人「脅しやがって……！」 — 動揺が伝わってくる',
-              'Suspect: "Don\'t threaten me...!" — You hear panic in their voice.',
-            ),
-            tone: 'them',
-          },
-          {
-            text: t('犯人の士気 -15 / 緊張 +30', 'Suspect Morale -15 / Tension +30'),
-            tone: 'info',
-          },
-          ...spend(+30, -10),
-        ];
-      },
+      opening: () => [{ text: t('あなた「建物は完全に包囲した。10 分以内に出てこなければ突入する」', 'You: "The building is surrounded. Come out in 10 minutes or we breach."'), tone: 'me' }],
+      resolve: () => ({
+        d: { tension: 30, trust: -10 },
+        apply: () => {
+          for (const s of active()) s.adjustMorale(-15);
+          ultimatums++;
+          results.push(t('最後通告で犯人の士気低下', 'Ultimatum lowered suspect morale'));
+        },
+        lines: () => [{ text: t('犯人「脅しやがって……！」 — 動揺が伝わってくる', 'Suspect: "Don\'t threaten me...!" — You hear panic in their voice.'), tone: 'them' }],
+      }),
     },
   ];
+
+  const engine = new NegotiationEngine(
+    {
+      stats: ['tension', 'trust', 'fatigue', 'hostages', 'prepSeconds', 'medkits'],
+      get: (k) =>
+        k === 'tension'
+          ? tension
+          : k === 'trust'
+            ? trust
+            : k === 'fatigue'
+              ? ctx.fatigue()
+              : k === 'hostages'
+                ? ctx.hostages().length
+                : k === 'prepSeconds'
+                  ? suspectPrep
+                  : k === 'medkits'
+                    ? suspectMedkits
+                    : 0,
+      add: (k, d) => {
+        if (k === 'tension') tension = clamp(tension + d, 0, 100);
+        else if (k === 'trust') trust = clamp(trust + d, 0, 100);
+        else if (k === 'fatigue') ctx.setFatigue(ctx.fatigue() + d);
+        else if (k === 'prepSeconds') suspectPrep = Math.max(0, suspectPrep + d);
+        // hostages / medkits は副作用で変わる
+      },
+      bounds: (k) => (k === 'hostages' || k === 'prepSeconds' || k === 'medkits' ? [0, Infinity] : k === 'morale' ? [0, 0] : [0, 100]),
+      polarity: (k, d) => {
+        if (d === 0) return 'neutral';
+        if (k === 'tension' || k === 'prepSeconds' || k === 'medkits') return d > 0 ? 'bad' : 'good';
+        if (k === 'fatigue') return d > 0 ? 'good' : 'bad';
+        if (k === 'hostages') return d < 0 ? 'good' : 'neutral';
+        return d > 0 ? 'good' : 'bad';
+      },
+      utilityOn: () => power?.utilityOn() ?? true,
+      postTurn: (s, utility, real, pol) => {
+        const lines: NegotiationLine[] = [];
+        if (s.tension >= 100) {
+          const h = ctx.hostages()[0];
+          if (s.hostages > 0) {
+            s.hostages -= 1;
+            pol.hostages = 'bad';
+          }
+          if (real && !broken) {
+            broken = true;
+            if (h) {
+              ctx.executeHostage(h);
+              executed.push(h.id);
+              results.push(t('人質 1 名が殺害された', '1 hostage executed'));
+              lines.push(
+                { text: t('犯人「もう我慢ならねえ！」 — 銃声が響いた', 'Suspect: "I\'ve had enough!" — A gunshot rings out.'), tone: 'them' },
+                { text: t('交渉決裂: 人質 1 名が殺害された。直ちに突入せよ', 'Talks broke down: a hostage was executed. Breach now!'), tone: 'bad', critical: true },
+              );
+            } else {
+              lines.push({ text: t('交渉決裂: 犯人が通話を切った', 'Talks broke down: the suspect hung up.'), tone: 'bad', critical: true });
+            }
+          }
+        }
+        if (real) notifyOutcome();
+        return { utility, lines };
+      },
+      natural: (s) => {
+        s.prepSeconds += cfg.suspectPrepPerTurn;
+      },
+      isBroken: () => broken,
+    },
+    cfg,
+  );
+  const options = cards.map((c) => toOption(engine, c));
 
   return {
     title: t('突入前交渉 — 立てこもり犯との通話', 'Pre-Assault Negotiation — Call with Suspects'),
     subtitle: t(
-      '突入前に電話で犯人と交渉できる。信頼を築けば人質の解放や投降を引き出せ、威圧すれば突入時に降伏させやすくなる。犯人の緊張が限界を超えると人質が殺害される。',
-      'Negotiate by phone before breaching. Build trust to free hostages or persuade surrenders, or intimidate to weaken morale. If tension hits 100, a hostage is executed.',
+      `籠城 ${ctx.siegeHour()} 時間目の終盤交渉。長引くほど室内は消耗し（通電 +${cfg.fatiguePerTurn} / 停電 +${cfg.fatiguePerTurnBlackout}）、犯人の準備も進む。緊張が限界を超えると人質が殺害される。`,
+      `Late-stage talks, hour ${ctx.siegeHour()} of the siege. The longer it drags, the more drained they get (+${cfg.fatiguePerTurn} powered / +${cfg.fatiguePerTurnBlackout} blackout) — and the more they fortify. If tension hits 100, a hostage dies.`,
     ),
     intro: [
       {
-        text: t(
-          '犯人「誰だ！ 近づいたら人質を撃つぞ！」',
-          'Suspect: "Who is this?! Come any closer and I shoot the hostages!"',
-        ),
+        text: t(`犯人「……また、あんたか。${ctx.siegeHour()} 時間も同じ話ばっかりだ」`, `Suspect: "...You again. ${ctx.siegeHour()} hours of the same talk."`),
         tone: 'them',
-      },
-      {
-        text: t(
-          `状況: 籠城 ${ctx.siegeHour()} 時間目 / 犯人の消耗 ${Math.round(ctx.fatigue())} / 人質 ${ctx.hostages().length} 名`,
-          `Status: Hour ${ctx.siegeHour()} of siege / Suspect Fatigue ${Math.round(ctx.fatigue())} / ${ctx.hostages().length} Hostages`,
-        ),
-        tone: 'info',
       },
     ],
     meters: () => [
       {
+        stat: 'tension',
         label: t('犯人の緊張', 'Suspect Tension'),
         value: tension,
         max: 100,
         color: tension < 50 ? '#5cd67d' : tension < 80 ? '#f2c14e' : '#ff5555',
-        hint: t('100 で人質が殺害され交渉決裂', 'At 100: hostage executed & talks break down'),
+        hint: t('100 で人質が殺害され交渉決裂', 'At 100: a hostage is executed & talks break down'),
       },
       {
-        label: t(`犯人の消耗（${ctx.siegeHour()} 時間目）`, `Suspect Fatigue (Hour ${ctx.siegeHour()})`),
+        stat: 'fatigue',
+        label: t(`室内の消耗（${ctx.siegeHour()} 時間目）`, `Fatigue Inside (Hour ${ctx.siegeHour()})`),
         value: ctx.fatigue(),
         max: 100,
         color: FATIGUE_COLORS[ctx.fatigueTier()],
         text: `${Math.round(ctx.fatigue())}`,
-        compact: true,
-        hint: t(
-          '高いほど犯人の反応が鈍く狙いが粗い。食料・水の差し入れで回復する（手強くなる）。電気を止めると上がる',
-          'Higher fatigue means slower reactions and worse aim. Food & water restore it (making them tougher). Cutting power raises it.',
-        ),
+        hint: t('高いほど犯人の反応が鈍く狙いが粗い。差し入れで回復、停電で加速', 'Higher = slower reactions, worse aim. Food restores it; a blackout speeds it up'),
       },
       ...(ctx.alertCfg
         ? [
@@ -1598,21 +1646,39 @@ export function buildSwatNegotiation(ctx: SwatNegotiationContext): NegotiationSc
               max: 100,
               color: alertForecast() < 30 ? '#5cd67d' : alertForecast() < 50 ? '#f2c14e' : '#ff7a45',
               text: `${alertForecast()}`,
-              hint: t(
-                '突入時点の容疑者の警戒度の下限。威圧・高い緊張で上がり、信頼構築・低い緊張で下がる。高いと待ち伏せ・人質盾・脅迫が起こりやすい',
-                'Starting floor of suspect alert. Intimidation and high tension raise it; trust and calm lower it. High alert means ambushes, human shields and execution threats.',
-              ),
+              hint: t('突入時点の警戒度の下限。高いと待ち伏せ・人質盾・脅迫が起こりやすい', 'Alert floor at breach. High = ambushes, shields and threats'),
             },
           ]
         : []),
       {
+        stat: 'hostages',
+        compact: true,
         label: t('人質', 'Hostages'),
         value: ctx.hostages().length,
         max: Math.max(1, ctx.hostages().length),
         color: '#f2a65a',
         text: t(`${ctx.hostages().length} 名`, `${ctx.hostages().length}`),
-        compact: true,
         hint: t('救出できれば加点', 'Bonus points for each hostage rescued'),
+      },
+      {
+        stat: 'prepSeconds',
+        compact: true,
+        label: t('犯人の準備', 'Suspect Prep'),
+        value: suspectPrep,
+        max: 180,
+        color: '#ffb36b',
+        text: t(`${Math.round(suspectPrep)} 秒`, `${Math.round(suspectPrep)}s`),
+        hint: t(`交渉が長引くほど進む。${cfg.prepSecPerTrap} 秒ごとにドアの罠が 1 つ増える`, `Grows as talks drag on. Every ${cfg.prepSecPerTrap}s adds a door trap`),
+      },
+      {
+        stat: 'medkits',
+        compact: true,
+        label: t('犯人の救急キット', 'Suspect Medkits'),
+        value: suspectMedkits,
+        max: 3,
+        color: '#ff9a9a',
+        text: `${suspectMedkits}`,
+        hint: t('負傷した犯人が使って立ち直る', 'Wounded suspects use them to recover'),
       },
     ],
     ladder: () => {
@@ -1620,6 +1686,8 @@ export function buildSwatNegotiation(ctx: SwatNegotiationContext): NegotiationSc
       const cur = BCSM_STEPS[i]!;
       const next = BCSM_STEPS[i + 1];
       return {
+        stat: 'trust',
+        value: trust,
         title: t(`信頼 ${Math.round(trust)} — 行動変化の階段`, `Trust ${Math.round(trust)} — Behavioral Change Stairway`),
         steps: BCSM_STEPS.map((st) => ({ label: t(st.ja, st.en), hint: t(st.hintJa, st.hintEn) })),
         index: i,
@@ -1627,20 +1695,22 @@ export function buildSwatNegotiation(ctx: SwatNegotiationContext): NegotiationSc
         note: next
           ? t(
               `いま: ${t(cur.hintJa, cur.hintEn)}。次の「${t(next.ja, next.en)}」まで信頼あと ${Math.ceil(next.at - trust)}。段階を飛ばした要求は成功率 ×${BCSM_SKIP_MUL}`,
-              `Now: ${cur.hintEn}. ${Math.ceil(next.at - trust)} more trust to "${next.en}". Requests that skip steps: odds ×${BCSM_SKIP_MUL}`,
+              `Now: ${cur.hintEn}. ${Math.ceil(next.at - trust)} more trust to "${next.en}". Skipping steps: odds ×${BCSM_SKIP_MUL}`,
             )
           : t(cur.hintJa, cur.hintEn),
       };
     },
-    turnsLeft: () => (broken ? 0 : turns),
+    turnsLeft: () => (broken ? 0 : MAX_TURNS - engine.turnsUsed),
+    turn: () => engine.turnsUsed + 1,
     maxTurns: MAX_TURNS,
     isOver: () => broken,
     options,
-    groups: [
-      { id: 'talk', label: t('🤝 対話', '🤝 TALK'), hint: t('信頼を積んで段階を上げる', 'Build trust and climb the stairway') },
-      { id: 'ask', label: t('🎯 要求', '🎯 ASK'), hint: t('段階が足りないと成功率が下がる', 'Low odds if you skip steps') },
-      { id: 'press', label: t('🔧 圧力と仕掛け', '🔧 PRESSURE & TRICKS'), hint: t('緊張が上がる。突入を有利にする', 'Raises tension, sets up the breach') },
-    ],
+    groups: axisGroups('swat'),
+    previewAction: (id) => {
+      const c = cards.find((x) => x.id === id);
+      return c ? engine.preview(c) : null;
+    },
+    lastResult: () => engine.lastResult,
     plan: {
       title: t('突入プラン', 'BREACH PLAN'),
       items: () => {
@@ -1649,30 +1719,16 @@ export function buildSwatNegotiation(ctx: SwatNegotiationContext): NegotiationSc
           const room = power.panelRoom();
           items.push(
             !power.utilityOn()
-              ? {
-                  icon: '🌑',
-                  label: t('電源', 'Power'),
-                  value: t('停電中 — 犯人は暗闇に慣れ、ライトを点けて待つ', 'Off — suspects adapt and wait with lights on'),
-                  tone: 'warn',
-                }
-              : power.breachBlackout()
-                ? {
-                    icon: '🌑',
-                    label: t('電源', 'Power'),
-                    value: t('突入と同時に停電 — 犯人は不意を突かれる', 'Cut at breach — catches them off guard'),
-                    tone: 'good',
-                  }
-                : { icon: '💡', label: t('電源', 'Power'), value: t('通電したまま突入', 'Breach with lights on'), tone: 'info' },
+              ? { icon: '🌑', label: t('電源', 'Power'), value: t('停電中 — 犯人は暗闇に慣れ、ライトを点けて待つ', 'Off — they adapt and wait with lights on'), tone: 'warn' }
+              : powerPromised
+                ? { icon: '🔒', label: t('約束', 'Promise'), value: t(`突入から ${cfg.powerLockSec} 秒は電源を落とせない`, `No power cut for ${cfg.powerLockSec}s after breach`), tone: 'info' }
+                : power.breachBlackout()
+                  ? { icon: '🌑', label: t('電源', 'Power'), value: t('突入と同時に停電 — 不意を突く', 'Cut at breach — catches them off guard'), tone: 'good' }
+                  : { icon: '💡', label: t('電源', 'Power'), value: t('通電したまま突入', 'Breach with lights on'), tone: 'info' },
           );
-          if (room) {
-            items.push({
-              icon: '🔌',
-              label: t('配電盤', 'Breaker'),
-              value: t(`${room}（犯人も操作できる）`, `${room} (suspects can use it too)`),
-              tone: 'info',
-            });
-          }
+          if (room) items.push({ icon: '🔌', label: t('配電盤', 'Breaker'), value: t(`${room}（犯人も操作できる）`, `${room} (suspects can use it too)`), tone: 'info' });
         }
+        if (leaked.size > 0) items.push({ icon: '📍', label: t('位置情報', 'Located'), value: t(`${leaked.size} 部屋（突入時ミニマップに表示）`, `${leaked.size} room(s), shown at breach`), tone: 'good' });
         if (ctx.bug) {
           items.push(
             ctx.bug.planted()
@@ -1682,14 +1738,11 @@ export function buildSwatNegotiation(ctx: SwatNegotiationContext): NegotiationSc
                 : { icon: '📞', label: t('盗聴器', 'Bug'), value: t('なし', 'None'), tone: 'info' },
           );
         }
+        const traps = Math.floor(suspectPrep / cfg.prepSecPerTrap);
+        if (traps > 0) items.push({ icon: '💣', label: t('犯人の準備', 'Their prep'), value: t(`ドアの罠 +${traps}`, `Door traps +${traps}`), tone: 'bad' });
         if (ctx.alertCfg) {
           const f = alertForecast();
-          items.push({
-            icon: '👁',
-            label: t('警戒度', 'Alert'),
-            value: t(`突入時 ${f} から`, `Starts at ${f}`),
-            tone: f < 30 ? 'good' : f < 50 ? 'warn' : 'bad',
-          });
+          items.push({ icon: '👁', label: t('警戒度', 'Alert'), value: t(`突入時 ${f} から`, `Starts at ${f}`), tone: f < 30 ? 'good' : f < 50 ? 'warn' : 'bad' });
         }
         return items;
       },
@@ -1706,28 +1759,34 @@ export function buildSwatNegotiation(ctx: SwatNegotiationContext): NegotiationSc
               on: () => power.breachBlackout(),
               set: (v) => power.setBreachBlackout(v),
               disabledReason: () =>
-                !power.utilityOn() ? t('電気はすでに止めてある', 'Power is already cut') : null,
+                !power.utilityOn() ? t('電気はすでに止めてある', 'Power is already cut') : powerPromised ? t('止めないと約束した', 'You promised to keep it on') : null,
             },
           ]
         : undefined,
     },
     finishLabel: t('交渉を終えて突入開始', 'End Call & Begin Breach'),
     summary: () => [
-      broken
-        ? t('交渉は決裂した。', 'Negotiations broke down.')
-        : t('交渉は終了した。', 'Negotiations ended.'),
-      t(
-        `結果: ${results.length > 0 ? results.join(' / ') : '特になし'}`,
-        `Outcome: ${results.length > 0 ? results.join(' / ') : 'None'}`,
-      ),
-      ...(ctx.alertCfg
-        ? [
-            t(
-              `突入時の容疑者の警戒度: ${alertForecast()}（これ未満には下がらない）`,
-              `Suspect alert at breach: ${alertForecast()} (will not drop below this)`,
-            ),
-          ]
-        : []),
+      broken ? t('交渉は決裂した。', 'Negotiations broke down.') : t('交渉は終了した。', 'Negotiations ended.'),
+      t(`結果: ${results.length > 0 ? results.join(' / ') : '特になし'}`, `Outcome: ${results.length > 0 ? results.join(' / ') : 'None'}`),
+      ...(ctx.alertCfg ? [t(`突入時の容疑者の警戒度: ${alertForecast()}`, `Suspect alert at breach: ${alertForecast()}`)] : []),
     ],
+    outcome: () => ({
+      mode: 'swat',
+      broken,
+      turnsUsed: engine.turnsUsed,
+      fatigue: ctx.fatigue(),
+      utilityOn: power?.utilityOn() ?? true,
+      powerLockSec: powerPromised ? cfg.powerLockSec : 0,
+      breachBlackout: !!power && power.utilityOn() && !powerPromised && power.breachBlackout(),
+      leakedIntelRoomIds: [...leaked],
+      bug: { planted: !!ctx.bug?.planted(), discovered: bugDiscovered, roomId: bugRoomId },
+      releasedHostageIds: [...released],
+      surrenderedSuspectIds: [...surrendered],
+      executedHostageIds: [...executed],
+      suspectMedkits,
+      prepBonusSec: suspectPrep,
+      fortifyBonusSlots: Math.floor(suspectPrep / cfg.prepSecPerTrap),
+      swatWithdrawn: 0,
+    }),
   };
 }

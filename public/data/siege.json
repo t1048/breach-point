@@ -4,6 +4,19 @@
   "startHour": 6,
   "powerPreCutChance": 0.35,
   "powerCutFatigue": 10,
+  "negotiation": {
+    "fatiguePerTurn": 6,
+    "fatiguePerTurnBlackout": 12,
+    "powerGate": { "minTurn": 3, "minFatigue": 65, "minHostages": 1, "penaltyMul": 0.25, "patiencePenalty": 15 },
+    "powerLockSec": 90,
+    "swatBreachCutChance": 0.5,
+    "swatThrowPhoneAfterTurn": 2,
+    "swatThrowPhoneChance": 0.6,
+    "painkillerFatigue": 8,
+    "suspectSelfAid": { "belowHp": 50, "quietSec": 4 },
+    "suspectPrepPerTurn": 10,
+    "prepSecPerTrap": 40
+  },
   "player": {
     "tiers": [50, 75],
     "swayDegAt100": 0.3,

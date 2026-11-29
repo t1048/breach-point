@@ -285,6 +285,7 @@ describe('Map size, motif, weapon, vest, squad, negotiation, and fortify unlock 
       trust: true,
       release_hostage: true,
       persuade_surrender: true,
+      bug: false,
       intel: false,
       ultimatum: false,
     });
@@ -311,6 +312,7 @@ describe('Map size, motif, weapon, vest, squad, negotiation, and fortify unlock 
       ['vest:light', (x) => x.vests.light],
       ['gadget:teargas', (x) => x.teargas],
       ['neg:intel', (x) => x.negotiationCards.intel],
+      ['neg:intel', (x) => x.negotiationCards.bug],
       ['weapon:suppressed_rifle', (x) => x.weapons.suppressed_rifle],
       ['entry:stealth', (x) => x.stealthEntry],
       ['gadget:nvg', (x) => x.nvg],
@@ -366,11 +368,12 @@ describe('Map size, motif, weapon, vest, squad, negotiation, and fortify unlock 
     expect(u.negotiationCards).toEqual({
       stall: true,
       supplies: true,
-      trade_ammo: true,
       trade_medkit: true,
       trade_time: true,
-      trade_vest: false,
-      rally: false,
+      keep_power: false,
+      sweep: false,
+      probe: false,
+      rally: true,
       threaten: false,
     });
 
@@ -384,9 +387,10 @@ describe('Map size, motif, weapon, vest, squad, negotiation, and fortify unlock 
     const gates: [string, (x: ReturnType<typeof getSuspectUnlocks>) => boolean][] = [
       ['fortify:window', (x) => x.fortify.windowBarricade],
       ['weapon:suspect_smg', (x) => x.weapons.suspect_smg],
-      ['neg:trade_vest', (x) => x.negotiationCards.trade_vest],
+      ['neg:keep_power', (x) => x.negotiationCards.keep_power],
+      ['neg:probe', (x) => x.negotiationCards.probe],
+      ['neg:probe', (x) => x.negotiationCards.sweep],
       ['vest:light', (x) => x.vests.light],
-      ['neg:rally', (x) => x.negotiationCards.rally],
       ['vest:standard', (x) => x.vests.standard],
       ['fortify:trap', (x) => x.fortify.doorTrap],
       ['weapon:suspect_shotgun', (x) => x.weapons.suspect_shotgun],
