@@ -79,7 +79,9 @@
       "whiteoutGain": 3.2,
       "whiteoutRecoverSec": 1.3,
       "selfBounceRange": 2.2,
-      "selfBounceGain": 0.45
+      "selfBounceGain": 0.45,
+      "gasHaze": 0.6,
+      "gasOpacity": 0.6
     },
     "gen3": {
       "gainDark": 14,
@@ -91,7 +93,9 @@
       "whiteoutGain": 0,
       "whiteoutRecoverSec": 0.3,
       "selfBounceRange": 0,
-      "selfBounceGain": 0
+      "selfBounceGain": 0,
+      "gasHaze": 0.45,
+      "gasOpacity": 0.45
     }
   }
 }

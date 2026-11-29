@@ -26,6 +26,10 @@ const GAS_CLOUD_FADE_OUT = 3.0;
 const GAS_VERTICAL_BAND = 2.4;
 const CENTER_BASE_OPACITY = 0.28;
 const RING_BASE_OPACITY = 0.2;
+const CENTER_COLOR = 0xa8b868;
+const RING_COLOR = 0x90a656;
+/** ガス雲の色の線形輝度（0xa8b868 ≒ 0.44）。暗視の増幅後の明るさを見積もるのに使う */
+const GAS_LINEAR_LUM = 0.44;
 /** 部屋に投げ込まれたガスが部屋いっぱいに広がるまでの秒数（分隊の「満ちるまで待つ」時間に合わせる） */
 export const GAS_FILL_SEC = 4.5;
 /** 部屋いっぱいに広がるときの最大半径(m)。これより広い部屋は一定の広さまでしか満ちない */
@@ -88,6 +92,30 @@ function roomRadius(c: GasCloudInfo, p: Vec3): number {
   return c.room && pointInRoom(c.room, p) ? c.radius : Math.min(c.radius, GAS_CLOUD_RADIUS);
 }
 
+/** 暗視装置越しのガス雲の見え方（色・不透明度の倍率） */
+export interface GasViewScale {
+  color: number;
+  opacity: number;
+}
+
+/**
+ * 暗視装置の装着度 level 0..1・実効ゲイン gain から、ガス雲の色・不透明度の倍率を求める純粋関数。
+ * ガス雲は自発光（MeshBasicMaterial）なので、増幅されると白い壁になって向こうが見えなくなる。
+ * 増幅後の明るさが haze 程度に収まるよう色を絞り、不透明度も opacity 倍へ下げる（装着度で補間）。
+ */
+export function gasViewScaleForNvg(level: number, gain: number, haze: number, opacity: number): GasViewScale {
+  const k = Math.max(0, Math.min(1, level));
+  if (k <= 0) return { color: 1, opacity: 1 };
+  // 増幅管の飽和 amp = x / (1 + 0.9x) が haze になる x（増幅前の輝度×ゲイン）を逆算する
+  const h = Math.max(0, Math.min(1.05, haze));
+  const x = h / Math.max(0.055, 1 - 0.9 * h);
+  const full = Math.min(1, x / (GAS_LINEAR_LUM * Math.max(1, gain)));
+  return {
+    color: 1 + (full - 1) * k,
+    opacity: 1 + (Math.max(0, Math.min(1, opacity)) - 1) * k,
+  };
+}
+
 /**
  * 指定座標における CS 催涙ガス濃度（0..1）を計算する純粋関数。
  * 水平距離・フロア帯域・壁遮蔽（colliders 指定時）を考慮し、最も濃い雲の値を返す。
@@ -139,6 +167,7 @@ export class TearGas {
   private readonly clouds: GasCloud[] = [];
   private lowestY: number | null = null;
   private disposed = false;
+  private view: GasViewScale = { color: 1, opacity: 1 };
 
   constructor(
     private readonly colliders: readonly Collider[],
@@ -160,6 +189,27 @@ export class TearGas {
 
   get activeCanisterCount(): number {
     return this.canisters.length;
+  }
+
+  /** 現在の見え方の倍率（テスト・デバッグ用） */
+  get viewScale(): Readonly<GasViewScale> {
+    return this.view;
+  }
+
+  /**
+   * プレイヤーの暗視装置の状態を反映する（level = 装着度 0..1、gain = 実効増幅率）。
+   * 暗視越しでもガス雲が白飛びせず、薄い霞として向こう側が透けて見えるようにする。
+   */
+  setNightVisionView(level: number, gain: number, haze: number, opacity: number): void {
+    this.view = gasViewScaleForNvg(level, gain, haze, opacity);
+    for (const cl of this.clouds) this.applyView(cl);
+  }
+
+  private applyView(cl: GasCloud): void {
+    cl.centerMat.color.setHex(CENTER_COLOR).multiplyScalar(this.view.color);
+    cl.ringMat.color.setHex(RING_COLOR).multiplyScalar(this.view.color);
+    cl.centerMat.opacity = CENTER_BASE_OPACITY * cl.intensity * this.view.opacity;
+    cl.ringMat.opacity = RING_BASE_OPACITY * cl.intensity * this.view.opacity;
   }
 
   throwFrom(origin: Vec3, velocity: Vec3, thrower: string, fuseSec = DEFAULT_FUSE): void {
@@ -212,8 +262,8 @@ export class TearGas {
       cl.intensity = Math.max(0, Math.min(1, fadeIn * fadeOut));
       const spread = Math.min(1, cl.elapsedSec / GAS_FILL_SEC);
       if (cl.room) cl.radius = GAS_START_RADIUS + (cl.fillRadius - GAS_START_RADIUS) * (1 - (1 - spread) * (1 - spread));
-      cl.centerMat.opacity = CENTER_BASE_OPACITY * cl.intensity;
-      cl.ringMat.opacity = RING_BASE_OPACITY * cl.intensity;
+      cl.centerMat.opacity = CENTER_BASE_OPACITY * cl.intensity * this.view.opacity;
+      cl.ringMat.opacity = RING_BASE_OPACITY * cl.intensity * this.view.opacity;
       const grow = cl.room ? 0.3 + 0.7 * (1 - (1 - spread) * (1 - spread)) : 0.45 + 0.55 * fadeIn;
       for (let j = 0; j < cl.puffs.length; j++) {
         const pf = cl.puffs[j]!;
@@ -391,17 +441,19 @@ export class TearGas {
     group.frustumCulled = false;
 
     const centerMat = new THREE.MeshBasicMaterial({
-      color: 0xa8b868,
+      color: CENTER_COLOR,
       transparent: true,
-      opacity: CENTER_BASE_OPACITY * 0.3,
+      opacity: CENTER_BASE_OPACITY * 0.3 * this.view.opacity,
       depthWrite: false,
     });
     const ringMat = new THREE.MeshBasicMaterial({
-      color: 0x90a656,
+      color: RING_COLOR,
       transparent: true,
-      opacity: RING_BASE_OPACITY * 0.3,
+      opacity: RING_BASE_OPACITY * 0.3 * this.view.opacity,
       depthWrite: false,
     });
+    centerMat.color.multiplyScalar(this.view.color);
+    ringMat.color.multiplyScalar(this.view.color);
 
     const roomInfo = this.findRoom(pos);
     const puffs: PuffSpec[] = [];

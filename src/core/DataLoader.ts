@@ -1822,6 +1822,8 @@ export const DEFAULT_NIGHT_VISION: NightVisionConfig = {
     whiteoutRecoverSec: 1.3,
     selfBounceRange: 2.2,
     selfBounceGain: 0.45,
+    gasHaze: 0.6,
+    gasOpacity: 0.6,
   },
   gen3: {
     gainDark: 14,
@@ -1834,6 +1836,8 @@ export const DEFAULT_NIGHT_VISION: NightVisionConfig = {
     whiteoutRecoverSec: 0.3,
     selfBounceRange: 0,
     selfBounceGain: 0,
+    gasHaze: 0.45,
+    gasOpacity: 0.45,
   },
 };
 
@@ -1853,6 +1857,8 @@ function readNvgGen(r: Reader, parent: Record<string, unknown>, key: 'gen1' | 'g
     whiteoutRecoverSec: r.numOr(g, 'whiteoutRecoverSec', path, d.whiteoutRecoverSec, 0.05, 10),
     selfBounceRange: r.numOr(g, 'selfBounceRange', path, d.selfBounceRange, 0, 10),
     selfBounceGain: r.numOr(g, 'selfBounceGain', path, d.selfBounceGain, 0, 1),
+    gasHaze: r.numOr(g, 'gasHaze', path, d.gasHaze, 0, 2),
+    gasOpacity: r.numOr(g, 'gasOpacity', path, d.gasOpacity, 0, 1),
   };
 }
 

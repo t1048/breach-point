@@ -1729,6 +1729,9 @@ export class App {
         if (bounce > gi.intensity) glare = { intensity: bounce, uvX: 0.5, uvY: 0.45 };
       }
       this.nightVision.update(dt, dark, glare);
+      // ガス雲は自発光なので、暗視の増幅で白い壁にならないよう装着度とゲインに合わせて絞る
+      const nvc = this.nightVision.config;
+      this.tearGas.setNightVisionView(this.nightVision.level, this.nightVision.effectiveGain, nvc.gasHaze, nvc.gasOpacity);
       if (dark && this.flashlights.playerLightOn) {
         for (const e of this.equipLights) {
           e.light.intensity = Math.max(e.light.intensity, e.intensity * 0.6);

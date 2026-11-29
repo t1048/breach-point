@@ -1182,6 +1182,13 @@ export interface NvgGenConfig {
   selfBounceRange: number;
   /** 壁に密着したときの照り返しの強さ 0..1 */
   selfBounceGain: number;
+  /**
+   * 催涙ガス雲の増幅後の明るさの目標（0..2）。ガス雲は自発光で描くため、そのままだと増幅で白飛びして
+   * 向こう側が見えなくなる。装着中はこの明るさに収まるよう雲の色を絞る（薄い霞として見える）。
+   */
+  gasHaze: number;
+  /** 装着中の催涙ガス雲の不透明度倍率 0..1（IR はガスの粒子を素通りしやすく、可視光より透けて見える） */
+  gasOpacity: number;
 }
 
 /** 暗視装置（player.json の nightVision） */
