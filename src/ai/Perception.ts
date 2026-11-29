@@ -24,6 +24,8 @@ const DEG2RAD = Math.PI / 180;
 export interface DarknessView {
   readonly dark: boolean;
   readonly rangeMul: number;
+  /** プレイヤーがライトを点灯しているか（停電中でも遠距離から視認されやすくなる） */
+  readonly playerLightOn?: boolean;
   /** 点灯中のライトの円錐（cos(半角) と届く距離）。消灯なら null */
   beamOf(suspectId: string): { cosHalf: number; range: number } | null;
 }
@@ -187,6 +189,7 @@ export class Perception {
       const fz = -Math.cos(s.body.yawRad);
       const dark = this.darkness?.dark === true;
       const darkMul = dark ? this.darkness!.rangeMul : 1;
+      const playerDarkMul = dark && this.darkness?.playerLightOn ? 1 : darkMul;
       const beam = dark ? this.darkness!.beamOf(s.id) : null;
 
       let hasSpotted = false;
@@ -198,8 +201,8 @@ export class Perception {
       if (
         !this.ignorePlayer &&
         this.player.alive !== false &&
-        (this.canSeeLit(sx, sz, fx, fz, cosHalf, playerRange, darkMul, beam, this.playerEyePt) ||
-          this.canSeeLit(sx, sz, fx, fz, cosHalf, playerRange, darkMul, beam, this.playerBodyPt))
+        (this.canSeeLit(sx, sz, fx, fz, cosHalf, playerRange, playerDarkMul, beam, this.playerEyePt) ||
+          this.canSeeLit(sx, sz, fx, fz, cosHalf, playerRange, playerDarkMul, beam, this.playerBodyPt))
       ) {
         bestDist = Math.hypot(this.playerEyePt.x - sx, this.playerEyePt.z - sz);
         hasSpotted = true;

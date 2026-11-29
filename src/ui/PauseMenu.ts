@@ -280,6 +280,9 @@ export class PauseMenu {
   private readonly sensValEl: HTMLSpanElement;
   private readonly invertLabelEl: HTMLSpanElement;
   private readonly invertBtn: HTMLButtonElement;
+  private readonly fovLabelEl: HTMLSpanElement;
+  private readonly fovInput: HTMLInputElement;
+  private readonly fovValEl: HTMLSpanElement;
   private readonly volLabelEl: HTMLSpanElement;
   private readonly volInput: HTMLInputElement;
   private readonly volValEl: HTMLSpanElement;
@@ -403,6 +406,23 @@ export class PauseMenu {
     });
     invertRow.ctrl.append(this.invertBtn);
     sec.appendChild(invertRow.row);
+
+    // Field of View (FOV)
+    const fovRow = this.makeRow();
+    this.fovLabelEl = fovRow.label;
+    this.fovInput = document.createElement('input');
+    this.fovInput.type = 'range';
+    this.fovInput.className = 'cqb-setting-range';
+    this.fovInput.min = '65';
+    this.fovInput.max = '105';
+    this.fovInput.step = '1';
+    this.fovInput.addEventListener('input', () => {
+      updateSettings({ fov: Number(this.fovInput.value) });
+    });
+    this.fovValEl = document.createElement('span');
+    this.fovValEl.className = 'cqb-setting-val';
+    fovRow.ctrl.append(this.fovInput, this.fovValEl);
+    sec.appendChild(fovRow.row);
 
     // Volume + Mute
     const volRow = this.makeRow();
@@ -639,6 +659,7 @@ export class PauseMenu {
     this.resetBtn.textContent = t('初期値', 'Reset');
     this.sensLabelEl.textContent = t('マウス感度', 'Mouse Sensitivity');
     this.invertLabelEl.textContent = t('Y軸反転', 'Invert Y-Axis');
+    this.fovLabelEl.textContent = t('視野角 (FOV)', 'Field of View (FOV)');
     this.volLabelEl.textContent = t('マスター音量', 'Master Volume');
     this.aoLabelEl.textContent = t('アンビエントオクルージョン (AO)', 'Ambient Occlusion (AO)');
     this.shadowLabelEl.textContent = t('リアルタイム影', 'Shadows');
@@ -666,6 +687,9 @@ export class PauseMenu {
 
     this.invertBtn.textContent = s.invertY ? 'ON' : 'OFF';
     this.invertBtn.className = `cqb-toggle-btn${s.invertY ? ' active' : ''}`;
+
+    this.fovInput.value = String(s.fov);
+    this.fovValEl.textContent = `${s.fov}°`;
 
     const volPct = Math.round(s.masterVolume * 100);
     this.volInput.value = String(volPct);

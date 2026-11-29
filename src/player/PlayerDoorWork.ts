@@ -104,12 +104,17 @@ export class PlayerDoorWork {
         if (this.disarmingDoor === door) {
           this.cancelDisarm(door);
         }
-        if (!this.done && sec < TAP_SEC && !door.locked) {
-          door.toggle(true, this.d.player.position.x, this.d.player.position.z);
+        if (!this.done && sec < TAP_SEC) {
+          if (this.d.traps.isDiscovered(door.id)) {
+            this.d.subtitle.show(t('罠あり！ F 長押しで解除してください', 'Trap! Hold F to disarm'), 1.8);
+          } else if (!door.locked) {
+            door.toggle(true, this.d.player.position.x, this.d.player.position.z);
+          }
         }
         this.done = false;
       },
       onWheel: (door, steps) => {
+        if (steps < 0 && this.d.traps.isDiscovered(door.id)) return;
         const n = Math.min(Math.abs(steps), 2);
         for (let i = 0; i < n; i++) door.stepStage(steps < 0 ? 1 : -1, true, this.d.player.position.x, this.d.player.position.z);
       },
@@ -136,9 +141,23 @@ export class PlayerDoorWork {
 
   private resolveClosedDoor(range: number): Door | null {
     if (this.disposed || !this.d.player.alive) return null;
+    const p = this.d.player.position;
+    if (this.disarmingDoor) {
+      const dd = this.disarmingDoor;
+      const nearDisarm =
+        Math.abs(p.y - dd.sillY) < 1.2 &&
+        Math.hypot(p.x - dd.centerX, p.z - dd.centerZ) <= range + 0.6;
+      if (nearDisarm && dd.angle <= SAFE_DISARM_MAX_DEG && dd.targetAngle <= SAFE_DISARM_MAX_DEG) {
+        return dd;
+      }
+    }
     const door = this.d.doors.aimed(range);
     if (!door) return null;
-    if (this.disarmingDoor === door && door.angle <= SAFE_DISARM_MAX_DEG && door.targetAngle <= SAFE_DISARM_MAX_DEG) {
+    if (
+      this.d.traps.isDiscovered(door.id) &&
+      door.angle <= SAFE_DISARM_MAX_DEG &&
+      door.targetAngle <= 2
+    ) {
       return door;
     }
     if (door.angle > 1 || door.targetAngle > 1) return null;

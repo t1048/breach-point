@@ -84,6 +84,8 @@ export interface CombatContext {
   ignorePlayer?: boolean;
   /** 容疑者側の警戒度（SWAT モードのみ）。未設定/null なら従来どおり */
   alert?: () => AlertView | null;
+  /** ブービートラップが仕掛けられたドアか（容疑者は自分で仕掛けた罠を避ける） */
+  isDoorTrapped?: (doorId: string) => boolean;
 }
 
 export interface XZ {
@@ -605,6 +607,7 @@ export class SuspectNavigator {
       this.passableSet.clear();
       for (const d of doors) {
         if (this.skippedDoors.has(d.id)) continue;
+        if (this.ctx.isDoorTrapped?.(d.id)) continue;
         if (!d.locked && d.angle < NAV_DOOR_OPEN_ANGLE) {
           for (const c of d.colliders) this.passableSet.add(c);
         }
@@ -638,6 +641,7 @@ export class SuspectNavigator {
     let bestDist = Infinity;
     for (const door of doors) {
       if (this.skippedDoors.has(door.id)) continue;
+      if (this.ctx.isDoorTrapped?.(door.id)) continue;
       if (door.locked || door.angle >= NAV_DOOR_OPEN_ANGLE) continue;
       if (Math.abs(door.sillY - this.body.footY) > 0.65) continue;
       const dist = Math.hypot(this.body.px - door.centerX, this.body.pz - door.centerZ);
@@ -668,6 +672,7 @@ export class SuspectNavigator {
     const reach2 = (BODY_RADIUS + NAV_DOOR_PUSH_REACH) ** 2;
     for (const door of doors) {
       if (door.locked || door.isMoving || door.angle < NAV_DOOR_OPEN_ANGLE) continue;
+      if (this.ctx.isDoorTrapped?.(door.id)) continue;
       if (this.pushedDoors.has(door.id)) continue;
       if (Math.abs(door.sillY - body.footY) > 0.65) continue;
       if (Math.hypot(body.px - door.centerX, body.pz - door.centerZ) < NAV_DOOR_PUSH_DOORWAY_CLEAR) continue;

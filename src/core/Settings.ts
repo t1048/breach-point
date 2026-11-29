@@ -1,10 +1,16 @@
 export type Locale = 'ja' | 'en';
 
+export const DEFAULT_FOV = 85;
+export const MIN_FOV = 65;
+export const MAX_FOV = 105;
+
 export interface GameSettings {
   /** マウス感度倍率 (0.25 - 3.00, 既定 1.0) */
   mouseSensitivity: number;
   /** Y 軸反転 */
   invertY: boolean;
+  /** 垂直視野角 (65 - 105 度, 既定 85) */
+  fov: number;
   /** マスター音量 (0.0 - 1.0, 既定 1.0) */
   masterVolume: number;
   /** ミュート */
@@ -34,6 +40,7 @@ export function createDefaultSettings(): GameSettings {
   return {
     mouseSensitivity: 1.0,
     invertY: false,
+    fov: DEFAULT_FOV,
     masterVolume: 1.0,
     muted: false,
     aoEnabled: true,
@@ -54,6 +61,10 @@ function sanitize(raw: unknown, fallback: GameSettings): GameSettings {
       ? Math.round(clamp(obj.mouseSensitivity, 0.25, 3.0) * 100) / 100
       : fallback.mouseSensitivity;
   const invertY = typeof obj.invertY === 'boolean' ? obj.invertY : fallback.invertY;
+  const fov =
+    typeof obj.fov === 'number'
+      ? Math.round(clamp(obj.fov, MIN_FOV, MAX_FOV))
+      : fallback.fov;
   const masterVolume =
     typeof obj.masterVolume === 'number'
       ? Math.round(clamp(obj.masterVolume, 0, 1) * 100) / 100
@@ -63,7 +74,7 @@ function sanitize(raw: unknown, fallback: GameSettings): GameSettings {
   const shadowsEnabled = typeof obj.shadowsEnabled === 'boolean' ? obj.shadowsEnabled : fallback.shadowsEnabled;
   const language: Locale =
     obj.language === 'ja' || obj.language === 'en' ? obj.language : fallback.language;
-  return { mouseSensitivity, invertY, masterVolume, muted, aoEnabled, shadowsEnabled, language };
+  return { mouseSensitivity, invertY, fov, masterVolume, muted, aoEnabled, shadowsEnabled, language };
 }
 
 type Listener = (settings: Readonly<GameSettings>, prev: Readonly<GameSettings>) => void;

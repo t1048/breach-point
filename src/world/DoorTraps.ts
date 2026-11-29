@@ -79,6 +79,8 @@ export class DoorTrapSystem {
   private readonly traps = new Map<string, RiggedTrap>();
   /** 安全ピークでワイヤー切断中のドア ID（発見済みかつ角度 <= SAFE_DISARM_MAX_DEG なら起爆しない） */
   private readonly disarming = new Set<string>();
+  /** 解除中断後、安全角度内から 0 度へ静かに閉じ戻している間のドア ID（閉じ切るまで起爆しない） */
+  private readonly safeClosing = new Set<string>();
   private readonly fx: { mesh: THREE.Mesh; t: number }[] = [];
   private readonly boxGeo = new THREE.BoxGeometry(1, 1, 1);
   private readonly ledGeo = new THREE.SphereGeometry(1, 8, 6);
@@ -122,13 +124,18 @@ export class DoorTrapSystem {
   beginDisarm(doorId: string): boolean {
     const t = this.traps.get(doorId);
     if (!t || !t.discovered) return false;
+    this.safeClosing.delete(doorId);
     this.disarming.add(doorId);
     return true;
   }
 
-  /** ワイヤー切断作業を終了（中断/完了）する。 */
+  /** ワイヤー切断作業を終了（中断/完了）する。安全角度内なら閉じ切るまで起爆を猶予する。 */
   endDisarm(doorId: string): void {
     this.disarming.delete(doorId);
+    const door = this.d.doors.getDoor(doorId);
+    if (door && door.angle <= SAFE_DISARM_MAX_DEG) {
+      this.safeClosing.add(doorId);
+    }
   }
 
   isDisarming(doorId: string): boolean {
@@ -186,6 +193,7 @@ export class DoorTrapSystem {
   private remove(doorId: string): boolean {
     const t = this.traps.get(doorId);
     this.disarming.delete(doorId);
+    this.safeClosing.delete(doorId);
     if (!t) return false;
     this.traps.delete(doorId);
     this.root.remove(t.mesh);
@@ -258,11 +266,20 @@ export class DoorTrapSystem {
     for (const t of this.traps.values()) {
       const door = this.d.doors.getDoor(t.doorId);
       if (!door) continue;
-      if (door.angle <= 2 && door.targetAngle <= 2) continue;
-      // 発見済みトラップの安全ピーク解除中（ワイヤー切断中）は安全角度以内なら起爆しない
-      if (t.discovered && this.disarming.has(t.doorId) && door.angle <= SAFE_DISARM_MAX_DEG && door.targetAngle <= SAFE_DISARM_MAX_DEG) {
+      if (door.angle <= 2 && door.targetAngle <= 2) {
+        this.safeClosing.delete(t.doorId);
         continue;
       }
+      // 発見済みトラップの安全ピーク解除中、または解除中断から安全閉じ戻し中は起爆しない
+      if (
+        t.discovered &&
+        door.angle <= SAFE_DISARM_MAX_DEG &&
+        door.targetAngle <= SAFE_DISARM_MAX_DEG &&
+        (this.disarming.has(t.doorId) || (this.safeClosing.has(t.doorId) && door.targetAngle <= 2))
+      ) {
+        continue;
+      }
+      this.safeClosing.delete(t.doorId);
       let near = false;
       for (const p of this.d.swatPositions()) {
         if (Math.abs(p.footY - door.sillY) < 0.9 && Math.hypot(p.x - door.centerX, p.z - door.centerZ) < trig) {
@@ -290,6 +307,8 @@ export class DoorTrapSystem {
     for (const f of this.fx) (f.mesh.material as THREE.Material).dispose();
     this.fx.length = 0;
     this.traps.clear();
+    this.disarming.clear();
+    this.safeClosing.clear();
     disposeObject(this.root);
     this.boxGeo.dispose();
     this.ledGeo.dispose();

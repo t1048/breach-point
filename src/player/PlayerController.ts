@@ -38,7 +38,8 @@ export class PlayerController {
   private readonly legacyGround: boolean;
   private disposed = false;
   private hpValue: number;
-  private readonly baseFov: number;
+  private baseFov: number;
+  private lastAdsBlend = 0;
   /** 移動速度倍率（ADS 等で WeaponSystem が設定。1=等倍） */
   speedMultiplier = 1;
   /** 外部要因（オプティワンド展開等）による移動速度倍率。0 で移動不可 */
@@ -249,11 +250,19 @@ export class PlayerController {
 
   setFovBlend(adsBlend: number): void {
     const t = Math.max(0, Math.min(1, adsBlend));
-    const next = this.baseFov + (this.config.adsFovDeg - this.baseFov) * t;
+    this.lastAdsBlend = t;
+    const targetAds = Math.min(this.config.adsFovDeg, this.baseFov);
+    const next = this.baseFov + (targetAds - this.baseFov) * t;
     if (Math.abs(this.camera.fov - next) > 0.01) {
       this.camera.fov = next;
       this.camera.updateProjectionMatrix();
     }
+  }
+
+  /** 設定画面から基準視野角 (FOV) を更新し、現在のカメラへ即座に反映する。 */
+  setBaseFov(fovDeg: number): void {
+    this.baseFov = fovDeg;
+    this.setFovBlend(this.lastAdsBlend);
   }
 
   inCameraView(point: { x: number; y: number; z: number }): boolean {

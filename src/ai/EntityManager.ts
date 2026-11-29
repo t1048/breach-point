@@ -66,6 +66,8 @@ export class EntityManager {
   private tearGas: GasField | null = null;
   /** 容疑者側の警戒度（SWAT モードのみ。attachAlert で接続） */
   private alert: AlertView | null = null;
+  /** トラップ設置済みドアの照会（容疑者 AI が開けて踏まないようにする） */
+  private isDoorTrappedFn: ((doorId: string) => boolean) | null = null;
   /** 民間人ごとの CS ガス曝露の累積（秒）。一定を超えると行動不能 + 減点 */
   private readonly civilianGasSec = new Map<string, number>();
   private readonly gasProbe = new THREE.Vector3();
@@ -124,6 +126,7 @@ export class EntityManager {
                 stairs: nav?.stairs,
                 rooms,
                 alert: () => this.alert,
+                isDoorTrapped: (doorId) => this.isDoorTrappedFn?.(doorId) === true,
               }
             : null,
           textures,
@@ -217,6 +220,11 @@ export class EntityManager {
   /** 容疑者側の警戒度を接続する（SWAT モード）。容疑者 AI が巡回・待ち伏せ・人質盾などに反映する。 */
   attachAlert(alert: AlertView | null): void {
     this.alert = alert;
+  }
+
+  /** ブービートラップ設置済みドアの照会関数を接続する（容疑者 AI が開けて踏まないようにする）。 */
+  attachDoorTraps(fn: ((doorId: string) => boolean) | null): void {
+    this.isDoorTrappedFn = fn;
   }
 
   /** CS 催涙ガスシステムを接続する（null で解除） */

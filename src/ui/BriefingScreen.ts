@@ -3,7 +3,7 @@ import { motifById } from '../world/Motif';
 import type { GameMode } from '../modes/SuspectMode';
 import { collectFloorLevels, drawFloorPlan, floorLabelAt, resolveActiveFloor } from './Minimap';
 import { getLocale, isEn, setLocale, t, tMotifLabel, tMotifSummary, tStageDesc, tStageName, tStageSize, tStageTagline } from '../core/i18n';
-import { buildSeedShareUrl, copyToClipboard, KOFI_URL, type SeedShareInfo } from './shareLinks';
+import { buildSeedShareUrl, copyToClipboard, type SeedShareInfo } from './shareLinks';
 import {
   getEffectiveSuspectLoadout,
   getEffectiveSwatLoadout,
@@ -96,8 +96,6 @@ const CSS = `
 .bfs-seed button{padding:6px 10px;font:13px sans-serif;color:#d6e4f0;background:#192534;border:1px solid #354a63;border-radius:5px;cursor:pointer}
 .bfs-seed button:hover{background:#24364d;border-color:#6ea3db}
 .bfs-start{padding:15px 36px;font:bold 19px sans-serif;color:#0a121a;border:none;border-radius:8px;cursor:pointer;letter-spacing:.04em}
-.bfs-kofi{display:inline-flex;align-items:center;gap:5px;padding:6px 11px;border-radius:6px;border:1px solid rgba(255,118,115,.32);background:rgba(255,94,91,.08);color:rgba(255,204,202,.9);text-decoration:none;font:12px sans-serif;transition:background .12s,border-color .12s,color .12s}
-.bfs-kofi:hover{background:rgba(255,94,91,.2);border-color:rgba(255,118,115,.7);color:#fff}
 .bfs-toggle{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:10px 12px;border-radius:8px;background:#192534;border:2px solid #34495f;color:#dce6f2;cursor:pointer;font:14px/1.4 sans-serif;transition:background .12s,border-color .12s}
 .bfs-toggle:hover,.bfs-toggle:focus-visible{background:#213248;border-color:#ff9d9d;outline:none}
 .bfs-toggle[aria-pressed="true"]{border-color:#ff7b7b;background:#ff7b7b22;box-shadow:0 0 0 1px #ff7b7b55 inset}
@@ -435,6 +433,7 @@ export class BriefingScreen {
               ? t('暗視装置（停電中は増幅して見える。ライトを浴びるとオートゲート減光＋光源周囲にハロー）', 'Night Vision (amplified view in a blackout; autogates with localized halo under bright light)')
               : t('🔒 暗視装置（SWAT Lv.3 で解放）', '🔒 Night Vision (Unlocks at SWAT Lv.3)'),
           ],
+          ['V', t('ウェポンライト（停電中に視界を確保。暗闇で点けると位置がバレやすい）', 'Weapon Light (see in a blackout; gives away your position in the dark)')],
           [t('配電盤で F 長押し', 'Hold F at Breaker'), t('メインブレーカーを落とす / 上げる', 'Cut / Restore the Main Breaker')],
           [t('中クリック / 4', 'MMB / 4'), t('オプティワンド構え⇔武器（左クリック長押しでカメラ、しゃがみ+ドア前でドア下）', 'Optiwand ⇔ Weapon (Hold LMB: camera / Crouch at door: under-door)')],
           ['M / ESC', t('マップ切替 / ポーズ・設定', 'Toggle Map / Pause & Settings')],
@@ -462,13 +461,7 @@ export class BriefingScreen {
       ? t('モードとマップの広さを選んだら、交渉フェーズへ進む', 'Select mode & map size, then proceed to negotiation')
       : t('間取りと人数を確認したら、交渉フェーズへ進む', 'Review the floor plan, then proceed to negotiation');
     footHelp.style.cssText = 'font-size:14px;color:#8399b0';
-    const kofi = document.createElement('a');
-    kofi.className = 'bfs-kofi';
-    kofi.href = KOFI_URL;
-    kofi.target = '_blank';
-    kofi.rel = 'noopener noreferrer';
-    kofi.textContent = t('☕ Ko-fi で応援', '☕ Support on Ko-fi');
-    footLeft.append(footHelp, kofi);
+    footLeft.append(footHelp);
 
     this.startBtn.type = 'button';
     this.startBtn.className = 'bfs-start';

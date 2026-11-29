@@ -6,22 +6,41 @@ import type { InteractProvider } from '../../src/player/Interaction';
 const CHECK = { durationSec: 1.7, detectChance: 0.9, spotChance: 0.35 };
 const TRAP = { disarmSec: 5, failChance: 0.12 } as never;
 
-function setup(opts: { rigged?: boolean; rolls?: number[] } = {}) {
+function setup(opts: { rigged?: boolean; rolls?: number[]; aimed?: () => unknown } = {}) {
   const el = () => ({ style: {} as Record<string, string>, append: vi.fn(), appendChild: vi.fn(), remove: vi.fn(), textContent: '' });
   (globalThis as { document?: unknown }).document = { createElement: vi.fn(el), body: { appendChild: vi.fn() } };
   const door = {
     id: 'd1', centerX: 0, centerZ: 0, sillY: 0, normalX: 0, normalZ: 1, angle: 0, targetAngle: 0, locked: false,
-    toggle: vi.fn(), stepStage: vi.fn(), breachExplosive: vi.fn(() => true),
+    toggle: vi.fn(),
+    command: vi.fn((deg: number) => {
+      door.targetAngle = deg;
+      door.angle = deg;
+      return true;
+    }),
+    stepStage: vi.fn(),
+    breachExplosive: vi.fn(() => true),
   };
   let provider!: InteractProvider<typeof door>;
-  const state = { rigged: opts.rigged ?? true, discovered: false };
+  const state = { rigged: opts.rigged ?? true, discovered: false, disarming: false };
   const traps = {
     isRigged: () => state.rigged,
     isDiscovered: () => state.rigged && state.discovered,
     discover: vi.fn(() => (state.discovered = true)),
-    disarm: vi.fn(() => (state.rigged = false)),
-    detonate: vi.fn(() => (state.rigged = false)),
-    destroy: vi.fn(() => (state.rigged = false)),
+    beginDisarm: vi.fn(() => (state.disarming = true)),
+    endDisarm: vi.fn(() => (state.disarming = false)),
+    isDisarming: () => state.disarming,
+    disarm: vi.fn(() => {
+      state.rigged = false;
+      state.disarming = false;
+    }),
+    detonate: vi.fn(() => {
+      state.rigged = false;
+      state.disarming = false;
+    }),
+    destroy: vi.fn(() => {
+      state.rigged = false;
+      state.disarming = false;
+    }),
   };
   const subtitle = { show: vi.fn() };
   const keys = { c2: false, c2Pressed: false };
@@ -42,7 +61,7 @@ function setup(opts: { rigged?: boolean; rolls?: number[] } = {}) {
       },
     } as never,
     interaction: { register: (p: InteractProvider<typeof door>) => ((provider = p), () => undefined) } as never,
-    doors: { aimed: () => door } as never,
+    doors: { aimed: opts.aimed ?? (() => door) } as never,
     traps: traps as never,
     entities: entities as never,
     bus: { emit: (n: string) => events.push(n) } as never,
@@ -130,5 +149,31 @@ describe('PlayerDoorWork（プレイヤー自身のドアチェック・罠解�
     s.keys.c2 = false;
     for (let i = 0; i < 100; i++) s.work.update(0.05);
     expect(s.door.breachExplosive).not.toHaveBeenCalled();
+  });
+
+  it('発見済みの罠があるドアは F 短押しで開かず、ホイールで開くこともできない', () => {
+    const s = setup();
+    s.traps.discover();
+    s.hold(0.1);
+    expect(s.door.toggle).not.toHaveBeenCalled();
+    expect(s.subtitle.show).toHaveBeenCalled();
+    s.provider().onWheel?.(s.door, -1);
+    expect(s.door.stepStage).not.toHaveBeenCalled();
+  });
+
+  it('解除中に扉が 12 度開いて aimed() が一瞬 null になっても近距離なら解除が継続する', () => {
+    let aimResult: unknown = null;
+    const s = setup({ rolls: [0.9], aimed: () => aimResult });
+    aimResult = s.door;
+    s.traps.discover();
+    const p = s.provider();
+    expect(p.resolve()).toBe(s.door);
+    p.onPress?.(s.door);
+    p.onHold?.(s.door, 0.05, 0.3); // SAFE_DISARM_PEEK_DEG (12°) まで開く
+    expect(s.door.angle).toBe(12);
+    aimResult = null; // 扉の隙間でレイが外れた想定
+    expect(p.resolve()).toBe(s.door);
+    p.onHold?.(s.door, 0.05, 0.25 + 5 + 0.01);
+    expect(s.traps.disarm).toHaveBeenCalledWith('d1');
   });
 });

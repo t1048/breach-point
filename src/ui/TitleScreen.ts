@@ -8,7 +8,6 @@ import { TitleAudio } from './TitleAudio';
 import { PauseMenu } from './PauseMenu';
 import type { GameMode } from '../modes/SuspectMode';
 import { disposeObject } from '../core/dispose';
-import { KOFI_URL } from './shareLinks';
 import {
   getStageUnlockLevel,
   isStageUnlocked,
@@ -82,7 +81,7 @@ const CSS = `
 .tts-loading-text{font:bold 18px sans-serif;letter-spacing:.18em;color:#f2f6fb;text-shadow:0 2px 8px #000}
 .tts-spinner{width:44px;height:44px;border-radius:50%;border:4px solid rgba(255,255,255,.18);border-top-color:#ffd24d;animation:tts-spin .8s linear infinite}
 @keyframes tts-spin{to{transform:rotate(360deg)}}
-@media (max-width:820px){.tts-panel{grid-template-columns:1fr;bottom:44px;gap:10px;padding:10px;max-height:calc(100vh - 220px);overflow:auto}.tts-start{min-height:52px}.tts-hero{top:64px}.tts-kicker{display:none}.tts-sub{letter-spacing:.12em;padding:0 12px}.tts-choice-desc{display:none}.tts-choices{gap:6px}.tts-top{padding:10px 12px}.tts-live{font-size:10px;letter-spacing:.08em}.tts-btn{padding:5px 9px;font-size:11px}.tts-kofi{display:none}}
+@media (max-width:820px){.tts-panel{grid-template-columns:1fr;bottom:44px;gap:10px;padding:10px;max-height:calc(100vh - 220px);overflow:auto}.tts-start{min-height:52px}.tts-hero{top:64px}.tts-kicker{display:none}.tts-sub{letter-spacing:.12em;padding:0 12px}.tts-choice-desc{display:none}.tts-choices{gap:6px}.tts-top{padding:10px 12px}.tts-live{font-size:10px;letter-spacing:.08em}.tts-btn{padding:5px 9px;font-size:11px}}
 `;
 
 // ---------------------------------------------------------------------------
@@ -1192,11 +1191,6 @@ export class TitleScreen {
     live.appendChild(liveText);
     const topBtns = document.createElement('div');
     topBtns.className = 'tts-topbtns';
-    const kofi = document.createElement('a');
-    kofi.className = 'tts-btn tts-kofi';
-    kofi.href = KOFI_URL;
-    kofi.target = '_blank';
-    kofi.rel = 'noopener noreferrer';
     const langBtn = document.createElement('button');
     langBtn.type = 'button';
     langBtn.className = 'tts-btn';
@@ -1251,7 +1245,7 @@ export class TitleScreen {
       }
     });
     this.staticTexts.push(renderSound);
-    topBtns.append(soundBtn, settingsBtn, kofi, langBtn);
+    topBtns.append(soundBtn, settingsBtn, langBtn);
     top.append(live, topBtns);
 
     const hero = document.createElement('div');
@@ -1303,7 +1297,6 @@ export class TitleScreen {
 
     const renderTexts = (): void => {
       liveText.textContent = t('LIVE — 立てこもり事件', 'LIVE — HOSTAGE STANDOFF');
-      kofi.textContent = t('☕ Ko-fi で応援', '☕ Support on Ko-fi');
       settingsBtn.textContent = t('⚙ 設定', '⚙ Settings');
       langBtn.textContent = getLocale() === 'en' ? '🌐 日本語' : '🌐 English';
       kicker.textContent = t('近接戦闘 戦術シミュレーション', 'CLOSE QUARTERS BATTLE SIMULATOR');

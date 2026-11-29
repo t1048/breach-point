@@ -315,7 +315,7 @@ class App {
     this.renderer.autoClear = true;
     this.renderer.shadowMap.enabled = initialSettings.shadowsEnabled;
 
-    this.camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 160);
+    this.camera = new THREE.PerspectiveCamera(initialSettings.fov, window.innerWidth / window.innerHeight, 0.1, 160);
     // モチーフがあれば空・霧・露出を施設ごとに変える。未設定は従来の夕暮れ。
     const motif = map.motif ? motifById(map.motif) : null;
     const visual = motif?.id === 'residence' ? null : motif;
@@ -433,7 +433,7 @@ class App {
       camera: this.camera,
       colliders: this.world.colliders,
       suspects: () => this.entities.suspects.values(),
-      playerLight: suspect,
+      playerLight: true,
     });
     this.entities.attachDarkness(this.flashlights);
     this.power.onChange((c) => this.onPowerChange(c));
@@ -448,6 +448,7 @@ class App {
         victims: () => this.trapVictims(),
       });
       this.scene.add(this.doorTraps.root);
+      this.entities.attachDoorTraps((doorId) => this.doorTraps?.isRigged(doorId) === true);
     }
     const flashDef = weaponDefs.find((w) => w.id === 'flashbang');
     this.squad = new SquadSystem(
@@ -719,6 +720,7 @@ class App {
         onCivilianKilled: (c) => sm.addEntry(t(`民間人殺害・トラップ (${c.id})`, `Civilian Killed by Trap (${c.id})`), -400),
       });
       sm.attachFortify(this.fortify);
+      this.entities.attachDoorTraps((doorId) => this.fortify?.isTrapped(doorId) === true);
       this.swatTeam.attachTraps(this.fortify);
       this.swatTeam.attachBarricades(this.fortify);
       this.fortify.attachReceiver(this.swatTeam);
@@ -919,6 +921,9 @@ class App {
     this.unsubSettings = subscribeSettings((s, prev) => {
       this.audio.setMasterVolume(s.masterVolume);
       this.audio.setMuted(s.muted);
+      if (s.fov !== prev.fov) {
+        this.player.setBaseFov(s.fov);
+      }
       if (s.aoEnabled !== prev.aoEnabled) {
         this.resolution.reset(undefined, s.aoEnabled);
         this.postfx.setAO(this.resolution.aoActive);
@@ -1433,9 +1438,13 @@ class App {
             : t('停電した。', 'The power is out.');
       const hint =
         this.mode === 'swat'
-          ? !this.nightVision || this.nightVision.active
-            ? ''
-            : t(' N で暗視装置', ' Press N for night vision')
+          ? !this.nightVision
+            ? this.flashlights.playerLightOn
+              ? ''
+              : t(' V でライト', ' Press V for your flashlight')
+            : this.nightVision.active || this.flashlights.playerLightOn
+              ? ''
+              : t(' N で暗視装置 / V でライト', ' Press N for NVG / V for flashlight')
           : this.flashlights.playerLightOn
             ? ''
             : t(' V でライト', ' Press V for your flashlight');
@@ -1467,14 +1476,19 @@ class App {
     const dark = !this.power.on;
     let text: string;
     if (this.mode === 'swat') {
+      const fl = this.flashlights.playerLightOn ? 'ON' : 'OFF';
       if (!this.nightVision) {
-        text = dark ? t('🌑 停電中 ・ 🔒暗視装置(Lv.3)', '🌑 POWER OUT · 🔒NVG (Lv.3)') : '';
+        text = dark
+          ? t(`🌑 停電中 ・ V ライト ${fl} ・ 🔒暗視(Lv.3)`, `🌑 POWER OUT · V Light ${fl} · 🔒NVG (Lv.3)`)
+          : this.flashlights.playerLightOn
+            ? t(`💡 通電中 ・ V ライト ${fl}`, `💡 POWER ON · V Light ${fl}`)
+            : '';
       } else {
         const nv = this.nightVision.active ? 'ON' : 'OFF';
         text = dark
-          ? t(`🌑 停電中 ・ N 暗視装置 ${nv}`, `🌑 POWER OUT · N Night Vision ${nv}`)
-          : this.nightVision.active
-            ? t(`💡 通電中 ・ N 暗視装置 ${nv}`, `💡 POWER ON · N Night Vision ${nv}`)
+          ? t(`🌑 停電中 ・ N 暗視 ${nv} ・ V ライト ${fl}`, `🌑 POWER OUT · N NVG ${nv} · V Light ${fl}`)
+          : this.nightVision.active || this.flashlights.playerLightOn
+            ? t(`💡 通電中 ・ N 暗視 ${nv} ・ V ライト ${fl}`, `💡 POWER ON · N NVG ${nv} · V Light ${fl}`)
             : '';
       }
     } else {
@@ -1508,7 +1522,7 @@ class App {
   private updateDarkness(dt: number): void {
     const dark = !this.power.on;
     this.flashlights.dark = dark;
-    if (this.mode === 'suspect' && this.input.wasPressed('flashlight')) {
+    if (this.input.wasPressed('flashlight')) {
       this.flashlights.togglePlayer();
       this.audio.playReload('click');
       this.refreshPowerChip();
@@ -1531,8 +1545,13 @@ class App {
       const glare =
         this.nightVision.level > 0 && dark ? this.flashlights.glareInfo(eye, dir, this.camera) : 0;
       this.nightVision.update(dt, dark, glare);
+      if (dark && this.flashlights.playerLightOn) {
+        for (const e of this.equipLights) {
+          e.light.intensity = Math.max(e.light.intensity, e.intensity * 0.6);
+        }
+      }
     } else {
-      // 容疑者モード: 停電中の手元はしっかり暗い（ライトを点ければ少し見える）
+      // 停電中の手元はしっかり暗い（ライトを点ければ少し見える）
       const k = dark ? (this.flashlights.playerLightOn ? 0.6 : 0.08) : 1;
       for (const e of this.equipLights) e.light.intensity = e.intensity * k;
     }

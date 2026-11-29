@@ -5,7 +5,14 @@ import { createGameEventBus } from '../../src/core/events';
 import { validateSquad } from '../../src/core/DataLoader';
 import type { DoorTrapConfig } from '../../src/core/types';
 import type { Door, DoorSystem } from '../../src/world/Door';
-import { DoorTrapSystem, applyTrapBlast, rigCount, type BlastVictim } from '../../src/world/DoorTraps';
+import {
+  DoorTrapSystem,
+  SAFE_DISARM_MAX_DEG,
+  SAFE_DISARM_PEEK_DEG,
+  applyTrapBlast,
+  rigCount,
+  type BlastVictim,
+} from '../../src/world/DoorTraps';
 
 const squadCfg = validateSquad(JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../public/data/squad.json'), 'utf-8')));
 const cfg: DoorTrapConfig = squadCfg.doorTrap;
@@ -160,6 +167,36 @@ describe('DoorTrapSystem', () => {
     sys.update(0.05);
     expect(blasts.length).toBe(0);
     expect(sys.count).toBe(0);
+    sys.dispose();
+  });
+
+  it('発見済みトラップの解除ピーク中および中断後の安全閉じ戻し中は起爆せず、安全角を超えると起爆する', () => {
+    const door = mockDoor('d1', 10, 0);
+    const { sys, blasts } = makeSystem([door], { swat: [{ x: 11, z: 0, footY: 0 }] });
+    sys.place(door);
+    sys.discover('d1');
+    expect(sys.beginDisarm('d1')).toBe(true);
+    door.angle = SAFE_DISARM_PEEK_DEG;
+    door.targetAngle = SAFE_DISARM_PEEK_DEG;
+    sys.update(0.05);
+    expect(blasts.length).toBe(0);
+
+    // 解除を中断して 0° へ閉じ戻している間（angle がまだ 12°→4°）は起爆しない
+    sys.endDisarm('d1');
+    door.targetAngle = 0;
+    door.angle = SAFE_DISARM_PEEK_DEG;
+    sys.update(0.05);
+    door.angle = 4;
+    sys.update(0.05);
+    expect(blasts.length).toBe(0);
+
+    // 完全に閉じた後、改めて安全角を超えて開けば起爆する
+    door.angle = 0;
+    sys.update(0.05);
+    door.angle = SAFE_DISARM_MAX_DEG + 5;
+    door.targetAngle = SAFE_DISARM_MAX_DEG + 5;
+    sys.update(0.05);
+    expect(blasts.length).toBe(1);
     sys.dispose();
   });
 });

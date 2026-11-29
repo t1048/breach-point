@@ -50,6 +50,7 @@ describe('GameSettings (localStorage persistence)', () => {
   it('loads defaults and persists updates to localStorage', () => {
     const initial = getSettings();
     expect(initial.mouseSensitivity).toBe(1.0);
+    expect(initial.fov).toBe(85);
     expect(initial.masterVolume).toBe(1.0);
     expect(initial.muted).toBe(false);
     expect(initial.aoEnabled).toBe(true);
@@ -58,6 +59,7 @@ describe('GameSettings (localStorage persistence)', () => {
     updateSettings({
       mouseSensitivity: 1.75,
       invertY: true,
+      fov: 95,
       masterVolume: 0.45,
       muted: true,
       aoEnabled: false,
@@ -71,6 +73,7 @@ describe('GameSettings (localStorage persistence)', () => {
     expect(reloaded).toEqual({
       mouseSensitivity: 1.75,
       invertY: true,
+      fov: 95,
       masterVolume: 0.45,
       muted: true,
       aoEnabled: false,
@@ -81,13 +84,18 @@ describe('GameSettings (localStorage persistence)', () => {
   });
 
   it('clamps out-of-range values and tolerates corrupted JSON', () => {
-    updateSettings({ mouseSensitivity: 99, masterVolume: -5 });
+    updateSettings({ mouseSensitivity: 99, fov: 200, masterVolume: -5 });
     expect(getSettings().mouseSensitivity).toBe(3.0);
+    expect(getSettings().fov).toBe(105);
     expect(getSettings().masterVolume).toBe(0);
+
+    updateSettings({ fov: 10 });
+    expect(getSettings().fov).toBe(65);
 
     store.set('cqb.settings.v1', '{broken json');
     _resetSettingsCacheForTest();
     expect(getSettings().mouseSensitivity).toBe(1.0);
+    expect(getSettings().fov).toBe(85);
   });
 
   it('notifies subscribers and preserves language on reset', () => {
@@ -95,12 +103,13 @@ describe('GameSettings (localStorage persistence)', () => {
     const unsub = subscribeSettings(() => {
       calls++;
     });
-    updateSettings({ language: 'en', mouseSensitivity: 2.2, aoEnabled: false });
+    updateSettings({ language: 'en', mouseSensitivity: 2.2, fov: 100, aoEnabled: false });
     expect(calls).toBe(1);
 
     resetSettings();
     expect(calls).toBe(2);
     expect(getSettings().mouseSensitivity).toBe(1.0);
+    expect(getSettings().fov).toBe(85);
     expect(getSettings().aoEnabled).toBe(true);
     expect(getSettings().language).toBe('en');
     unsub();
