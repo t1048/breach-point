@@ -23,7 +23,8 @@ export interface GameSettings {
   language: Locale;
 }
 
-const STORAGE_KEY = 'cqb.settings.v1';
+export const SETTINGS_STORAGE_KEY = 'cqb.settings.v1';
+const STORAGE_KEY = SETTINGS_STORAGE_KEY;
 
 export function detectDefaultLocale(): Locale {
   if (

@@ -1,5 +1,6 @@
 import { getSettings, resetSettings, subscribeSettings, updateSettings, type GameSettings, type Locale } from '../core/Settings';
-import { isUnlockAll, resetProgression, setUnlockAll, subscribeProgression } from '../rules/Progression';
+import { isUnlockAll, setUnlockAll, subscribeProgression } from '../rules/Progression';
+import { resetSaveData } from '../rules/resetSaveData';
 import { t } from '../core/i18n';
 import { buildSeedShareUrl, copyToClipboard, KOFI_URL, type SeedShareInfo } from './shareLinks';
 import { createFavoriteButton, type FavoriteButton } from './favoriteButton';
@@ -302,6 +303,7 @@ export class PauseMenu {
   private readonly unlockAllBtn: HTMLButtonElement;
   private readonly resetProgLabelEl: HTMLSpanElement;
   private readonly resetProgBtn: HTMLButtonElement;
+  private readonly resetProgNoteEl: HTMLDivElement;
 
   private readonly footEl: HTMLDivElement;
   private readonly copySeedBtn: HTMLButtonElement | null = null;
@@ -535,7 +537,7 @@ export class PauseMenu {
       if (this.resetConfirmTimer) clearTimeout(this.resetConfirmTimer);
       this.resetConfirmArmed = false;
       this.resetDoneFlash = true;
-      resetProgression();
+      resetSaveData();
       this.opts.onProgressionChange?.();
       this.syncProgressionUI();
       this.resetConfirmTimer = setTimeout(() => {
@@ -545,6 +547,9 @@ export class PauseMenu {
     });
     resetProgRow.ctrl.appendChild(this.resetProgBtn);
     progSec.appendChild(resetProgRow.row);
+    this.resetProgNoteEl = document.createElement('div');
+    this.resetProgNoteEl.style.cssText = 'font-size:11px;line-height:1.4;color:rgba(200,214,230,.6);margin:-2px 0 4px';
+    progSec.appendChild(this.resetProgNoteEl);
 
     card.appendChild(progSec);
 
@@ -673,7 +678,11 @@ export class PauseMenu {
 
     this.progHeadingEl.textContent = t('進行度 / サンドボックス', 'Progression / Sandbox');
     this.unlockAllLabelEl.textContent = t('全要素を解放 (サンドボックス)', 'Unlock All (Sandbox)');
-    this.resetProgLabelEl.textContent = t('進行度をリセット', 'Reset Progression');
+    this.resetProgLabelEl.textContent = t('進行度・記録をリセット', 'Reset Progress & Records');
+    this.resetProgNoteEl.textContent = t(
+      'XP・解放・お気に入り・初クリア記念・チュートリアル既読を消去します（設定は保持）',
+      'Clears XP, unlocks, favorites, first-clear keepsakes and tutorial flags (settings are kept)',
+    );
     this.syncProgressionUI();
 
     if (this.copySeedBtn && this.opts.seedInfo) {

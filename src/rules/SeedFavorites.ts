@@ -211,6 +211,11 @@ export function subscribeFavorites(fn: FavoritesListener): () => void {
   };
 }
 
+/** お気に入りと初クリア記念をすべて消す（セーブデータのリセット用） */
+export function resetFavorites(): Readonly<FavoritesState> {
+  return commit(createDefault());
+}
+
 /** テスト用: 内部キャッシュをクリアしてストレージから再読込させる */
 export function _resetFavoritesCacheForTest(): void {
   current = null;

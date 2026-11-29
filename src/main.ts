@@ -951,6 +951,8 @@ class App {
       stages,
       currentStageId: map.id,
       onSelectStage,
+      // 同じ広さ・新しいシード（モチーフ解放も守るため onRegenerate ではなくステージ指定の再生成を使う）
+      onNextMap: () => onSelectStage(map.id),
       seedShareInfo,
       onBackToTitle,
       mode,

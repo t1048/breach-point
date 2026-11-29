@@ -74,6 +74,8 @@ export interface ResultScreenOptions {
   seedShareInfo?: SeedShareInfo;
   /** タイトル画面へ戻る（指定時はリトライの下にボタンを表示） */
   onBackToTitle?: () => void;
+  /** 同じ広さで新しいランダムマップへ進む（指定時は「次の現場へ」ボタンを表示） */
+  onNextMap?: () => void;
   /** 現在のゲームモード（ステージ解放判定に使用） */
   mode?: GameMode;
   /** 解放演出で武器 3D モデルを描くためのテクスチャ（未指定ならカード表示で代用） */
@@ -89,6 +91,9 @@ export class ResultScreen {
   private readonly cleanups: (() => void)[] = [];
   private disposed = false;
   private showcase: UnlockShowcase | null = null;
+  /** Enter で実行する主アクション（クリア時は次の現場、失敗時はリトライ） */
+  private primaryAction: () => void = () => this.retry();
+  private primaryBtn: HTMLButtonElement | null = null;
 
   constructor(
     private readonly parent: HTMLElement,
@@ -197,13 +202,51 @@ export class ResultScreen {
       panel.appendChild(row);
     }
 
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.textContent = t('リトライ (R / Enter)', 'Retry (R / Enter)');
-    btn.style.cssText = 'margin-top:18px;width:100%;padding:10px;font:bold 16px sans-serif;cursor:pointer';
-    btn.addEventListener('click', this.retry);
-    this.cleanups.push(() => btn.removeEventListener('click', this.retry));
-    panel.appendChild(btn);
+    const onNextMap = this.options?.onNextMap;
+    const suspectMode = this.options?.mode === 'suspect';
+    const mkBtn = (label: string, primary: boolean, onClick: () => void, action: string): HTMLButtonElement => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.action = action;
+      b.textContent = label;
+      b.style.cssText = primary
+        ? 'margin-top:18px;width:100%;padding:10px;font:bold 16px sans-serif;cursor:pointer'
+        : 'margin-top:8px;width:100%;padding:8px;font:14px sans-serif;cursor:pointer';
+      const handler = (): void => {
+        if (!this.disposed) onClick();
+      };
+      b.addEventListener('click', handler);
+      this.cleanups.push(() => b.removeEventListener('click', handler));
+      return b;
+    };
+    let btn: HTMLButtonElement;
+    if (onNextMap && !failed) {
+      // クリア時: 次の現場（同じ広さ・新しいシード）が主ボタン
+      this.primaryAction = onNextMap;
+      btn = mkBtn(
+        suspectMode
+          ? t('▶ 次の籠城へ (Enter / N)', '▶ Next Standoff (Enter / N)')
+          : t('▶ 次の現場へ (Enter / N)', '▶ Next Call-Out (Enter / N)'),
+        true,
+        onNextMap,
+        'next-map',
+      );
+      panel.append(btn, mkBtn(t('同じ現場をリトライ (R)', 'Retry Same Map (R)'), false, this.retry, 'retry'));
+    } else {
+      this.primaryAction = this.retry;
+      btn = mkBtn(t('リトライ (R / Enter)', 'Retry (R / Enter)'), true, this.retry, 'retry');
+      panel.appendChild(btn);
+      if (onNextMap) {
+        panel.appendChild(
+          mkBtn(
+            suspectMode ? t('▶ 別の籠城現場へ (N)', '▶ Different Standoff (N)') : t('▶ 別の現場へ (N)', '▶ Different Call-Out (N)'),
+            false,
+            onNextMap,
+            'next-map',
+          ),
+        );
+      }
+    }
 
     const onBackToTitle = this.options?.onBackToTitle;
     if (onBackToTitle) {
@@ -330,6 +373,7 @@ export class ResultScreen {
     this.parent.appendChild(el);
     this.el = el;
     window.addEventListener('keydown', this.onKey);
+    this.primaryBtn = btn;
     btn.focus();
 
     // レベルアップで新規解放があれば、アーケード風の「NEW UNLOCK!」演出を上に重ねる
@@ -453,10 +497,18 @@ export class ResultScreen {
 
   private onKey = (e: KeyboardEvent): void => {
     if (this.disposed || e.repeat || this.showcase) return;
-    if (e.code === 'KeyR' || e.code === 'Enter') {
-      if (e.code === 'Enter' && e.target instanceof Node && this.stageSectionEl?.contains(e.target)) return;
+    if (e.code === 'KeyR') {
       e.preventDefault();
       this.retry();
+    } else if (e.code === 'KeyN' && this.options?.onNextMap) {
+      e.preventDefault();
+      this.options.onNextMap();
+    } else if (e.code === 'Enter' || e.code === 'NumpadEnter') {
+      // ボタンにフォーカスがある Enter はそのボタンのクリックに任せる（ステージ選択・タイトル等）
+      if (e.target instanceof HTMLButtonElement && e.target !== this.primaryBtn) return;
+      if (e.target instanceof Node && this.stageSectionEl?.contains(e.target)) return;
+      e.preventDefault();
+      this.primaryAction();
     }
   };
 
@@ -471,5 +523,6 @@ export class ResultScreen {
     this.el?.remove();
     this.el = null;
     this.stageSectionEl = null;
+    this.primaryBtn = null;
   }
 }
