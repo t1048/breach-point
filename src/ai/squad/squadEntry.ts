@@ -34,6 +34,7 @@ import {
   entryHalfWidth,
   entryRoomDepth,
   fromPortalFrame,
+  nearStackSide,
   planDoorPieArc,
   planEntry,
   type EntryPlan,
@@ -129,7 +130,12 @@ export function assignPortalGroup(
       });
     }
   } else {
-    slots = computeStackSlots(ctx, portal, n);
+    slots = computeStackSlots(
+      ctx,
+      portal,
+      n,
+      group.map((u) => ({ x: u.body.px, z: u.body.pz })),
+    );
     // 総移動距離最小・ドア開口横切り/経路交差ペナルティで枠を割当（距離ソートの貪欲割当は交差を生む）
     const assign = assignStackSlots(
       group.map((u) => ({ x: u.body.px, z: u.body.pz })),
@@ -403,7 +409,13 @@ export function holdAtPod(ctx: SquadContext, ally: AllyUnit, portal: EntryPortal
   navigateTo(ctx, ally, pod.x, pod.z, portal.sillY, dt, false, false);
 }
 
-export function computeStackSlots(ctx: SquadContext, portal: EntryPortal, count: number): XZ[] {
+export function computeStackSlots(
+  ctx: SquadContext,
+  portal: EntryPortal,
+  count: number,
+  positions: readonly XZ[] = [],
+): XZ[] {
+  const exposed = !portal.door || portal.door.angle >= ctx.cfg.doorOpenAngle;
   return layoutStackSlots(
     portal,
     count,
@@ -411,6 +423,7 @@ export function computeStackSlots(ctx: SquadContext, portal: EntryPortal, count:
     ctx.cfg.personalSpace,
     (x, z) => isStandable(ctx, x, z, portal.sillY),
     (from, to) => pathSegmentClear(ctx.colliders, from, to, ctx.cfg.bodyRadius, portal.sillY),
+    exposed ? nearStackSide(cqbPortalFromStackSlotPortal(portal, portal.sillY), positions) : undefined,
   );
 }
 

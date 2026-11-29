@@ -243,6 +243,26 @@ export function assignStackSlots(
   return bestAssign;
 }
 
+/**
+ * 射線が通る開口（扉の無いアーチ・開いた扉）でスタックする側。隊員が開口のどちらか片側にしか居なければその側
+ * （反対側の枠へ向かうと未確認の開口前を横切るため）。両側に居れば undefined（両側スタックで誰も横切らない）。
+ * 全員が開口の正面帯にいるときは左（-1）。室内側（v > 0）の隊員は判定から外す。
+ */
+export function nearStackSide(portal: CqbPortal, positions: readonly XZ[]): -1 | 1 | undefined {
+  const hw = portal.width / 2;
+  let left = 0;
+  let right = 0;
+  for (const p of positions) {
+    const { u, v } = toPortalFrame(portal, p);
+    if (v > 0.05) continue;
+    if (u < -hw) left++;
+    else if (u > hw) right++;
+  }
+  if (left > 0 && right > 0) return undefined;
+  if (right > 0) return 1;
+  return -1;
+}
+
 // ---------- 2.2 突入順 ----------
 
 /**
@@ -370,7 +390,12 @@ export function planEntry(
   // order 順に解決（PoD 間隔チェックは先に入る者を優先）
   const byOrder = ranks.map((r, index) => ({ ...r, index })).sort((a, b) => a.order - b.order);
   const plans = new Array<EntryPlan>(slots.length);
-  for (const { side, rank, order, index } of byOrder) {
+  // 片側縦列スタック（2 人以上が同じ側）: 先頭は反対側コーナーへクロス、2 番手が自サイドへフック。
+  // 全員が自サイドへ入ると反対側コーナーが無人になるため。side（スタック側）はそのまま、PoD 側だけ反転する
+  const singleSide = ranks.length >= 2 && ranks.every((r) => r.side === ranks[0]!.side);
+  for (const { side: stackSide, rank: stackRank, order, index } of byOrder) {
+    const side: -1 | 1 = singleSide && stackRank === 0 ? (stackSide === -1 ? 1 : -1) : stackSide;
+    const rank = singleSide && stackRank === 1 ? 0 : stackRank;
     const halfL = halfBySide[side];
     const halfOpp = halfBySide[(side === -1 ? 1 : -1) as -1 | 1];
     const waypoints: Vec3[] = [];
@@ -457,7 +482,7 @@ export function planEntry(
       rank === 0
         ? fromPortalFrame(portal, side * Math.max(halfL + 0.35, 1.2), 0.75, lookY)
         : look;
-    plans[index] = { side, rank, order, waypoints, pod, look, hardCornerLook };
+    plans[index] = { side: stackSide, rank: stackRank, order, waypoints, pod, look, hardCornerLook };
   }
   return plans;
 }
