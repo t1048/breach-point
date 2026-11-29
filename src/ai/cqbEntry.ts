@@ -305,8 +305,14 @@ export function entryRoomDepth(portal: CqbPortal, room: CqbRoom): number {
  * - rank1: PoD v=1.7,u=side*min(halfL*0.5,1.2)。look 奥壁の自サイド
  * - rank2+: PoD v=1.0+0.6*rank,u=side*0.6。look 正面奥
  * 各点は isStandable・reachable(前点,点)・部屋内を満たすまで u×0.8 / v±0.2 で縮退（最大6回）。
- * PoD が全滅したら fallbackPods（未使用で設計 PoD に最も近いもの）を使う。
+ * 直線で届かなければ敷居点から少し入った自サイドの経由点を挟んで再試行する（内開き扉板の回り込み）。
+ * 経由点・PoD とも設計 PoD の深さより奥には置かない。
+ * それでも全滅したら fallbackPods（未使用・自サイドで設計 PoD に最も近いもの）を使う。
+ * 自サイドの候補が無ければ反対サイドへは行かず、最も縮退した自サイドの設計点に置く。
  */
+/** 自サイド判定の許容幅（m）。戸口中心線上（u≈0）の点は両サイド扱い */
+const SIDE_TOLERANCE = 0.05;
+
 export function planEntry(
   portal: CqbPortal,
   room: CqbRoom,
@@ -343,6 +349,19 @@ export function planEntry(
         const vk = Math.max(minV, v + dv);
         const p = fromPortalFrame(portal, uk, vk);
         if (valid(p, prev, isPod, vk > 0.3)) return p;
+      }
+    }
+    return null;
+  };
+
+  /** 回り込み用: resolve と同じ縮退だが、PoD の深さを [minV, v] に収める（設計 PoD より奥にしない） */
+  const resolveNoDeeper = (u: number, v: number, prev: Vec3, minV: number): Vec3 | null => {
+    for (let k = 0; k <= 6; k++) {
+      const uk = u * 0.8 ** k;
+      for (const dv of k === 0 ? [0] : [0, -0.2]) {
+        const vk = Math.max(minV, v + dv);
+        const p = fromPortalFrame(portal, uk, vk);
+        if (valid(p, prev, true, vk > 0.3)) return p;
       }
     }
     return null;
@@ -388,12 +407,33 @@ export function planEntry(
 
     let pod = resolve(podU, podV, prev, true, 0.6);
     if (!pod && prev !== thresh) pod = resolve(podU, podV, thresh, true, 0.6);
+    if (!pod) {
+      // 内開きの扉板などが敷居点→PoD の直線を塞ぐとき: 自サイドのまま戸口から少し入ってから横へ回り込む。
+      // 経由点も PoD も設計 PoD の深さ（podV）より奥には置かない（未確認の室内奥・戸口正面の延長線上へ踏み込まない）
+      const threshV = toPortalFrame(portal, thresh).v;
+      const threshU = toPortalFrame(portal, thresh).u;
+      for (const mv of [podV - 0.6, podV - 0.3, podV]) {
+        if (mv < 0.6 || mv <= threshV + 0.1 || mv > depth - 0.4) continue;
+        const mid = fromPortalFrame(portal, threshU, mv);
+        if (!insideRoom(room, mid, 0.3) || !opts.isStandable(mid) || !opts.reachable(thresh, mid)) continue;
+        const viaPod = resolveNoDeeper(podU, podV, mid, mv);
+        if (viaPod) {
+          // rank0 の壁沿い点は経由点より手前に戻る動きになるため捨てる
+          waypoints.length = 1;
+          waypoints.push(mid);
+          pod = viaPod;
+          break;
+        }
+      }
+    }
     if (!pod && fallbacks.length) {
       const want = fromPortalFrame(portal, podU, podV);
       let bi = -1;
       let bd = Infinity;
       fallbacks.forEach((f, i) => {
         if (fallbackUsed[i]) return;
+        // 反対サイドの候補は使わない（突入中に横切るとサイド固定の計画・射線分担が崩れる）
+        if (toPortalFrame(portal, f).u * side < -SIDE_TOLERANCE) return;
         const d = Math.hypot(f.x - want.x, f.z - want.z);
         if (d < bd) {
           bd = d;

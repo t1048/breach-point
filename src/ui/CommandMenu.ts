@@ -82,6 +82,8 @@ export interface MenuGearProvider {
   optiwandLocked?: boolean;
   /** 進行度により C2 爆破ブリーチが未解放か */
   c2Locked?: boolean;
+  /** 進行度によりステルス突入（パイ切り）が未解放か */
+  stealthLocked?: boolean;
 }
 
 interface MenuItem {
@@ -196,7 +198,7 @@ export class CommandMenu {
 
   private items: MenuItem[] = [];
   private gearProvider: MenuGearProvider | null = null;
-  private featureLocks: { gasLocked?: boolean; optiwandLocked?: boolean; c2Locked?: boolean } = {};
+  private featureLocks: { gasLocked?: boolean; optiwandLocked?: boolean; c2Locked?: boolean; stealthLocked?: boolean } = {};
   private offsetPx = 0;
   private selectedIdx = 0;
   private open = false;
@@ -701,8 +703,8 @@ export class CommandMenu {
     this.gearProvider = p;
   }
 
-  /** 進行度に応じたロック状態（CSガス・オプティワンド・C2）を設定する。 */
-  setFeatureLocks(locks: { gasLocked?: boolean; optiwandLocked?: boolean; c2Locked?: boolean }): void {
+  /** 進行度に応じたロック状態（CSガス・オプティワンド・C2・ステルス突入）を設定する。 */
+  setFeatureLocks(locks: { gasLocked?: boolean; optiwandLocked?: boolean; c2Locked?: boolean; stealthLocked?: boolean }): void {
     this.featureLocks = { ...locks };
   }
 
@@ -717,6 +719,7 @@ export class CommandMenu {
     const gasLocked = this.featureLocks.gasLocked === true || this.gearProvider?.gasLocked === true;
     const optiwandLocked = this.featureLocks.optiwandLocked === true || this.gearProvider?.optiwandLocked === true;
     const c2Locked = this.featureLocks.c2Locked === true || this.gearProvider?.c2Locked === true;
+    const stealthLocked = this.featureLocks.stealthLocked === true || this.gearProvider?.stealthLocked === true;
     const flashOk = gear === null || gear.flash > 0;
     const gasOk = !gasLocked && (gear === null || gear.gas > 0);
     const flashLabel = (base: string): string =>
@@ -755,7 +758,14 @@ export class CommandMenu {
       if (this.gearProvider?.trapKnown(ctx.door.id)) {
         add('prep', 'disarm', t('トラップ解除（扉を少し開いてワイヤー切断）', 'Disarm Trap (Crack Door & Cut Wire)'), true);
       }
-      add('prep', 'pieDoor', t('扉開放・外から警戒', 'Open & Hold (Cover from Outside)'), !ctx.door.locked);
+      add(
+        'prep',
+        'pieDoor',
+        stealthLocked
+          ? t('扉開放・外から警戒（静かに開けて待機）', 'Open & Hold (Quiet Open, Cover from Outside)')
+          : t('扉開放・外から警戒（半開き確認・パイ切り）', 'Open & Hold (Peek & Slice the Pie)'),
+        !ctx.door.locked,
+      );
       add(
         'entry',
         'clear',

@@ -22,6 +22,7 @@ import { hasThrowLineOfSight } from '../../weapons/Flashbang';
 import type { Door } from '../../world/Door';
 import type { Collider } from '../../world/WorldBuilder';
 import { pathSegmentClear } from '../SquadRoute';
+import { hasFloorSupport, legacyZeroFallbackOf } from '../../world/Walk';
 import { blockedAt, type XZ } from '../EngageBehavior';
 import { layoutStackSlots, type StackSlot } from '../stackSlots';
 import {
@@ -228,9 +229,20 @@ export function planPortalEntry(
   const fallbackPods = computeDominationPoints(ctx, portal, room, slots.length).map((p) => ({ x: p.pos.x, y, z: p.pos.z }));
   const passable = passableUnlockedDoors(ctx, undefined, null, planPassableScratch);
   const r = ctx.cfg.bodyRadius;
+  // 突入開始時の再計画は扉が開き切る前（doorOpenAngle 到達直後）に走るため、動作中の扉板は止まった後の配置で評価する
+  const door = portal.door;
+  let colliders: readonly Collider[] = ctx.colliders;
+  if (door?.isMoving) {
+    const moving = new Set<Collider>(door.colliders);
+    colliders = [...ctx.colliders.filter((c) => !moving.has(c)), ...door.settledColliders()];
+  }
   return planEntry(cqbPortalFromStackSlotPortal(portal, y), cqbRoomFromRoomDef(room), slots, {
-    isStandable: (p) => isStandable(ctx, p.x, p.z, y),
-    reachable: (a, b) => pathSegmentClear(ctx.colliders, a, b, r, y, passable),
+    isStandable: (p) =>
+      colliders === ctx.colliders
+        ? isStandable(ctx, p.x, p.z, y)
+        : !blockedAt(colliders, p.x, p.z, r, y) &&
+          (legacyZeroFallbackOf(ctx.colliders) || hasFloorSupport(ctx.colliders, p.x, p.z, y, r, false)),
+    reachable: (a, b) => pathSegmentClear(colliders, a, b, r, y, passable),
     fallbackPods,
   });
 }
@@ -822,8 +834,10 @@ export function updateDoorPrepPhase(ctx: SquadContext, ally: AllyUnit, dt: numbe
     body.aimAt(stackLook.x, stackLook.y, stackLook.z, dt, Math.PI * 2 * dt);
   }
 
+  // pieDoor の半開き確認・パイ切りはステルス突入解放後のみ。未解放時は静かに全開して戸口外で待機するだけ
   const useStealth =
-    ally.order === 'pieDoor' || (ally.order === 'clear' && ctx.stealthEntryAllowed && ctx.entryMode === 'stealth');
+    ctx.stealthEntryAllowed &&
+    (ally.order === 'pieDoor' || (ally.order === 'clear' && ctx.entryMode === 'stealth'));
 
   if (door) {
     if (ally.order === 'pieDoor' && door.locked) {
@@ -915,7 +929,7 @@ export function updateDoorPrepPhase(ctx: SquadContext, ally: AllyUnit, dt: numbe
       if (ally.order === 'breachClear' || door.locked) {
         door.breach(body.px, body.pz, 'swat');
       } else {
-        door.command(door.maxAngle, !useStealth, body.px, body.pz);
+        door.command(door.maxAngle, !useStealth && ally.order !== 'pieDoor', body.px, body.pz);
       }
     }
 
@@ -951,20 +965,22 @@ export function updateDoorPrepPhase(ctx: SquadContext, ally: AllyUnit, dt: numbe
         return;
       }
     }
-    if (ally.order === 'pieDoor') {
-      ally.progress = t('ドア外から警戒中', 'Covering Threshold');
-      if (!ally.engaging) {
-        const lookSide = ally.roleIndex === 0 ? -0.9 : 0.9;
-        body.aimAt(
-          portal.centerX + portal.intoX * 2.8 + portal.axisX * lookSide,
-          portal.sillY + 1.35,
-          portal.centerZ + portal.intoZ * 2.8 + portal.axisZ * lookSide,
-          dt,
-          Math.PI * 2 * dt,
-        );
-      }
-      return;
+  }
+
+  // pieDoor: 戸口の外に留まり室内を警戒（ステルス解放後はパイ切りを終えた後もここで待機）
+  if (ally.order === 'pieDoor') {
+    ally.progress = t('ドア外から警戒中', 'Covering Threshold');
+    if (!ally.engaging) {
+      const lookSide = ally.roleIndex === 0 ? -0.9 : 0.9;
+      body.aimAt(
+        portal.centerX + portal.intoX * 2.8 + portal.axisX * lookSide,
+        portal.sillY + 1.35,
+        portal.centerZ + portal.intoZ * 2.8 + portal.axisZ * lookSide,
+        dt,
+        Math.PI * 2 * dt,
+      );
     }
+    return;
   }
 
   if (ally.order === 'flashClear' && !ally.flashed) {

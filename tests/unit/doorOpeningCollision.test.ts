@@ -74,3 +74,33 @@ describe('ワンド視錐台', () => {
     expect(pointInWandView(cam, 70, 4 / 3, { x: 0, y: 0.35, z: 2 }).inView).toBe(false);
   });
 });
+
+describe('settledColliders: 動作中のドアは止まった後の扉板配置を返す', () => {
+  it('開き途中は目標角度（全開）の扉板を返し、現在のコライダは変更しない。静止中は現在のコライダそのもの', () => {
+    const door = new Door({ id: 'd3', x: 0, z: 0, yaw: 0, maxAngle: 90, locked: false }, DOOR_CFG, 2.8, createGameEventBus());
+    expect(door.settledColliders()).toBe(door.colliders);
+    door.command(90, false, 0, 1);
+    step(door, 0.3);
+    expect(door.isMoving).toBe(true);
+    const before = door.colliders.map((c) => JSON.stringify(c.aabb));
+    const settled = door.settledColliders();
+    expect(settled).not.toBe(door.colliders);
+    expect(settled.length).toBe(door.colliders.length);
+    expect(door.colliders.map((c) => JSON.stringify(c.aabb))).toEqual(before);
+    // 途中（約 27°）の扉板は開口中央 x=0.1 を塞ぐが、全開後の扉板はヒンジ側 x≈-0.6 に収まり塞がない
+    const a = { x: 0.1, y: 1, z: 0.5 };
+    const b = { x: 0.1, y: 1, z: -1.5 };
+    expect(hasLineOfSight(door.colliders, a, b)).toBe(false);
+    expect(hasLineOfSight(settled, a, b)).toBe(true);
+    // 全開後の扉板はヒンジ側の壁沿い移動を遮る
+    expect(hasLineOfSight(settled, { x: -1, y: 1, z: -0.5 }, { x: 0, y: 1, z: -0.5 })).toBe(false);
+    step(door, 1.5);
+    door.colliders.forEach((c, i) => {
+      const s = settled[i]!.aabb;
+      for (const k of ['x', 'z'] as const) {
+        expect(c.aabb.min[k]).toBeCloseTo(s.min[k], 6);
+        expect(c.aabb.max[k]).toBeCloseTo(s.max[k], 6);
+      }
+    });
+  });
+});

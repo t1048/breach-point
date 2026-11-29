@@ -462,6 +462,7 @@ export class App {
         gasLocked: !swatUnlocks.teargas,
         optiwandLocked: !swatUnlocks.optiwand,
         c2Locked: !swatUnlocks.c2Breach,
+        stealthLocked: !swatUnlocks.stealthEntry,
       });
     }
     this.entities.attachSquad(this.squad, squadCfg.presenceBonusPerAlly);

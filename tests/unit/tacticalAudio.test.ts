@@ -40,7 +40,7 @@ const DOOR_CFG: DoorConfig = {
   width: 1.0,
   height: 2.2,
   thickness: 0.06,
-  openSpeed: 180,
+  swingSpeed: 180,
   interactRange: 2.2,
   peekAngle: 35,
   kickAngle: 100,

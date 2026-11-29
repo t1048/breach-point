@@ -250,7 +250,7 @@ export const UNLOCK_ROADMAP: readonly UnlockEntry[] = [
   ue('weapon:suppressed_rifle', 'swat', 6, '消音カービン', 'Suppressed Carbine',
     '銃声が小さく、撃っても周囲に気付かれにくい', 'Quiet shots that alert fewer suspects'),
   ue('entry:stealth', 'swat', 6, 'ステルス突入モード', 'Stealth Entry Mode',
-    '分隊への指示で静かに進入する方針を選べる', 'Order the squad to enter quietly'),
+    '分隊が静かに進入する方針を選べ、「外から警戒」も半開き確認・パイ切り付きになる', 'Order the squad to enter quietly; Open & Hold also peeks and slices the pie'),
   ue('gadget:nvg', 'swat', 7, '暗視装置 Gen3（白色蛍光）', 'Gen 3 Night Vision (White Phosphor)',
     '旧世代の緑 NVG を更新。オートゲートでライトを浴びても白飛びしない（N キー）', 'Replaces the old green NVG; autogating means flashlights no longer white it out (N key)'),
   ue('breach:c2', 'swat', 8, 'C2 爆破ブリーチング', 'C2 Explosive Breaching',

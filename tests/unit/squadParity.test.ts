@@ -112,7 +112,7 @@ const DEFAULT_DOOR_CFG: DoorConfig = {
   height: 2.2,
   thickness: 0.08,
   peekAngle: 28,
-  openSpeed: 120,
+  swingSpeed: 120,
   knobSpeedMultiplier: 2.0,
   interactRange: 2.4,
   segmentLength: 0.25,
