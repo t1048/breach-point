@@ -17,6 +17,18 @@ import type { FirstClearMemorial } from '../rules/SeedFavorites';
 
 const ROW_STYLE = 'display:flex;justify-content:space-between;gap:24px;padding:2px 0';
 
+/** アクションボタンの見た目（主ボタンはタイトル画面の「出動 / 籠城開始」と同じモード色） */
+const BTN_STYLE_ID = 'result-screen-btn-style';
+const BTN_CSS = `
+.rs-btn{display:block;width:100%;margin-top:8px;padding:9px;border-radius:8px;font:bold 14px sans-serif;color:#dce6f2;background:rgba(25,37,52,.9);border:1px solid #3c526b;cursor:pointer;transition:filter .12s,background .12s,border-color .12s}
+.rs-btn:hover{background:#213248;border-color:#7fb4ec}
+.rs-btn:focus-visible{outline:2px solid #7fb4ec;outline-offset:2px}
+.rs-btn.primary{margin-top:18px;padding:12px;font:900 17px sans-serif;letter-spacing:.06em;color:#0a121a;border:none;border-radius:10px;background:linear-gradient(180deg,#ffe07a,#f2b630);box-shadow:0 0 18px rgba(242,193,78,.35)}
+.rs-btn.primary.suspect{background:linear-gradient(180deg,#ff9a9a,#e85858);box-shadow:0 0 18px rgba(232,88,88,.35)}
+.rs-btn.primary:hover{filter:brightness(1.08)}
+.rs-btn.primary:focus-visible{outline-color:#fff}
+`;
+
 function fmtTime(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
@@ -108,6 +120,12 @@ export class ResultScreen {
    */
   show(failed = false, report?: ResultReport, reward?: ProgressionReward, memorial?: FirstClearMemorial | null): void {
     if (this.el || this.disposed) return;
+    if (!document.getElementById(BTN_STYLE_ID)) {
+      const style = document.createElement('style');
+      style.id = BTN_STYLE_ID;
+      style.textContent = BTN_CSS;
+      document.head.appendChild(style);
+    }
     const b = this.roe.board;
     const el = document.createElement('div');
     el.style.cssText =
@@ -209,9 +227,7 @@ export class ResultScreen {
       b.type = 'button';
       b.dataset.action = action;
       b.textContent = label;
-      b.style.cssText = primary
-        ? 'margin-top:18px;width:100%;padding:10px;font:bold 16px sans-serif;cursor:pointer'
-        : 'margin-top:8px;width:100%;padding:8px;font:14px sans-serif;cursor:pointer';
+      b.className = primary ? `rs-btn primary${suspectMode ? ' suspect' : ''}` : 'rs-btn';
       const handler = (): void => {
         if (!this.disposed) onClick();
       };
@@ -224,9 +240,7 @@ export class ResultScreen {
       // クリア時: 次の現場（同じ広さ・新しいシード）が主ボタン
       this.primaryAction = onNextMap;
       btn = mkBtn(
-        suspectMode
-          ? t('▶ 次の籠城へ (Enter / N)', '▶ Next Standoff (Enter / N)')
-          : t('▶ 次の現場へ (Enter / N)', '▶ Next Call-Out (Enter / N)'),
+        t('▶ 次の現場へ (Enter / N)', '▶ Next Scene (Enter / N)'),
         true,
         onNextMap,
         'next-map',
@@ -239,7 +253,7 @@ export class ResultScreen {
       if (onNextMap) {
         panel.appendChild(
           mkBtn(
-            suspectMode ? t('▶ 別の籠城現場へ (N)', '▶ Different Standoff (N)') : t('▶ 別の現場へ (N)', '▶ Different Call-Out (N)'),
+            t('▶ 別の現場へ (N)', '▶ Another Scene (N)'),
             false,
             onNextMap,
             'next-map',
@@ -254,7 +268,7 @@ export class ResultScreen {
       titleBtn.type = 'button';
       titleBtn.dataset.action = 'title';
       titleBtn.textContent = t('タイトルへ戻る（モード・広さを選び直す）', 'Back to Title (Change Mode / Map Size)');
-      titleBtn.style.cssText = 'margin-top:8px;width:100%;padding:8px;font:14px sans-serif;cursor:pointer';
+      titleBtn.className = 'rs-btn';
       const onTitle = (): void => {
         if (!this.disposed) onBackToTitle();
       };
