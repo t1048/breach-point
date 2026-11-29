@@ -8,6 +8,9 @@ import type { InputManager } from '../../src/core/InputManager';
 import type { MapData } from '../../src/core/types';
 import { PlayerController } from '../../src/player/PlayerController';
 import { registerGroundPolicy } from '../../src/world/Walk';
+import { raycastColliders } from '../../src/world/ColliderIndex';
+import { WorldBuilder } from '../../src/world/WorldBuilder';
+import { createStubTextures, makeSingleRoomMap } from '../e2e/helpers/headlessWorld';
 import type { Collider } from '../../src/world/WorldBuilder';
 
 const dataDir = path.resolve(__dirname, '../../public/data');
@@ -41,14 +44,14 @@ function stairRoom(): Collider[] {
   return cs;
 }
 
-function makePlayer(colliders: Collider[], x: number, y: number, z: number) {
+function makePlayer(colliders: Collider[], x: number, y: number, z: number, base?: MapData) {
   const held = new Set<string>();
   const input = {
     consumeMouseDelta: () => ({ x: 0, y: 0 }),
     isDown: (a: string) => held.has(a),
     wasPressed: () => false,
   } as unknown as InputManager;
-  const map = { playerSpawn: { x, y, z, yaw: 0 } } as unknown as MapData;
+  const map = { ...(base ?? {}), playerSpawn: { x, y, z, yaw: 0 } } as unknown as MapData;
   const p = new PlayerController(new THREE.PerspectiveCamera(), input, colliders, playerCfg, createGameEventBus(), map);
   const walkTo = (tx: number, tz: number, maxSec = 10): boolean => {
     for (let t = 0; t < maxSec; t += 1 / 60) {
@@ -91,11 +94,47 @@ describe('階段の脇を歩く（プレイヤー）', () => {
     expect(p.position.y).toBeCloseTo(0, 2);
   });
 
-  it('段の横から体の中心寄りに踏み込めば、低い段には乗れる', () => {
+  it('段の横から体の中心寄りに踏み込んでも、体の半径の半分までは乗り上げない', () => {
     const cs = stairRoom();
-    // 最下段の横（x は最下段の中ほど）から階段の中心へ向かう
+    // 最下段の横（x は最下段の中ほど）から、体の円が段に 0.1m 掛かる位置まで寄る
     const { p, walkTo } = makePlayer(cs, RUN * 0.5, 0, STAIR_Z0 - 0.6);
-    expect(walkTo(RUN * 0.5, 0)).toBe(true);
-    expect(p.position.y).toBeGreaterThan(RISE - 0.01);
+    walkTo(RUN * 0.5, STAIR_Z0 - playerCfg.radius + 0.1);
+    expect(p.position.y).toBe(0);
+  });
+});
+
+describe('階段の手すり（WorldBuilder の当たり）', () => {
+  // yaw 0: 段は -z へ上る。最下段の中心は z = +0.75、幅は x∈[-0.9, 0.9]
+  const stair = { id: 'st', x: 0, z: 0, yaw: 0, width: 1.8, steps: 6, rise: 0.18, run: 0.3 }; // 天井 3m に頭がつかえない高さ
+  function build() {
+    const map = { ...makeSingleRoomMap({ includeCover: false }), stairs: [stair] };
+    const world = new WorldBuilder(map, createStubTextures());
+    return { map, world };
+  }
+
+  it('段の両脇に移動専用の手すりの当たりがあり、射撃・視線のレイは素通りする', () => {
+    const { world } = build();
+    const rails = world.colliders.filter((c) => c.kind === 'rail');
+    expect(rails.length).toBe(stair.steps * 2);
+    expect(rails.every((c) => c.throwPass)).toBe(true);
+    // 階段を真横に横切る目線の高さのレイ（中ほどの段の手すりの高さ）
+    const origin = { x: -3, y: 0.9, z: -0.15 };
+    const t = raycastColliders(world.colliders, origin, { x: 1, y: 0, z: 0 }, 2.5);
+    expect(t).toBe(2.5);
+    world.dispose();
+  });
+
+  it('階段の脇から低い段へ横向きに踏み込めず、正面からは上れる', () => {
+    const { map, world } = build();
+    const lowZ = stair.steps * stair.run * 0.5 - stair.run * 1.5; // 下から 2 段目の中心
+    const side = makePlayer(world.colliders as Collider[], -2, 0, lowZ, map);
+    side.walkTo(0, lowZ, 3);
+    expect(side.p.position.y).toBe(0);
+    expect(side.p.position.x).toBeLessThan(-stair.width / 2 - playerCfg.radius + 0.01);
+
+    const front = makePlayer(world.colliders as Collider[], 0, 0, stair.steps * stair.run * 0.5 + 0.6, map);
+    expect(front.walkTo(0, -stair.steps * stair.run * 0.5 + 0.1)).toBe(true);
+    expect(front.p.position.y).toBeCloseTo(stair.steps * stair.rise, 2);
+    world.dispose();
   });
 });

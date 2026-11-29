@@ -483,6 +483,7 @@ export class PlayerController {
       oz + maxT + 0.1,
     );
     for (let i = 0; i < near.length; i++) {
+      if (near[i]!.kind === 'rail') continue; // 階段の手すりは足元の当たりだけ。頭は出せる
       const a = near[i]!.aabb;
       if (eyeY < a.min.y || eyeY > a.max.y) continue;
       let t0 = 0;

@@ -191,8 +191,10 @@ export function someColliderAlongSegment(
   az: number,
   bx: number,
   bz: number,
-  test: (c: Collider) => boolean,
+  testAny: (c: Collider) => boolean,
 ): boolean {
+  // 手すり（移動専用の当たり）は視線・投擲の射線を遮らない
+  const test = (c: Collider): boolean => c.kind !== 'rail' && testAny(c);
   if (colliders.length < MIN_INDEXED) {
     for (const c of colliders) if (test(c)) return true;
     return false;
@@ -323,9 +325,11 @@ export function raycastColliders(
   origin: Vec3,
   dir: Vec3,
   maxDist: number,
-  accept?: (c: Collider) => boolean,
+  acceptAny?: (c: Collider) => boolean,
 ): number {
   if (!Number.isFinite(maxDist) || maxDist <= 0) return 0;
+  // 手すり（移動専用の当たり）は射撃・視線・光を遮らない
+  const accept = (c: Collider): boolean => c.kind !== 'rail' && (!acceptAny || acceptAny(c));
   const ox = origin.x;
   const oy = origin.y;
   const oz = origin.z;
