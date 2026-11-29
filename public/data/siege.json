@@ -2,6 +2,8 @@
   "startFatigue": 55,
   "supplyFatigue": 15,
   "startHour": 6,
+  "powerPreCutChance": 0.35,
+  "powerCutFatigue": 10,
   "player": {
     "tiers": [50, 75],
     "swayDeg": [0.10, 0.22],

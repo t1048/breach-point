@@ -64,6 +64,8 @@ export interface SuspectNegotiationContext {
   setFatigue(v: number): void;
   /** 差し入れの後の値（siege.supplyFatigue） */
   supplyFatigue(): number;
+  /** SWAT に電気を止められたときの消耗の増加（siege.powerCutFatigue） */
+  powerCutFatigue(): number;
   /** 籠城 N 時間目（siege.startHour） */
   siegeHour(): number;
   /** 消耗の段階（表示の色分け用。siege.player.tiers に従う） */
@@ -72,10 +74,11 @@ export interface SuspectNegotiationContext {
   markScouted(): void;
   /** 進行度に応じたカード解放マップ（省略時は全解放） */
   unlockedCards?: Partial<Record<SuspectNegotiationCardId, boolean>>;
-  /** 建物の電源（未指定なら電源まわりの選択肢・イベントは出ない） */
+  /**
+   * 建物の電源（未指定なら電源まわりの選択肢・イベントは出ない）。
+   * 交渉が始まる時点で止められているかは main が決めておく。突入の瞬間に SWAT が隠れて止めることは無い。
+   */
   power?: NegotiationPowerCtl;
-  /** SWAT が突入と同時に電源を落とす確率（交渉の状況で変わる。突入時に main が判定する） */
-  setBreachBlackoutChance?(p: number): void;
 }
 
 const FATIGUE_COLORS = ['#5cd67d', '#f2c14e', '#ff5555'] as const;
@@ -89,10 +92,10 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Negotia
   const MAX_TURNS = 7;
   let turns = MAX_TURNS;
   let broken = false;
-  /** SWAT が交渉の圧力として電源を止めたか（1 回だけ） */
-  let swatCutPower = false;
-  /** 交渉人に「電気を止めない」と約束させた（突入時・交渉中とも SWAT は外部の電気を切らない） */
-  let powerPromised = false;
+  /** 交渉が始まった時点で、すでに電気が止められていた */
+  const cutAtStart = !!ctx.power && !ctx.power.utilityOn();
+  /** SWAT が電気を止めた・戻したか（交渉中に止めるのは 1 回だけ。戻した後はもう止めない） */
+  let swatCutPower = cutAtStart;
   /** 選択肢の結果のあとに割り込む SWAT 側の出来事（電源遮断など） */
   const events: NegotiationLine[] = [];
   const power = ctx.power;
@@ -112,11 +115,9 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Negotia
     for (const s of activeAllies()) s.adjustMorale(d);
   };
 
-  /** 突入と同時に SWAT が電源を落とす確率: 忍耐が減るほど強硬になる。すでに停電中なら 0 */
-  const breachBlackoutChance = (): number =>
-    !power || !power.isOn() || powerPromised ? 0 : clamp(0.3 + (100 - patience) / 200, 0.3, 0.8);
-  const notifyBlackout = (): void => ctx.setBreachBlackoutChance?.(breachBlackoutChance());
-  notifyBlackout();
+  /** 「電気を戻せ」の成功率: 人質を理由にできると通りやすい */
+  const powerBackChance = (): number =>
+    clamp(0.15 + patience / 160 + (ctx.hostages().length > 0 ? 0.15 : -0.1), 0.1, 0.9);
 
   const spend = (dp: number): void => {
     turns--;
@@ -126,10 +127,11 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Negotia
       ctx.breakdown();
     }
     // 忍耐が半分を切ると、交渉人は電気を止めて圧力をかけてくる（実務のユーティリティ・コントロール）
-    if (!broken && power && !swatCutPower && !powerPromised && patience < 55 && power.utilityOn()) {
+    if (!broken && power && !swatCutPower && patience < 55 && power.utilityOn()) {
       swatCutPower = true;
       power.cutUtility();
-      ctx.setFatigue(ctx.fatigue() + 10);
+      const cutFatigue = ctx.powerCutFatigue();
+      ctx.setFatigue(ctx.fatigue() + cutFatigue);
       events.push(
         {
           text: t(
@@ -140,14 +142,13 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Negotia
         },
         {
           text: t(
-            `停電: 冷房もテレビも止まった。消耗 +10（${Math.round(ctx.fatigue())}）。暗闇では V でライト`,
-            `Blackout: AC and TV are dead. Fatigue +10 (${Math.round(ctx.fatigue())}). Press V for your flashlight in the dark.`,
+            `停電: 冷房もテレビも止まった。消耗 +${cutFatigue}（${Math.round(ctx.fatigue())}）。暗闇では V でライト。「電気を戻せ」と要求できる`,
+            `Blackout: AC and TV are dead. Fatigue +${cutFatigue} (${Math.round(ctx.fatigue())}). Press V for your flashlight in the dark. You can demand the power back.`,
           ),
           tone: 'bad',
         },
       );
     }
-    notifyBlackout();
   };
   const breakdownLines = (): NegotiationLine[] => [...events.splice(0), ...(
     broken
@@ -337,78 +338,77 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Negotia
     {
       group: 'time',
       icon: '💡',
-      get label(): string {
-        return power && power.utilityOn()
-          ? t('電気を止めるなと要求', 'Demand Power Stays On')
-          : t('電気を戻せと要求', 'Demand Power Back');
-      },
-      get desc(): string {
-        return power && power.utilityOn()
-          ? t(
-              '突入と同時に電気を落とすなと約束させる。通れば交渉中も突入時も SWAT は外から電気を止めない。交渉人は渋る',
-              "Make them promise not to kill the power when they breach. If they agree, SWAT won't cut it from outside during talks or at the breach. The negotiator resists.",
-            )
-          : t(
-              '止められた電気を戻させる。通れば突入時にも電気を止めないと約束させる。交渉人は渋る。屋内の配電盤のブレーカーでは、外から止められた電気は戻らない',
-              "Make them turn the power back on, and promise to keep it on through the breach. The negotiator resists. Flipping the indoor breaker can't undo a cut from outside.",
-            );
-      },
-      chance: () => clamp(0.25 + patience / 130, 0.15, 0.85),
+      label: t('電気を戻せと要求', 'Demand Power Back'),
+      desc: t(
+        '止められた電気を戻させる。「病人がいる」「人質が暑さで参っている」と人質を理由にすれば通りやすい。戻れば突入まで明るいままで、暗闇で不利にならない。屋内の配電盤のブレーカーでは、外から止められた電気は戻らない',
+        "Make them turn the power back on. Citing the hostages (someone's sick, they're wilting in the heat) makes it land easier. With the lights back, the dark won't work against you at the breach. Flipping the indoor breaker can't undo a cut from outside.",
+      ),
+      requires: () => ({
+        label: t('人質がいる（人質の容体を理由にできる）', 'Hostages present (their condition is your argument)'),
+        met: ctx.hostages().length > 0,
+        note: t('人質がいないと理由が弱く、成功率が下がる', 'Without hostages your case is weak — lower odds'),
+      }),
+      chance: powerBackChance,
       effects: () => ({
-        gain: [
-          ...(power && !power.utilityOn() ? [t('電気が戻る', 'Power restored')] : []),
-          t('突入時に停電しない', 'No blackout at breach'),
-        ],
+        gain: [t('電気が戻る（突入時も明るいまま）', 'Power restored (stays on through the breach)')],
         cost: [t('忍耐 -8', 'Patience -8')],
         fail: [t('忍耐 -18', 'Patience -18')],
         warn: patienceWarn(-18),
       }),
       disabledReason: () =>
-        !power
-          ? t('電源は操作できない', 'Power cannot be controlled')
-          : powerPromised
-            ? t('電気は止めないと約束させた', 'They already promised to keep the power on')
-            : null,
+        !power ? t('電源は操作できない', 'Power cannot be controlled') : power.utilityOn() ? t('電気は止められていない', 'Power has not been cut') : null,
       run: () => {
-        const chance = clamp(0.25 + patience / 130, 0.15, 0.85);
-        const wasOn = power!.utilityOn();
-        const lines: NegotiationLine[] = [
-          wasOn
-            ? {
-                text: t(
-                  'あなた「突っ込んでくる時に電気を落とすような真似はするなよ。暗闇で人質がどうなっても知らねえぞ」',
-                  'You: "Don\'t even think about killing the lights when you come in. In the dark, I can\'t promise what happens to the hostages."',
-                ),
-                tone: 'me',
-              }
+        const chance = powerBackChance();
+        const reason =
+          ctx.hostages().length > 0
+            ? pick([
+                {
+                  me: t(
+                    'あなた「電気を戻せ！ 人質に持病持ちがいる。冷蔵庫が止まって薬がダメになったら、そいつは死ぬぞ」',
+                    'You: "Turn the power back on! One of the hostages has a condition. If the fridge dies and the medicine spoils, they die."',
+                  ),
+                  them: t('交渉人「……病人がいるのか。わかった、電気は戻す」', 'Negotiator: "...Someone\'s sick? Alright, we\'ll restore power."'),
+                },
+                {
+                  me: t(
+                    'あなた「電気を戻せ。冷房も無しでこの暑さだ、人質はもう憔悴しきってる。ぶっ倒れても知らねえぞ」',
+                    'You: "Get the power back on. No AC in this heat — the hostages are completely drained. If they collapse, that\'s on you."',
+                  ),
+                  them: t('交渉人「……わかった。人質のためだ」', 'Negotiator: "...Fine. For the hostages\' sake."'),
+                },
+                {
+                  me: t(
+                    'あなた「人質の中に年寄りがいる。暗闇と暑さで息が荒い。電気を戻さねえなら、お前らの責任だ」',
+                    'You: "There\'s an old man in here. The heat and the dark have him gasping. Keep the power off and it\'s on you."',
+                  ),
+                  them: t('交渉人「……救急の心配はさせたくない。電気は戻す」', 'Negotiator: "...We don\'t want a medical emergency. Power\'s coming back."'),
+                },
+              ])
             : {
-                text: t('あなた「電気を戻せ。人質が暑さでぶっ倒れても知らねえぞ」', 'You: "Turn the power back on. If the hostages pass out from the heat, that\'s on you."'),
-                tone: 'me',
-              },
-        ];
+                me: t(
+                  'あなた「電気を戻せ。仲間が熱でやられかけてるんだ」',
+                  'You: "Turn the power back on. My crew\'s cooking in here."',
+                ),
+                them: t('交渉人「……今回だけだ。電気は戻す」', 'Negotiator: "...Just this once. We\'ll restore power."'),
+              };
+        const lines: NegotiationLine[] = [{ text: reason.me, tone: 'me' }];
         if (Math.random() < chance) {
-          powerPromised = true;
-          if (!wasOn) power!.restoreUtility();
+          power!.restoreUtility();
+          swatCutPower = true;
           spend(-8);
-          gains.push(wasOn ? t('電気を止めない約束', 'Promise to keep the power on') : t('電気の復旧', 'Power restored'));
+          gains.push(t('電気の復旧', 'Power restored'));
           lines.push(
-            wasOn
-              ? { text: t('交渉人「……わかった。電気には手を出さない」', 'Negotiator: "...Fine. We won\'t touch the power."'), tone: 'them' }
-              : { text: t('交渉人「……わかった。人質のためだ」', 'Negotiator: "...Fine. For the hostages\' sake."'), tone: 'them' },
-            {
-              text: wasOn
-                ? t('約束させた: 突入時も電気は止められない', 'Promise secured: the power stays on through the breach')
-                : t('電気が戻った。突入時も電気は止められない', 'Power is back on, and it stays on through the breach'),
-              tone: 'good',
-            },
+            { text: reason.them, tone: 'them' },
+            { text: t('電気が戻った。突入まで明るいままだ', 'Power is back on, and it stays on until the breach'), tone: 'good' },
           );
         } else {
           spend(-18);
           lines.push(
             {
-              text: wasOn
-                ? t('交渉人「こちらのやり方に口を出すな」', 'Negotiator: "You don\'t get to tell us how we work."')
-                : t('交渉人「電気は、人質を出してからの話だ」', 'Negotiator: "Power comes after you release someone."'),
+              text:
+                ctx.hostages().length > 0
+                  ? t('交渉人「電気は、人質を出してからの話だ」', 'Negotiator: "Power comes after you release someone."')
+                  : t('交渉人「人質もいないのに、何を言っている」', 'Negotiator: "You have no hostages. Why would we?"'),
               tone: 'them',
             },
             { text: t('拒否された: 忍耐が低下', 'Refused: Patience dropped'), tone: 'bad' },
@@ -706,6 +706,17 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Negotia
         ),
         tone: 'info',
       },
+      ...(cutAtStart
+        ? [
+            {
+              text: t(
+                `建物の電気はすでに SWAT に止められている。冷房も止まり、室内は蒸し風呂だ（消耗 +${ctx.powerCutFatigue()} 済み）。人質の容体を理由に「電気を戻せ」と要求できる`,
+                `SWAT has already cut the building's power. The AC is dead and it's an oven in here (fatigue +${ctx.powerCutFatigue()} already). You can cite the hostages' condition to demand the power back.`,
+              ),
+              tone: 'bad' as const,
+            },
+          ]
+        : []),
     ],
     meters: () => [
       {
@@ -792,20 +803,20 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Negotia
                 : t('なし', 'None'),
               tone: 'info',
             },
-            power.isOn() && powerPromised
+            power.isOn() && swatCutPower
               ? {
-                  icon: '🤝',
-                  label: t('停電突入', 'Dark breach'),
-                  value: t('SWAT は電気を止めないと約束した', 'SWAT promised to keep the power on'),
+                  icon: '💡',
+                  label: t('停電', 'Blackout'),
+                  value: t('電気は戻させた。突入まで止められない', 'You got the power back. It stays on until the breach'),
                   tone: 'good',
                 }
               : power.isOn()
               ? {
                   icon: '⚠',
-                  label: t('停電突入', 'Dark breach'),
+                  label: t('停電', 'Blackout'),
                   value: t(
-                    `SWAT が突入と同時に電源を落とす可能性 ${Math.round(breachBlackoutChance() * 100)}%`,
-                    `${Math.round(breachBlackoutChance() * 100)}% chance SWAT kills the power as they breach`,
+                    '交渉人の忍耐が半分を切ると、圧力として電気を止めてくる',
+                    "If the negotiator's patience drops below half, they'll cut the power to pressure you",
                   ),
                   tone: 'warn',
                 }

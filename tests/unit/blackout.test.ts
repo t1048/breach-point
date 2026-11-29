@@ -177,12 +177,16 @@ describe('SWAT 交渉: 電源と盗聴器', () => {
 });
 
 describe('容疑者側の交渉: SWAT の電源遮断', () => {
-  const suspectScenario = () => {
+  const suspectScenario = (opts: { cutAtStart?: boolean; hostageCount?: number } = {}) => {
     const power = powerCtl();
-    const st = { chance: -1, fatigue: 30 };
+    if (opts.cutAtStart) power.cutUtility();
+    const hostages: Civilian[] = Array.from({ length: opts.hostageCount ?? 0 }, (_, i) => ({ id: `h${i}` }) as unknown as Civilian);
+    const st = { fatigue: 30 };
     const scenario = buildSuspectNegotiation({
-      hostages: () => [],
-      releaseHostage: () => undefined,
+      hostages: () => hostages,
+      releaseHostage: (c) => {
+        hostages.splice(hostages.indexOf(c), 1);
+      },
       addPrep: () => undefined,
       breakdown: () => undefined,
       prepSec: () => 60,
@@ -200,13 +204,11 @@ describe('容疑者側の交渉: SWAT の電源遮断', () => {
         st.fatigue = v;
       },
       supplyFatigue: () => 10,
+      powerCutFatigue: () => 10,
       siegeHour: () => 6,
       fatigueTier: () => 0,
       markScouted: () => undefined,
       power,
-      setBreachBlackoutChance: (p) => {
-        st.chance = p;
-      },
     });
     const opt = (icon: string) => scenario.options.find((o) => o.icon === icon)!;
     return { power, st, scenario, opt };
@@ -220,41 +222,37 @@ describe('容疑者側の交渉: SWAT の電源遮断', () => {
   };
 
   it('忍耐が半分を切ると SWAT が電気を止め、電気を戻せと要求できる', () => {
-    const { power, st, opt } = suspectScenario();
-    expect(st.chance).toBeGreaterThan(0);
-    // 通電中でも「電気を止めるな」と要求できる
-    expect(opt('💡').disabledReason()).toBeNull();
+    const { power, st, scenario, opt } = suspectScenario();
+    expect(scenario.intro.some((l) => /すでに SWAT に止められている|already cut/.test(l.text))).toBe(false);
+    expect(opt('💡').disabledReason()).not.toBeNull();
     const lines = failStallTwice(opt);
     expect(power.grid.on).toBe(false);
     expect(st.fatigue).toBe(40);
     expect(lines.some((l) => /電気が止められた|power was cut/.test(l.text))).toBe(true);
     expect(opt('💡').disabledReason()).toBeNull();
-    // 停電中は「突入と同時に停電」の確率は 0
-    expect(st.chance).toBe(0);
   });
 
-  it('通電中に「電気を止めるな」が通ると、交渉中も突入時も電気は止められない', () => {
-    const { power, st, scenario, opt } = suspectScenario();
-    const spy = vi.spyOn(Math, 'random').mockReturnValue(0);
-    opt('💡').run();
-    spy.mockRestore();
-    expect(st.chance).toBe(0);
-    expect(opt('💡').disabledReason()).not.toBeNull();
-    failStallTwice(opt);
-    expect(power.grid.on).toBe(true);
-    expect(st.chance).toBe(0);
-    expect(scenario.plan!.items().some((it) => it.icon === '🤝' && it.tone === 'good')).toBe(true);
-  });
-
-  it('止められた電気を戻させると、突入時にも停電しない', () => {
-    const { power, st, opt } = suspectScenario();
-    failStallTwice(opt);
-    expect(power.grid.on).toBe(false);
+  it('交渉の最初から停電していると導入で知らされ、電気を戻させたらもう止められない', () => {
+    const { power, st, scenario, opt } = suspectScenario({ cutAtStart: true, hostageCount: 1 });
+    expect(scenario.intro.some((l) => /すでに SWAT に止められている|already cut/.test(l.text))).toBe(true);
+    expect(opt('💡').disabledReason()).toBeNull();
+    expect(opt('💡').requires!()!.met).toBe(true);
     const spy = vi.spyOn(Math, 'random').mockReturnValue(0);
     opt('💡').run();
     spy.mockRestore();
     expect(power.grid.on).toBe(true);
-    expect(st.chance).toBe(0);
+    const before = st.fatigue;
+    failStallTwice(opt);
+    expect(power.grid.on).toBe(true);
+    expect(st.fatigue).toBe(before);
+    expect(scenario.plan!.items().some((it) => it.icon === '💡' && it.label !== '電源' && it.tone === 'good')).toBe(true);
+  });
+
+  it('人質がいないと「電気を戻せ」は通りにくい', () => {
+    const withHostage = suspectScenario({ cutAtStart: true, hostageCount: 1 }).opt('💡');
+    const without = suspectScenario({ cutAtStart: true, hostageCount: 0 }).opt('💡');
+    expect(without.requires!()!.met).toBe(false);
+    expect(without.chance!()!).toBeLessThan(withHostage.chance!()!);
   });
 });
 

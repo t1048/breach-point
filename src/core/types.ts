@@ -1522,6 +1522,10 @@ export interface SiegeConfig {
   startFatigue: number;
   supplyFatigue: number;
   startHour: number;
+  /** 容疑者モード: 交渉が始まる時点で SWAT が建物の電気をすでに止めている確率（0〜1） */
+  powerPreCutChance: number;
+  /** SWAT に電気を止められたときの消耗の増加（0〜100） */
+  powerCutFatigue: number;
   player: SiegePlayerFatigue;
   ai: SiegeAiFatigue;
 }

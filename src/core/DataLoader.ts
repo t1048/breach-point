@@ -1474,6 +1474,8 @@ export const DEFAULT_SIEGE: SiegeConfig = {
   startFatigue: 55,
   supplyFatigue: 15,
   startHour: 6,
+  powerPreCutChance: 0.35,
+  powerCutFatigue: 10,
   player: {
     tiers: [50, 75],
     swayDeg: [0.1, 0.22],
@@ -1494,6 +1496,8 @@ export function validateSiege(raw: unknown, source = 'siege'): SiegeConfig {
   if (supplyFatigue > startFatigue) r.fail('supplyFatigue', 'supplyFatigue は startFatigue 以下である必要があります');
   const startHour = r.numOr(o, 'startHour', '', d.startHour, 1, 72);
   if (!Number.isInteger(startHour)) r.fail('startHour', '整数が必要です');
+  const powerPreCutChance = r.numOr(o, 'powerPreCutChance', '', d.powerPreCutChance, 0, 1);
+  const powerCutFatigue = r.numOr(o, 'powerCutFatigue', '', d.powerCutFatigue, 0, 100);
   const po = o.player === undefined ? {} : r.obj(o.player, 'player');
   const tiers = r.tupleOr(po, 'tiers', 'player', d.player.tiers, 0, 100);
   if (tiers[0] > tiers[1]) r.fail('player.tiers', 'tiers[0] は tiers[1] 以下である必要があります');
@@ -1510,7 +1514,7 @@ export function validateSiege(raw: unknown, source = 'siege'): SiegeConfig {
     reactionAddSecAt100: r.numOr(ao, 'reactionAddSecAt100', 'ai', d.ai.reactionAddSecAt100, 0, 2),
     moralePenaltyAt100: r.numOr(ao, 'moralePenaltyAt100', 'ai', d.ai.moralePenaltyAt100, 0, 100),
   };
-  return { startFatigue, supplyFatigue, startHour, player, ai };
+  return { startFatigue, supplyFatigue, startHour, powerPreCutChance, powerCutFatigue, player, ai };
 }
 
 function readCombat(r: Reader, e: Record<string, unknown>, p: string, required: boolean): CombatParams | undefined {
