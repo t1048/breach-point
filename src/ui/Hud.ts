@@ -634,11 +634,14 @@ export class Hud {
     const armor = Math.round(this.player.armor);
     const armorKind = this.player.armorKind;
     const medkits = this.medkitProvider?.() ?? 0;
-    const hpKey = `${hp}|${armor}|${armorKind ?? ''}|${medkits}`;
+    const vestTier = this.player.vestTier;
+    const hpKey = `${hp}|${armor}|${armorKind ?? ''}|${vestTier ?? ''}|${medkits}`;
     if (hpKey !== this.lastHp) {
       this.lastHp = hpKey;
       const pct = Math.max(0, Math.min(100, (hp / Math.max(1, this.player.maxHp)) * 100));
-      const heavy = armorKind === 'suspectVest' ? t('（重）', ' (Heavy)') : '';
+      // 段階付きベストは重装だけ印を出す（段階の無い旧式の容疑者チョッキは従来どおり重い扱い）
+      const heavy =
+        vestTier === 'heavy' || (vestTier === null && armorKind === 'suspectVest') ? t('（重）', ' (Heavy)') : '';
       const hpText =
         armorKind === null
           ? `HP ${hp}`

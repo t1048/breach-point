@@ -877,7 +877,7 @@ export class BriefingScreen {
     const vGrid = document.createElement('div');
     vGrid.className = 'bfs-lo-grid';
     const suspectVests: { id: SuspectVestTier; name: string; sub: string; reqLv: number }[] = [
-      { id: 'none', name: t('ベストなし', 'No Vest'), sub: t('最軽量・交渉で後から入手可', 'Lightest; can trade later'), reqLv: 1 },
+      { id: 'none', name: t('ベストなし', 'No Vest'), sub: t('最軽量・交渉で人質と交換可', 'Lightest; trade a hostage for one'), reqLv: 1 },
       { id: 'light', name: t('軽量ベスト', 'Light Vest'), sub: t('機動維持・軽防御', 'Light armor, agile'), reqLv: unlockLevel('suspect', 'vest:light') },
       { id: 'standard', name: t('標準ベスト', 'Standard Vest'), sub: t('実用防御・やや重い', 'Solid defense'), reqLv: unlockLevel('suspect', 'vest:standard') },
       { id: 'heavy', name: t('重装ベスト', 'Heavy Vest'), sub: t('最大耐久・移動低下', 'Max durability, heavy'), reqLv: unlockLevel('suspect', 'vest:heavy') },

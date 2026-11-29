@@ -745,13 +745,18 @@ class App {
           addPrep: (sec) => sm.addPrep(sec),
           breakdown: () => sm.breakdown(),
           prepSec: () => sm.prepLeft,
-          giveArmor: () => this.player.equipArmor(playerCfg.armor.suspectVest, 'suspectVest'),
-          hasArmor: () => this.player.armorKind !== null,
-          vestSpec: () => ({
-            durability: playerCfg.armor.suspectVest,
-            absorbPct: Math.round(playerCfg.armor.absorb * 100),
-            ...playerCfg.armor.weight.suspectVest,
-          }),
+          vestTier: () => (this.player.armorKind === null ? 'none' : (this.player.vestTier ?? 'none')),
+          equipVestTier: (tier) => this.player.equipVest('suspect', tier, true),
+          vestSpec: (tier) => {
+            const v = playerCfg.armor.vests.suspect[tier];
+            return {
+              durability: v.durability,
+              absorbPct: Math.round(v.absorb * 100),
+              speedMul: v.speedMul,
+              footstepRadiusMul: v.footstepRadiusMul,
+              leanSpeedMul: v.leanSpeedMul,
+            };
+          },
           giveMagazines: (n) => this.weapons.addReserveMagazines(n),
           giveMedkit: (n) => this.medkit?.add(n),
           medkitSpec: () => ({ ...playerCfg.medkit }),
