@@ -8,6 +8,8 @@ import type {
   AllyWoundsConfig,
   DoorCheckConfig,
   DoorTrapConfig,
+  EntryContactConfig,
+  StageThreat,
   SquadInventoryConfig,
   SuspectAlertConfig,
   AimSettleParams,
@@ -474,10 +476,28 @@ export function validateStages(raw: unknown, source = 'stages'): StageEntry[] {
       });
       if (!entry.variants.some((v) => v.weight > 0)) r.fail(`${p}.variants`, '正の重みが 1 つ以上必要です');
     }
+    if (e.threat !== undefined) entry.threat = readStageThreat(r, r.obj(e.threat, `${p}.threat`), `${p}.threat`);
     return entry;
   });
   r.uniqueIds(stages, 'stages');
   return stages;
+}
+
+/** stages.json の threat 省略時の既定値（従来どおりの強さ） */
+export const DEFAULT_STAGE_THREAT: StageThreat = { ambushChanceMul: 1, unscoutedReactionMul: 1, trapBonus: 0 };
+
+function readStageThreat(r: Reader, o: Record<string, unknown>, p: string): StageThreat {
+  const d = DEFAULT_STAGE_THREAT;
+  return {
+    ambushChanceMul: r.numOr(o, 'ambushChanceMul', p, d.ambushChanceMul, 0, 5),
+    unscoutedReactionMul: r.numOr(o, 'unscoutedReactionMul', p, d.unscoutedReactionMul, 0, 5),
+    trapBonus: Math.round(r.numOr(o, 'trapBonus', p, d.trapBonus, 0, 10)),
+  };
+}
+
+/** ステージの脅威（未指定・未知のステージは既定値）。 */
+export function stageThreatOf(stages: readonly StageEntry[], stageId: string): StageThreat {
+  return stages.find((s) => s.id === stageId)?.threat ?? { ...DEFAULT_STAGE_THREAT };
 }
 
 // ---------- Generator templates ----------
@@ -2396,6 +2416,32 @@ function readDoorTrap(r: Reader, o: Record<string, unknown>): DoorTrapConfig {
   };
 }
 
+export const DEFAULT_ENTRY_CONTACT: EntryContactConfig = {
+  unscoutedReactionSec: 0.55,
+  unscoutedSpreadMul: 2.2,
+  unscoutedShots: 3,
+  scoutedSpreadMul: 0.6,
+  scoutedShots: 3,
+  intelPosToleranceM: 2.5,
+  playerSightRangeM: 30,
+};
+
+function readEntryContact(r: Reader, o: Record<string, unknown>): EntryContactConfig {
+  if (o.entryContact === undefined) return { ...DEFAULT_ENTRY_CONTACT };
+  const v = r.obj(o.entryContact, 'entryContact');
+  const d = DEFAULT_ENTRY_CONTACT;
+  const p = 'entryContact';
+  return {
+    unscoutedReactionSec: r.numOr(v, 'unscoutedReactionSec', p, d.unscoutedReactionSec, 0, 3),
+    unscoutedSpreadMul: r.numOr(v, 'unscoutedSpreadMul', p, d.unscoutedSpreadMul, 0.2, 6),
+    unscoutedShots: Math.round(r.numOr(v, 'unscoutedShots', p, d.unscoutedShots, 0, 10)),
+    scoutedSpreadMul: r.numOr(v, 'scoutedSpreadMul', p, d.scoutedSpreadMul, 0.1, 2),
+    scoutedShots: Math.round(r.numOr(v, 'scoutedShots', p, d.scoutedShots, 1, 10)),
+    intelPosToleranceM: r.numOr(v, 'intelPosToleranceM', p, d.intelPosToleranceM, 0.2, 20),
+    playerSightRangeM: r.numOr(v, 'playerSightRangeM', p, d.playerSightRangeM, 2, 80),
+  };
+}
+
 function readMirror(r: Reader, o: Record<string, unknown>): MirrorConfig {
   if (o.mirror === undefined) return { ...DEFAULT_MIRROR };
   const m = r.obj(o.mirror, 'mirror');
@@ -2475,6 +2521,7 @@ export function validateSquad(raw: unknown, source = 'squad'): SquadConfig {
     gasWaitSec: r.numOr(o, 'gasWaitSec', '', 4.5, 0.5, 30),
     doorCheck: readDoorCheck(r, o),
     doorTrap: readDoorTrap(r, o),
+    entryContact: readEntryContact(r, o),
     orderLabels,
     elementLabels,
   };
@@ -2496,6 +2543,7 @@ export const DEFAULT_SUSPECT_ALERT: SuspectAlertConfig = {
     patrolChanceAdd: 0.25,
     investigateAdd: 0.25,
     ambushChanceMul: 1.7,
+    ambushChanceMulPatrol: 1.25,
     hideChance: 0.6,
     shieldRange: 4.5,
     hostageRoomChance: 0.5,
@@ -2556,6 +2604,7 @@ export function validateSuspectAlert(raw: unknown, source = 'ai_profiles'): Susp
       patrolChanceAdd: r.numOr(e, 'patrolChanceAdd', ep, d.effects.patrolChanceAdd, 0, 1),
       investigateAdd: r.numOr(e, 'investigateAdd', ep, d.effects.investigateAdd, 0, 1),
       ambushChanceMul: r.numOr(e, 'ambushChanceMul', ep, d.effects.ambushChanceMul, 0, 5),
+      ambushChanceMulPatrol: r.numOr(e, 'ambushChanceMulPatrol', ep, d.effects.ambushChanceMulPatrol, 0, 5),
       hideChance: r.numOr(e, 'hideChance', ep, d.effects.hideChance, 0, 1),
       shieldRange: r.numOr(e, 'shieldRange', ep, d.effects.shieldRange, 0.5, 20),
       hostageRoomChance: r.numOr(e, 'hostageRoomChance', ep, d.effects.hostageRoomChance, 0, 1),

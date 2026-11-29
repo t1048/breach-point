@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SuspectState } from '../../core/events';
 import { t } from '../../core/i18n';
+import { DEFAULT_ENTRY_CONTACT } from '../../core/DataLoader';
 import type { MirrorConfig, RoomDef, Vec3 } from '../../core/types';
 import { hasLineOfSight } from '../../weapons/Flashbang';
 import type { Door } from '../../world/Door';
@@ -72,6 +73,59 @@ export function applyScoutPreAim(ctx: SquadContext, group: readonly AllyUnit[], 
   }
   for (const a of group) {
     a.entryThreatLook = { x: best.x, y: best.y + 1.3, z: best.z };
+  }
+}
+
+/** 点を含む部屋（床の高さ ±0.75m・矩形の内側）。 */
+export function roomContaining(rooms: readonly RoomDef[], x: number, y: number, z: number): RoomDef | null {
+  for (const r of rooms) {
+    if (Math.abs((r.floorY ?? 0) - y) > 0.75) continue;
+    if (Math.abs(x - r.x) <= r.width / 2 && Math.abs(z - r.z) <= r.depth / 2) return r;
+  }
+  return null;
+}
+
+const sightEye = new THREE.Vector3();
+const sightChest: Vec3 = { x: 0, y: 0, z: 0 };
+
+/**
+ * 視認した容疑者を偵察情報に登録する（チームの無線共有）。既知で動いていなければ何もしない。
+ * プレイヤーのスライシングパイや隊員の目視で位置を掴んだ敵は、隊員にとって「予期した接敵」になる。
+ */
+export function reportSighting(
+  ctx: SquadContext,
+  s: { id: string; state: SuspectState; body: { px: number; pz: number; footY: number } },
+  source: 'player' | 'ally',
+): void {
+  const room = roomContaining(ctx.rooms, s.body.px, s.body.footY, s.body.pz);
+  if (!room) return;
+  const armed = s.state !== SuspectState.SURRENDER;
+  const prev = ctx.intel.knownContact(s.id);
+  if (prev && prev.armed === armed && Math.hypot(prev.x - s.body.px, prev.z - s.body.pz) < 0.5 && ctx.intel.contactsIn(room.id).some((c) => c.id === s.id)) {
+    prev.time = ctx.simTime;
+    return;
+  }
+  ctx.intel.reportContact(
+    room.id,
+    { id: s.id, kind: 'suspect', armed, x: s.body.px, y: s.body.footY, z: s.body.pz, time: ctx.simTime },
+    source,
+  );
+}
+
+/** プレイヤーの視界に入っている容疑者を偵察情報へ登録する（スライシングパイ・開口越しの目視）。 */
+export function updatePlayerSightings(ctx: SquadContext): void {
+  const player = ctx.player as Partial<Pick<SquadContext['player'], 'inCameraView' | 'getEyePosition'>>;
+  if (typeof player.inCameraView !== 'function' || typeof player.getEyePosition !== 'function') return;
+  const range = (ctx.cfg.entryContact ?? DEFAULT_ENTRY_CONTACT).playerSightRangeM;
+  const eye = player.getEyePosition(sightEye);
+  for (const s of ctx.entities.suspects.values()) {
+    if (!s.alive || s.friendly) continue;
+    if (s.state === SuspectState.DOWN || s.state === SuspectState.ARRESTED) continue;
+    const c = s.body.chestPos(sightChest);
+    if (Math.hypot(c.x - eye.x, c.z - eye.z) > range) continue;
+    if (!player.inCameraView(c)) continue;
+    if (!hasLineOfSight(ctx.colliders, { x: eye.x, y: eye.y, z: eye.z }, c)) continue;
+    reportSighting(ctx, s, 'player');
   }
 }
 

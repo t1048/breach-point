@@ -321,6 +321,52 @@ describe('Suspect: 警戒度の段階による挙動', () => {
     expect(probe(0)).toBe(false);
     expect(probe(60)).toBe(true);
   });
+
+  it('大きい建物（stage の ambushChanceMul）と巡回活発の段階でも待ち伏せが増える', () => {
+    // 乱数 0.4: 基礎 chance=0.2×k だと外れるが、警戒度で倍率がかかると成立する
+    const hostile: AIProfile = { ...base, aggression: 0.5, ambush: { ...base.ambush!, chance: 0.3, maxDist: 14 } };
+    const probe = (value: number, stageMul = 1): boolean => {
+      vi.spyOn(Math, 'random').mockReturnValue(0.45);
+      const bus = createGameEventBus();
+      const alert = new SuspectAlert(cfg, () => [], bus, value);
+      const doorLike = { id: 'd1', centerX: 0, centerZ: -1, normalX: 0, normalZ: 1, axisX: 1, axisZ: 0, sillY: 0, width: 1 };
+      const walls = [
+        { kind: 'wall', aabb: { min: { x: -4.1, y: 0, z: -9.1 }, max: { x: 4.1, y: 3, z: -8.9 } } },
+        { kind: 'wall', aabb: { min: { x: -4.1, y: 0, z: -9.1 }, max: { x: -3.9, y: 3, z: -0.9 } } },
+        { kind: 'wall', aabb: { min: { x: 3.9, y: 0, z: -9.1 }, max: { x: 4.1, y: 3, z: -0.9 } } },
+        { kind: 'wall', aabb: { min: { x: -4.1, y: 0, z: -1.1 }, max: { x: -0.5, y: 3, z: -0.9 } } },
+        { kind: 'wall', aabb: { min: { x: 0.5, y: 0, z: -1.1 }, max: { x: 4.1, y: 3, z: -0.9 } } },
+      ] as never;
+      const player = {
+        position: new THREE.Vector3(0, 0, 4),
+        alive: true,
+        isCrouching: false,
+        getEyePosition: (out = new THREE.Vector3()) => out.set(0, 1.6, 4),
+        getBodyBounds: () => ({ min: { x: -0.3, y: 0, z: 3.7 }, max: { x: 0.3, y: 1.7, z: 4.3 } }),
+        takeDamage: () => 100,
+      };
+      const s = new Suspect({ id: 'amb', type: 'suspect', x: 2, z: -6, yaw: 0 }, hostile, bus, {
+        player,
+        colliders: walls,
+        rooms: [roomDef],
+        doors: { doors: [doorLike] } as never,
+        alert: () => alert,
+        ambushChanceMul: () => stageMul,
+      });
+      s.onHeardNoise({ x: 0, y: 1, z: 1.5 }, 'door', 'player');
+      const r = s.isAmbushing;
+      s.dispose();
+      return r;
+    };
+    // 基礎 0.3×k(1.0)=0.3 < 0.45: 平静・小規模では外れる
+    expect(probe(0)).toBe(false);
+    // 大きい建物（×1.6 = 0.48）なら平静でも待ち伏せる
+    expect(probe(0, 1.6)).toBe(true);
+    // 巡回活発（tier1, ×ambushChanceMulPatrol）× 中規模（×1.35）
+    expect(0.3 * cfg.effects.ambushChanceMulPatrol * 1.35).toBeGreaterThan(0.45);
+    expect(probe(35, 1.35)).toBe(true);
+    expect(probe(35, 1)).toBe(0.3 * cfg.effects.ambushChanceMulPatrol > 0.45);
+  });
 });
 
 describe('HostageThreat: 人質処刑の脅迫（カウントダウンと阻止）', () => {

@@ -363,6 +363,7 @@
       "patrolChanceAdd": 0.25,
       "investigateAdd": 0.25,
       "ambushChanceMul": 1.7,
+      "ambushChanceMulPatrol": 1.25,
       "hideChance": 0.6,
       "shieldRange": 4.5,
       "hostageRoomChance": 0.5,
