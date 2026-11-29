@@ -16,7 +16,7 @@ import {
   manDownLine,
   pickRadio,
 } from '../../ai/radioLines';
-import type { RoomDef, Vec3 } from '../../core/types';
+import { DEFAULT_SWAT_HEARING, type RoomDef, type SwatHearingConfig, type Vec3 } from '../../core/types';
 import { resolveFloorY, type CombatContext } from '../../ai/EngageBehavior';
 import { noiseRayOriginY } from '../../ai/Perception';
 import {
@@ -63,7 +63,6 @@ import {
   FLASH_TEAM_CD,
   GAS_TEAM_CD,
   HEARING_MUL,
-  OCCLUDED_MUL,
   PRESSURE_PER_DOWN,
   PRESSURE_RAMP_SEC,
   SELF_NOISE_RADIUS,
@@ -162,7 +161,13 @@ export class SwatTacticsCoordinator {
   private readonly chestScratch: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly rayOriginScratch: Vec3 = { x: 0, y: 0, z: 0 };
 
+  /** 物音の判断保持（隊員ごとの再判定可能時刻。noiseClock 基準） */
+  private noiseClock = 0;
+  private readonly noiseDecisionUntil = new Map<SwatHunter, number>();
+  private readonly hearing: SwatHearingConfig;
+
   constructor(private readonly host: SwatTacticsHost) {
+    this.hearing = host.d.hearing ?? DEFAULT_SWAT_HEARING;
     const k = Math.max(1, (host.d.count ?? 0) / 4); // 4 人編成が基準。隊員が増えた分だけ携行数を増やす
     this.flashesLeft = Math.ceil(SWAT_FLASH_PER_TEAM * k);
     this.gasLeft = Math.ceil(SWAT_GAS_PER_TEAM * k);
@@ -190,6 +195,7 @@ export class SwatTacticsCoordinator {
     this.pincerRadioCd = Math.max(0, this.pincerRadioCd - dt);
     this.sightingAge += dt;
     this.c2Clock += dt;
+    this.noiseClock += dt;
   }
 
   // ---------- 撤収 ----------
@@ -431,36 +437,68 @@ export class SwatTacticsCoordinator {
     return true;
   }
 
+  /**
+   * 物音への反応。SWAT モードの容疑者（Suspect.onHeardNoise）と同じ考え方で聞く:
+   * - プレイヤーも仲間の容疑者も同じ「容疑者側の音」として扱う（音だけでプレイヤーを特定できない）
+   * - 発砲・ブリーチは必ず向かう。足音・ドア・声・リロードは距離の上限と確率で、毎回は寄ってこない
+   * - 一度判断した隊員はしばらく再判定しない（連続した足音でくじが積み上がらない）
+   * - 壁越しに聞いた音は正確な位置ではなく、音源の部屋の中心へ向かう
+   */
   onNoise(pos: Vec3, radius: number, kind: NoiseKind, source?: NoiseSource): void {
-    if (!this.host.started || source === 'suspect' || source === 'ally' || kind === 'flash') return;
-    // 隊員・容疑者側の発砲は上で除外済み: 残る発砲音はプレイヤー（WeaponSystem は source を付けない）
+    // 隊員・味方側（ally）の音と閃光は聞かない。source の無い音（ドア・閃光）は下の自己ノイズ判定へ
+    if (!this.host.started || source === 'ally' || kind === 'flash') return;
+    // 隊員の発砲も共通の EngageBehavior から source: 'suspect' で出る。撃った本人の位置の発砲音は自隊のもの
+    if (kind === 'gunshot' && source === 'suspect' && this.isOwnShot(pos)) return;
     if (kind === 'gunshot') this.sinceFirefightSec = 0;
-    // 隊員自身のドア操作・ブリーチ音は無視する（プレイヤー由来の発砲・リロード・咳は近距離でも必ず拾う）
-    const isPlayerReload = kind === 'reload' && source === 'player';
-    const isPlayerNoise = source === 'player';
-    if (kind !== 'gunshot' && !isPlayerNoise) {
+    const suspectSide = source === 'player' || source === 'suspect';
+    // 隊員自身のドア操作・ブリーチ音は無視する（容疑者側の音と発砲は近距離でも拾う）
+    if (kind !== 'gunshot' && !suspectSide) {
       for (const h of this.host.hunters) {
         if (h.alive && Math.hypot(h.body.px - pos.x, h.body.pz - pos.z) < SELF_NOISE_RADIUS) return;
       }
     }
-    const rayY = noiseRayOriginY(pos, kind);
+    const cfg = this.hearing;
+    const certain = kind === 'gunshot' || kind === 'breach';
+    const exact = { x: pos.x, y: resolveFloorY(pos, this.host.d.rooms, kind), z: pos.z };
+    // 床の高さで届いた音でも、見通しは床から 1m 以上で見る（床スラブとの自己交差を避ける）
     this.rayOriginScratch.x = pos.x;
-    this.rayOriginScratch.y = rayY;
+    this.rayOriginScratch.y = Math.max(noiseRayOriginY(pos, kind), exact.y + 1.0);
     this.rayOriginScratch.z = pos.z;
-    const target = { x: pos.x, y: resolveFloorY(pos, this.host.d.rooms, kind), z: pos.z };
+    let roomTarget: Vec3 | null | undefined;
+    const occludedTarget = (): Vec3 => {
+      if (!cfg.occludedToRoomCenter) return exact;
+      if (roomTarget === undefined) {
+        const room = this.host.indoorRoomAt(exact.x, exact.z, exact.y);
+        roomTarget = room ? { x: room.x, y: exact.y, z: room.z } : null;
+      }
+      return roomTarget ?? exact;
+    };
     let heard = false;
+    let heardClear = false;
     for (const h of this.host.hunters) {
       if (!h.alive || h.state === 'staging') continue;
       const c = h.body.chestPos(this.chestScratch);
       const dist = Math.hypot(c.x - pos.x, c.y - pos.y, c.z - pos.z);
       let r = radius * HEARING_MUL;
       if (dist > r) continue;
-      if (kind !== 'gunshot' && kind !== 'breach' && !hasLineOfSight(this.host.d.colliders, this.rayOriginScratch, c)) {
-        r *= OCCLUDED_MUL;
+      let occluded = false;
+      if (!certain && !hasLineOfSight(this.host.d.colliders, this.rayOriginScratch, c)) {
+        r *= cfg.occludedMultiplier;
         if (dist > r) continue;
+        occluded = true;
       }
       heard = true;
-      if (isPlayerNoise && h.state === 'stack') {
+      if (!occluded) heardClear = true;
+      if (!certain) {
+        // 遠い物音は報告するだけ。判断保持中の隊員はくじを引き直さない
+        const maxDist = cfg.investigateMaxDist[kind];
+        if (maxDist !== undefined && dist > maxDist) continue;
+        if ((this.noiseDecisionUntil.get(h) ?? -Infinity) > this.noiseClock) continue;
+        this.noiseDecisionUntil.set(h, this.noiseClock + cfg.decisionHoldSec);
+        if (Math.random() >= (cfg.investigateChance[kind] ?? 1)) continue;
+      }
+      const target = occluded ? occludedTarget() : exact;
+      if (suspectSide && h.state === 'stack') {
         h.huntTarget = target;
       }
       if (
@@ -476,13 +514,14 @@ export class SwatTacticsCoordinator {
       ) continue;
       if (h.huntingFlank) continue;
       if (h.leader && h.leader.alive) continue;
-      if (!isPlayerReload && h.isAbandoned(target)) continue; // 届かなかった場所の音に何度も向かわない
+      if (h.isAbandoned(target)) continue; // 届かなかった場所の音に何度も向かわない
       if (this.holdUnclearedRoom(h, target, false)) continue;
-      h.huntTarget = target;
+      h.huntTarget = { ...target };
       h.setState('hunt');
     }
-    if (heard && isPlayerReload) {
-      this.triggerRush(target, 'reload');
+    // 見通しのある至近でのリロードは隙として突く（壁越しのリロード音では突入しない）
+    if (heardClear && kind === 'reload' && source === 'player') {
+      this.triggerRush(exact, 'reload');
       return;
     }
     if (heard && this.host.radioCd <= 0) {
@@ -492,6 +531,13 @@ export class SwatTacticsCoordinator {
         this.host.radio(this.host.firstAlive(), noiseJa, noiseEn);
       }
     }
+  }
+
+  private isOwnShot(pos: Vec3): boolean {
+    for (const h of this.host.hunters) {
+      if (h.alive && Math.abs(h.body.px - pos.x) < 0.05 && Math.abs(h.body.pz - pos.z) < 0.05) return true;
+    }
+    return false;
   }
 
   onManDown(h: SwatHunter): void {
