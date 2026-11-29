@@ -761,6 +761,41 @@ export class AudioEngine {
   }
 
   /**
+   * リザルト画面の XP バーが伸びるときの「ピロッ」。ratio（0..1 = 現レベル内の進み具合）に応じて
+   * 音程が上がっていく。levelUp=true はレベル到達時の短い上昇チャイム（ピロリン）。
+   */
+  public playXpTick(ratio: number, levelUp = false): void {
+    const ready = this.getReadyContext();
+    if (!ready) return;
+    const { ctx, masterLowpass } = ready;
+    const now = ctx.currentTime;
+    const sources: AudioScheduledSourceNode[] = [];
+    const nodes: AudioNode[] = [];
+    const blip = (freq: number, t0: number, dur: number, peak: number, type: OscillatorType): void => {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.setValueAtTime(freq, now + t0);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(EPSILON, now + t0);
+      g.gain.linearRampToValueAtTime(peak, now + t0 + 0.004);
+      g.gain.exponentialRampToValueAtTime(EPSILON, now + t0 + dur);
+      o.connect(g);
+      g.connect(masterLowpass);
+      o.start(now + t0);
+      o.stop(now + t0 + dur + 0.02);
+      sources.push(o);
+      nodes.push(o, g);
+    };
+    if (levelUp) {
+      [1046.5, 1318.5, 1568, 2093].forEach((f, i) => blip(f, i * 0.055, i === 3 ? 0.28 : 0.07, 0.05, 'square'));
+    } else {
+      const k = Math.min(1, Math.max(0, Number.isFinite(ratio) ? ratio : 0));
+      blip(700 + 900 * k, 0, 0.035, 0.035, 'square');
+    }
+    this.registerVoice(sources, nodes);
+  }
+
+  /**
    * 交渉の数値ロールの着地音。
    * success: 締まりのある 2 音の和音チャイム / fail: 低い鈍いブザー（ダブルクリック） /
    * breakdown: 無線ノイズ交じりの警告トーン（決裂・突入の合図）

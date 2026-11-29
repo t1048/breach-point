@@ -78,7 +78,21 @@ export interface ResultScreenOptions {
   textures?: TextureLibrary;
   /** 解放演出の SE（first=true で「デデーン」、以降は短い「デン」） */
   playUnlockSound?: (first: boolean) => void;
+  /** XP バーが伸びるときの「ピロッ」（ratio=現レベル内の進み 0..1、levelUp=レベル到達の瞬間） */
+  playXpTick?: (ratio: number, levelUp: boolean) => void;
 }
+
+/** XP カウントアップ開始までの待ち（リザルトを一瞬見せてから伸ばす） */
+const XP_ANIM_DELAY_MS = 600;
+/** カウントアップ時間（獲得 XP に応じて伸ばす） */
+const XP_ANIM_MIN_MS = 900;
+const XP_ANIM_MAX_MS = 2600;
+/** 1 レベル越えるごとの追加時間 */
+const XP_ANIM_PER_LEVEL_MS = 500;
+/** ピロッ音の最短間隔 */
+const XP_TICK_INTERVAL_MS = 55;
+/** 伸び切ってから解放演出を出すまでの余韻 */
+const SHOWCASE_DELAY_MS = 700;
 
 /** ミッション終了時のリザルト画面。リトライボタン / R / Enter で onRetry、または別ステージへ切替。 */
 export class ResultScreen {
@@ -87,6 +101,12 @@ export class ResultScreen {
   private readonly cleanups: (() => void)[] = [];
   private disposed = false;
   private showcase: UnlockShowcase | null = null;
+  /** XP カウントアップ中なら即座に最終値へ飛ばす関数（R/Enter/クリックでスキップ） */
+  private skipXpAnim: (() => void) | null = null;
+  private xpRaf = 0;
+  /** XP が伸び切って解放演出の待ち中なら、それを即座に開く関数 */
+  private openPendingShowcase: (() => void) | null = null;
+  private readonly timers: number[] = [];
 
   constructor(
     private readonly parent: HTMLElement,
@@ -143,8 +163,11 @@ export class ResultScreen {
     summary.append(score, rank);
     panel.appendChild(summary);
 
+    let startXpAnim: ((focusTarget: HTMLElement) => void) | null = null;
     if (reward) {
-      panel.appendChild(this.buildProgressionBox(reward));
+      const prog = this.buildProgressionBox(reward);
+      panel.appendChild(prog.box);
+      startXpAnim = prog.start;
     }
 
     const stats: [string, string][] = report?.stats ?? [
@@ -316,19 +339,15 @@ export class ResultScreen {
     window.addEventListener('keydown', this.onKey);
     btn.focus();
 
-    // レベルアップで新規解放があれば、アーケード風の「NEW UNLOCK!」演出を上に重ねる
-    if (reward && reward.unlockedItems.length > 0) {
-      this.showcase = new UnlockShowcase(this.parent, reward.unlockedItems, this.options?.textures, () => {
-        this.showcase = null;
-        if (!this.disposed) btn.focus();
-      }, this.options?.playUnlockSound);
-    }
+    // リザルト表示 → XP がピロピロと伸びる → 伸び切ってから新規解放の「NEW UNLOCK!」演出
+    startXpAnim?.(btn);
   }
 
-  private buildProgressionBox(reward: ProgressionReward): HTMLElement {
+  private buildProgressionBox(reward: ProgressionReward): { box: HTMLElement; start: (focusTarget: HTMLElement) => void } {
     const box = document.createElement('div');
     const accent = reward.mode === 'suspect' ? '#ff7b7b' : '#56c8d8';
-    box.style.cssText = `margin-bottom:14px;padding:12px 14px;background:#101924;border:1px solid ${reward.leveledUp ? '#ffd24d' : '#2d4159'};border-radius:7px`;
+    const gold = '#ffd24d';
+    box.style.cssText = 'margin-bottom:14px;padding:12px 14px;background:#101924;border:1px solid #2d4159;border-radius:7px;transition:border-color .3s,box-shadow .3s';
 
     const head = document.createElement('div');
     head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px';
@@ -338,55 +357,36 @@ export class ResultScreen {
     modeTag.textContent = reward.mode === 'suspect' ? 'SUSPECT' : 'SWAT';
     modeTag.style.cssText = `font:bold 11px monospace;letter-spacing:.1em;padding:2px 6px;border-radius:3px;color:#0a121a;background:${accent}`;
     const lvText = document.createElement('span');
-    lvText.textContent = reward.leveledUp ? `Lv.${reward.prevLevel} → Lv.${reward.newLevel}` : `Lv.${reward.newLevel}`;
-    lvText.style.cssText = 'font:bold 16px sans-serif;color:#f4f8fc';
-    lvWrap.append(modeTag, lvText);
-    if (reward.leveledUp) {
-      const badge = document.createElement('span');
-      badge.textContent = '★ LEVEL UP!';
-      badge.style.cssText =
-        'font:bold 12px monospace;padding:2px 8px;border-radius:999px;background:#ffd24d;color:#0a121a;letter-spacing:.06em';
-      lvWrap.appendChild(badge);
-    }
+    lvText.style.cssText = 'font:bold 16px sans-serif;color:#f4f8fc;transition:transform .15s';
+    const badge = document.createElement('span');
+    badge.textContent = '★ LEVEL UP!';
+    badge.style.cssText = `display:none;font:bold 12px monospace;padding:2px 8px;border-radius:999px;background:${gold};color:#0a121a;letter-spacing:.06em`;
+    lvWrap.append(modeTag, lvText, badge);
 
     const xpGain = document.createElement('span');
-    xpGain.textContent = `+${reward.xpGained} XP`;
     xpGain.style.cssText = 'font:bold 15px monospace;color:#8ff0a8';
     head.append(lvWrap, xpGain);
     box.appendChild(head);
 
-    const prevProg = xpProgressInLevel(reward.prevXp);
-    const newProg = xpProgressInLevel(reward.newXp);
-    const startPct = reward.leveledUp ? 0 : Math.round(prevProg.ratio * 100);
-    const endPct = Math.round(newProg.ratio * 100);
-
     const track = document.createElement('div');
     track.style.cssText = 'height:8px;background:rgba(255,255,255,.1);border-radius:4px;overflow:hidden';
     const fill = document.createElement('div');
-    fill.style.cssText = `height:100%;width:${startPct}%;background:${reward.leveledUp ? '#ffd24d' : accent};border-radius:4px;transition:width .7s ease-out`;
+    fill.style.cssText = `height:100%;width:0%;background:${accent};border-radius:4px`;
     track.appendChild(fill);
     box.appendChild(track);
-    requestAnimationFrame(() => {
-      if (!this.disposed) fill.style.width = `${endPct}%`;
-    });
 
     const sub = document.createElement('div');
     sub.style.cssText = 'margin-top:4px;font:12px monospace;color:#9bb2c9;display:flex;justify-content:space-between';
-    sub.textContent = newProg.isMax
-      ? t(`総 XP: ${reward.newXp} — MAX LEVEL`, `Total XP: ${reward.newXp} — MAX LEVEL`)
-      : t(
-          `次のレベルまで ${newProg.current} / ${newProg.required} XP (総 ${reward.newXp})`,
-          `Next level: ${newProg.current} / ${newProg.required} XP (Total ${reward.newXp})`,
-        );
     box.appendChild(sub);
 
+    let unlockBox: HTMLElement | null = null;
     if (reward.unlockedItems.length > 0) {
-      const unlockBox = document.createElement('div');
+      unlockBox = document.createElement('div');
       unlockBox.style.cssText =
-        'margin-top:10px;padding:8px 10px;background:rgba(255,210,77,.1);border:1px solid rgba(255,210,77,.45);border-radius:5px';
+        'display:none;margin-top:10px;padding:8px 10px;background:rgba(255,210,77,.1);border:1px solid rgba(255,210,77,.45);border-radius:5px';
       const uTitle = document.createElement('div');
       uTitle.textContent = t('🔓 新規解放アイテム', '🔓 NEW UNLOCKS');
-      uTitle.style.cssText = 'font:bold 12px sans-serif;color:#ffd24d;margin-bottom:5px;letter-spacing:.05em';
+      uTitle.style.cssText = `font:bold 12px sans-serif;color:${gold};margin-bottom:5px;letter-spacing:.05em`;
       unlockBox.appendChild(uTitle);
       const ul = document.createElement('div');
       ul.style.cssText = 'display:flex;flex-direction:column;gap:6px';
@@ -407,7 +407,102 @@ export class ResultScreen {
       box.appendChild(unlockBox);
     }
 
-    return box;
+    /** 表示中の XP 値でバー・レベル・テキストを描き直す */
+    let shownLevel = xpProgressInLevel(reward.prevXp).level;
+    const render = (xp: number): void => {
+      const p = xpProgressInLevel(xp);
+      fill.style.width = `${Math.round(p.ratio * 100)}%`;
+      lvText.textContent = p.level > reward.prevLevel ? `Lv.${reward.prevLevel} → Lv.${p.level}` : `Lv.${p.level}`;
+      xpGain.textContent = `+${Math.max(0, Math.round(xp - reward.prevXp))} XP`;
+      sub.textContent = p.isMax
+        ? t(`総 XP: ${xp} — MAX LEVEL`, `Total XP: ${xp} — MAX LEVEL`)
+        : t(
+            `次のレベルまで ${p.current} / ${p.required} XP (総 ${xp})`,
+            `Next level: ${p.current} / ${p.required} XP (Total ${xp})`,
+          );
+    };
+    const markLevelUp = (): void => {
+      box.style.borderColor = gold;
+      box.style.boxShadow = '0 0 14px rgba(255,210,77,.35)';
+      fill.style.background = gold;
+      badge.style.display = '';
+    };
+    render(reward.prevXp);
+
+    const start = (focusTarget: HTMLElement): void => {
+      const gained = Math.max(0, reward.newXp - reward.prevXp);
+      let finished = false;
+      const finish = (): void => {
+        if (finished || this.disposed) return;
+        finished = true;
+        this.skipXpAnim = null;
+        if (this.xpRaf) cancelAnimationFrame(this.xpRaf);
+        this.xpRaf = 0;
+        render(reward.newXp);
+        if (reward.leveledUp) markLevelUp();
+        if (unlockBox) unlockBox.style.display = '';
+        if (reward.unlockedItems.length === 0) return;
+        // 伸び切ったのを見せてから解放演出へ
+        const open = (): void => {
+          this.openPendingShowcase = null;
+          clearTimeout(timer);
+          if (this.disposed || this.showcase) return;
+          this.showcase = new UnlockShowcase(this.parent, reward.unlockedItems, this.options?.textures, () => {
+            this.showcase = null;
+            if (!this.disposed) focusTarget.focus();
+          }, this.options?.playUnlockSound);
+        };
+        const timer = window.setTimeout(open, SHOWCASE_DELAY_MS);
+        this.timers.push(timer);
+        this.openPendingShowcase = open;
+      };
+      if (gained <= 0) {
+        finish();
+        return;
+      }
+      this.skipXpAnim = finish;
+      const levelsCrossed = Math.max(0, reward.newLevel - reward.prevLevel);
+      const duration = Math.min(XP_ANIM_MAX_MS, Math.max(XP_ANIM_MIN_MS, gained * 6) + levelsCrossed * XP_ANIM_PER_LEVEL_MS);
+      const tick = this.options?.playXpTick;
+      this.timers.push(
+        window.setTimeout(() => {
+          if (finished || this.disposed) return;
+          const t0 = performance.now();
+          let lastTick = -Infinity;
+          let lastXp = reward.prevXp;
+          const step = (now: number): void => {
+            if (finished || this.disposed) return;
+            const k = Math.min(1, (now - t0) / duration);
+            const eased = 1 - Math.pow(1 - k, 2); // 終盤ほどゆっくり
+            const xp = Math.round(reward.prevXp + gained * eased);
+            if (xp !== lastXp) {
+              const p = xpProgressInLevel(xp);
+              if (p.level > shownLevel) {
+                shownLevel = p.level;
+                markLevelUp();
+                lvText.style.transform = 'scale(1.25)';
+                this.timers.push(window.setTimeout(() => (lvText.style.transform = ''), 160));
+                tick?.(1, true);
+                lastTick = now;
+              } else if (now - lastTick >= XP_TICK_INTERVAL_MS) {
+                tick?.(p.ratio, false);
+                lastTick = now;
+              }
+              render(xp);
+              lastXp = xp;
+            }
+            if (k >= 1) finish();
+            else this.xpRaf = requestAnimationFrame(step);
+          };
+          this.xpRaf = requestAnimationFrame(step);
+        }, XP_ANIM_DELAY_MS),
+      );
+      const onSkipClick = (): void => this.skipXpAnim?.();
+      box.addEventListener('click', onSkipClick);
+      this.cleanups.push(() => box.removeEventListener('click', onSkipClick));
+    };
+
+    return { box, start };
   }
 
   private retry = (): void => {
@@ -419,6 +514,15 @@ export class ResultScreen {
     if (e.code === 'KeyR' || e.code === 'Enter') {
       if (e.code === 'Enter' && e.target instanceof Node && this.stageSectionEl?.contains(e.target)) return;
       e.preventDefault();
+      // XP カウントアップ中は 1 回目の入力でスキップ（解放演出を見逃して即リトライしないように）
+      if (this.skipXpAnim) {
+        this.skipXpAnim();
+        return;
+      }
+      if (this.openPendingShowcase) {
+        this.openPendingShowcase();
+        return;
+      }
       this.retry();
     }
   };
@@ -428,6 +532,12 @@ export class ResultScreen {
     this.disposed = true;
     this.showcase?.dispose();
     this.showcase = null;
+    this.skipXpAnim = null;
+    this.openPendingShowcase = null;
+    if (this.xpRaf) cancelAnimationFrame(this.xpRaf);
+    this.xpRaf = 0;
+    for (const id of this.timers) clearTimeout(id);
+    this.timers.length = 0;
     for (const cleanup of this.cleanups) cleanup();
     this.cleanups.length = 0;
     window.removeEventListener('keydown', this.onKey);
