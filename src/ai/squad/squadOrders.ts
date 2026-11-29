@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { t, tElementLabel, tOrderLabel } from '../../core/i18n';
+import { unlockLevel } from '../../rules/Progression';
 import type { RoomDef, SquadConfig, SquadElement, SquadOrder } from '../../core/types';
 import type { ActiveMarker, OrderContext } from '../../ui/CommandMenu';
 import type { EntryMode } from '../cqbEntry';
@@ -65,7 +66,7 @@ export function elementLabelText(cfg: SquadConfig, el: SquadElement): string {
 export function toggleEntryMode(ctx: SquadContext): EntryMode {
   if (!ctx.stealthEntryAllowed) {
     ctx.entryMode = 'dynamic';
-    ctx.ack = t('ステルス突入は SWAT Lv.3 で解放されます', 'Stealth Entry unlocks at SWAT Lv.3');
+    ctx.ack = t(`ステルス突入は SWAT Lv.${unlockLevel('swat', 'entry:stealth')} で解放されます`, `Stealth Entry unlocks at SWAT Lv.${unlockLevel('swat', 'entry:stealth')}`);
     ctx.ackLeft = 2.0;
     return 'dynamic';
   }
@@ -452,7 +453,7 @@ export function executeOrder(ctx: SquadContext, requested: SquadOrder, orderCtx:
   }
 
   if (order === 'c2Clear' && !ctx.c2Allowed) {
-    ctx.ack = t('C2 爆破ブリーチは SWAT Lv.3 で解放されます', 'C2 Breach unlocks at SWAT Lv.3');
+    ctx.ack = t(`C2 爆破ブリーチは SWAT Lv.${unlockLevel('swat', 'breach:c2')} で解放されます`, `C2 Breach unlocks at SWAT Lv.${unlockLevel('swat', 'breach:c2')}`);
     ctx.ackLeft = 2.0;
     return;
   }

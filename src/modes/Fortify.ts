@@ -8,7 +8,7 @@ import type { RoomDef, Vec3, WindowDef } from '../core/types';
 import type { InputManager } from '../core/InputManager';
 import type { Interaction } from '../player/Interaction';
 import type { PlayerController } from '../player/PlayerController';
-import type { FortifyUnlocks } from '../rules/Progression';
+import { unlockLevel, type FortifyUnlocks } from '../rules/Progression';
 import type { Subtitle } from '../ui/Subtitle';
 import { hasLineOfSight } from '../weapons/Flashbang';
 import type { WeaponSystem } from '../weapons/WeaponSystem';
@@ -297,11 +297,11 @@ export interface FortifyDeps {
 
 /**
  * 容疑者モードの籠城準備。
- * - 窓（外窓・室内の窓口）を板で塞ぐ（Lv.2+）: 視線・射線を遮る（F 長押し。もう一度で外す）。自動では張られない（自分で張る）
- * - ドアにブービートラップ（Lv.3+、しゃがみ + F 長押し）: SWAT が開ける / ブリーチすると爆発。SWAT は気付けば解除に時間を取られる
+ * - 窓（外窓・室内の窓口）を板で塞ぐ（fortify:window 解放後）: 視線・射線を遮る（F 長押し。もう一度で外す）。自動では張られない（自分で張る）
+ * - ドアにブービートラップ（fortify:trap 解放後、しゃがみ + F 長押し）: SWAT が開ける / ブリーチすると爆発。SWAT は気付けば解除に時間を取られる
  * - ドアなし開口（アーチ）のバリケード:
- *   - Lv.4+: 板張りバリケード（全員の視線・移動を遮断。SWAT は射撃または蹴りで破壊可能）
- *   - Lv.5+: 一方通行バリケード（容疑者プレイヤー＆味方は自由に通過可、SWAT は阻止され破壊/ブリーチが必要）
+ *   - fortify:arch_plank: 板張りバリケード（全員の視線・移動を遮断。SWAT は射撃または蹴りで破壊可能）
+ *   - fortify:arch_oneway: 一方通行バリケード（容疑者プレイヤー＆味方は自由に通過可、SWAT は阻止され破壊/ブリーチが必要）
  * - 時間を稼ぐと仲間が武器を改造（全員の武器が強化）し、トラップの部材も増える
  */
 export class Fortify {
@@ -1035,7 +1035,7 @@ export class Fortify {
   /** 戻り値: 処理した（ゲージ表示中/設置完了）なら true */
   holdTrap(door: Door, sec: number): boolean {
     if (!this.canDoorTrap) {
-      this.d.showGauge(t('ブービートラップは Lv.3 で解放', 'Booby traps unlock at Lv.3'), 0);
+      this.d.showGauge(t(`ブービートラップは Lv.${unlockLevel('suspect', 'fortify:trap')} で解放`, `Booby traps unlock at Lv.${unlockLevel('suspect', 'fortify:trap')}`), 0);
       return true;
     }
     if (this.traps.has(door.id)) {

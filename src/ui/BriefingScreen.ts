@@ -12,6 +12,7 @@ import {
   getStageUnlockLevel,
   getSuspectUnlocks,
   getSwatUnlocks,
+  unlockLevel,
   isStageUnlocked,
   isSuspectModeUnlocked,
   isUnlockAll,
@@ -431,7 +432,7 @@ export class BriefingScreen {
             'N',
             getSwatUnlocks().nvg
               ? t('暗視装置（停電中は増幅して見える。ライトを浴びるとオートゲート減光＋光源周囲にハロー）', 'Night Vision (amplified view in a blackout; autogates with localized halo under bright light)')
-              : t('🔒 暗視装置（SWAT Lv.3 で解放）', '🔒 Night Vision (Unlocks at SWAT Lv.3)'),
+              : t(`🔒 暗視装置（SWAT Lv.${unlockLevel('swat', 'gadget:nvg')} で解放）`, `🔒 Night Vision (Unlocks at SWAT Lv.${unlockLevel('swat', 'gadget:nvg')})`),
           ],
           ['V', t('ウェポンライト（停電中に視界を確保。暗闇で点けると位置がバレやすい）', 'Weapon Light (see in a blackout; gives away your position in the dark)')],
           [t('配電盤で F 長押し', 'Hold F at Breaker'), t('メインブレーカーを落とす / 上げる', 'Cut / Restore the Main Breaker')],
@@ -538,6 +539,7 @@ export class BriefingScreen {
         const chip = document.createElement('span');
         chip.className = 'bfs-prog-chip';
         chip.textContent = isEn() ? item.labelEn : item.labelJa;
+        chip.title = isEn() ? item.descEn : item.descJa;
         nextBox.appendChild(chip);
       }
       if (nextItems.length > 4) {
@@ -639,9 +641,9 @@ export class BriefingScreen {
     wGrid.className = 'bfs-lo-grid';
     const swatWeapons: { id: SwatPrimaryWeaponId; name: string; sub: string; reqLv: number }[] = [
       { id: 'rifle', name: t('カービン', 'Carbine'), sub: t('万能・高精度', 'Balanced & accurate'), reqLv: 1 },
-      { id: 'smg', name: t('短機関銃 (SMG)', 'SMG'), sub: t('機動力 +12%・高連射', 'Speed +12%, high ROF'), reqLv: 2 },
-      { id: 'suppressed_rifle', name: t('消音カービン', 'Suppressed Carbine'), sub: t('低騒音・警戒度上昇小', 'Low noise, low alert'), reqLv: 3 },
-      { id: 'shotgun', name: t('ショットガン', 'Shotgun'), sub: t('近距離8散弾・高火力', '8-pellet CQB power'), reqLv: 4 },
+      { id: 'smg', name: t('短機関銃 (SMG)', 'SMG'), sub: t('機動力 +12%・高連射', 'Speed +12%, high ROF'), reqLv: unlockLevel('swat', 'weapon:smg') },
+      { id: 'suppressed_rifle', name: t('消音カービン', 'Suppressed Carbine'), sub: t('低騒音・警戒度上昇小', 'Low noise, low alert'), reqLv: unlockLevel('swat', 'weapon:suppressed_rifle') },
+      { id: 'shotgun', name: t('ショットガン', 'Shotgun'), sub: t('近距離8散弾・高火力', '8-pellet CQB power'), reqLv: unlockLevel('swat', 'weapon:shotgun') },
     ];
     for (const w of swatWeapons) {
       wGrid.appendChild(
@@ -667,9 +669,9 @@ export class BriefingScreen {
     const vGrid = document.createElement('div');
     vGrid.className = 'bfs-lo-grid';
     const swatVests: { id: SwatVestTier; name: string; sub: string; reqLv: number }[] = [
-      { id: 'light', name: t('軽量ベスト', 'Light Vest'), sub: t('高速移動・静音', 'Fast & quiet'), reqLv: 2 },
+      { id: 'light', name: t('軽量ベスト', 'Light Vest'), sub: t('高速移動・静音', 'Fast & quiet'), reqLv: unlockLevel('swat', 'vest:light') },
       { id: 'standard', name: t('標準ベスト', 'Standard Vest'), sub: t('防御と機動の均衡', 'Balanced protection'), reqLv: 1 },
-      { id: 'heavy', name: t('重装ベスト', 'Heavy Vest'), sub: t('高耐久・低速', 'Max armor, heavier'), reqLv: 4 },
+      { id: 'heavy', name: t('重装ベスト', 'Heavy Vest'), sub: t('高耐久・低速', 'Max armor, heavier'), reqLv: unlockLevel('swat', 'vest:heavy') },
     ];
     for (const v of swatVests) {
       vGrid.appendChild(
@@ -696,12 +698,12 @@ export class BriefingScreen {
     if (!u.squadLoadoutCustom) {
       const lk = document.createElement('span');
       lk.className = 'bfs-lo-lock';
-      lk.textContent = t('🔒 SWAT Lv.3 で解放（盾持ち隊員 & 個別装備）', '🔒 Unlocks at SWAT Lv.3 (Shield & Custom Gear)');
+      lk.textContent = t(`🔒 SWAT Lv.${unlockLevel('swat', 'squad:loadout')} で解放（隊員ごとの武器・ベスト）`, `🔒 Unlocks at SWAT Lv.${unlockLevel('swat', 'squad:loadout')} (Per-member gear)`);
       sqTitle.appendChild(lk);
     } else if (!u.squadGadgetCustom) {
       const lk = document.createElement('span');
       lk.className = 'bfs-lo-lock';
-      lk.textContent = t('🔒 ガジェット個別配分は SWAT Lv.4 で解放', '🔒 Custom Gadgets unlock at SWAT Lv.4');
+      lk.textContent = t(`🔒 ガジェット個別配分は SWAT Lv.${unlockLevel('swat', 'squad:gadgets')} で解放`, `🔒 Custom Gadgets unlock at SWAT Lv.${unlockLevel('swat', 'squad:gadgets')}`);
       sqTitle.appendChild(lk);
     }
     const sqGrid = document.createElement('div');
@@ -709,16 +711,16 @@ export class BriefingScreen {
     const callsigns = ['Alpha-1', 'Alpha-2', 'Bravo-1', 'Bravo-2'];
     const memberWeapons: { id: SquadMemberWeaponId; label: string; locked: boolean; reqLv: number }[] = [
       { id: 'rifle', label: t('カービン', 'Carbine'), locked: false, reqLv: 1 },
-      { id: 'smg', label: t('短機関銃 (SMG)', 'SMG'), locked: !u.weapons.smg, reqLv: 2 },
-      { id: 'suppressed_rifle', label: t('消音カービン', 'Suppressed'), locked: !u.weapons.suppressed_rifle, reqLv: 3 },
-      { id: 'shotgun', label: t('ショットガン', 'Shotgun'), locked: !u.weapons.shotgun, reqLv: 4 },
+      { id: 'smg', label: t('短機関銃 (SMG)', 'SMG'), locked: !u.weapons.smg, reqLv: unlockLevel('swat', 'weapon:smg') },
+      { id: 'suppressed_rifle', label: t('消音カービン', 'Suppressed'), locked: !u.weapons.suppressed_rifle, reqLv: unlockLevel('swat', 'weapon:suppressed_rifle') },
+      { id: 'shotgun', label: t('ショットガン', 'Shotgun'), locked: !u.weapons.shotgun, reqLv: unlockLevel('swat', 'weapon:shotgun') },
       { id: 'pepperball', label: t('ペッパーボール', 'Pepperball'), locked: false, reqLv: 1 },
-      { id: 'shield', label: t('防弾盾 + 拳銃', 'Ballistic Shield'), locked: !u.shieldMember, reqLv: 3 },
+      { id: 'shield', label: t('防弾盾 + 拳銃', 'Ballistic Shield'), locked: !u.shieldMember, reqLv: unlockLevel('swat', 'squad:shield') },
     ];
     const memberVests: { id: SwatVestTier; label: string; locked: boolean; reqLv: number }[] = [
-      { id: 'light', label: t('軽量', 'Light'), locked: !u.vests.light, reqLv: 2 },
+      { id: 'light', label: t('軽量', 'Light'), locked: !u.vests.light, reqLv: unlockLevel('swat', 'vest:light') },
       { id: 'standard', label: t('標準', 'Standard'), locked: false, reqLv: 1 },
-      { id: 'heavy', label: t('重装', 'Heavy'), locked: !u.vests.heavy, reqLv: 4 },
+      { id: 'heavy', label: t('重装', 'Heavy'), locked: !u.vests.heavy, reqLv: unlockLevel('swat', 'vest:heavy') },
     ];
 
     for (let i = 0; i < 4; i++) {
@@ -839,9 +841,9 @@ export class BriefingScreen {
     wGrid.className = 'bfs-lo-grid';
     const suspectWeaponsList: { id: SuspectPrimaryWeaponId; name: string; sub: string; reqLv: number }[] = [
       { id: 'machine_pistol', name: t('改造オート拳銃', 'Modded Auto Pistol'), sub: t('高機動・軽量', 'Agile & compact'), reqLv: 1 },
-      { id: 'suspect_smg', name: t('密輸 SMG', 'Smuggled SMG'), sub: t('高連射・中距離対応', 'Fast ROF, mid-range'), reqLv: 2 },
-      { id: 'suspect_shotgun', name: t('ソードオフ SG', 'Sawed-off Shotgun'), sub: t('近距離7散弾・室内制圧', '7-pellet room defense'), reqLv: 3 },
-      { id: 'suspect_ar', name: t('軍用アサルトライフル', 'Military AR'), sub: t('高威力・中長距離', 'High damage, rifle range'), reqLv: 4 },
+      { id: 'suspect_smg', name: t('密輸 SMG', 'Smuggled SMG'), sub: t('高連射・中距離対応', 'Fast ROF, mid-range'), reqLv: unlockLevel('suspect', 'weapon:suspect_smg') },
+      { id: 'suspect_shotgun', name: t('ソードオフ SG', 'Sawed-off Shotgun'), sub: t('近距離7散弾・室内制圧', '7-pellet room defense'), reqLv: unlockLevel('suspect', 'weapon:suspect_shotgun') },
+      { id: 'suspect_ar', name: t('軍用アサルトライフル', 'Military AR'), sub: t('高威力・中長距離', 'High damage, rifle range'), reqLv: unlockLevel('suspect', 'weapon:suspect_ar') },
     ];
     for (const w of suspectWeaponsList) {
       wGrid.appendChild(
@@ -869,9 +871,9 @@ export class BriefingScreen {
     vGrid.className = 'bfs-lo-grid';
     const suspectVests: { id: SuspectVestTier; name: string; sub: string; reqLv: number }[] = [
       { id: 'none', name: t('ベストなし', 'No Vest'), sub: t('最軽量・交渉で後から入手可', 'Lightest; can trade later'), reqLv: 1 },
-      { id: 'light', name: t('軽量ベスト', 'Light Vest'), sub: t('機動維持・軽防御', 'Light armor, agile'), reqLv: 2 },
-      { id: 'standard', name: t('標準ベスト', 'Standard Vest'), sub: t('実用防御・やや重い', 'Solid defense'), reqLv: 2 },
-      { id: 'heavy', name: t('重装ベスト', 'Heavy Vest'), sub: t('最大耐久・移動低下', 'Max durability, heavy'), reqLv: 4 },
+      { id: 'light', name: t('軽量ベスト', 'Light Vest'), sub: t('機動維持・軽防御', 'Light armor, agile'), reqLv: unlockLevel('suspect', 'vest:light') },
+      { id: 'standard', name: t('標準ベスト', 'Standard Vest'), sub: t('実用防御・やや重い', 'Solid defense'), reqLv: unlockLevel('suspect', 'vest:standard') },
+      { id: 'heavy', name: t('重装ベスト', 'Heavy Vest'), sub: t('最大耐久・移動低下', 'Max durability, heavy'), reqLv: unlockLevel('suspect', 'vest:heavy') },
     ];
     for (const v of suspectVests) {
       vGrid.appendChild(
@@ -900,8 +902,8 @@ export class BriefingScreen {
     pGrid.className = 'bfs-lo-grid';
     const policies: { id: SuspectAllyPolicy; name: string; sub: string; reqLv: number }[] = [
       { id: 'balanced', name: t('バランス (標準)', 'Balanced'), sub: t('補強と迎撃をバランス良く実行', 'Balanced defense & fortify'), reqLv: 1 },
-      { id: 'aggressive', name: t('攻撃重視', 'Aggressive'), sub: t('積極迎撃・武器改造を優先', 'Aggressive ambush & mods'), reqLv: 3 },
-      { id: 'fortify', name: t('籠城・補強重視', 'Fortify'), sub: t('バリケード・トラップ設置を優先', 'Prioritize barricades & traps'), reqLv: 3 },
+      { id: 'aggressive', name: t('攻撃重視', 'Aggressive'), sub: t('積極迎撃・武器改造を優先', 'Aggressive ambush & mods'), reqLv: unlockLevel('suspect', 'ally:policy') },
+      { id: 'fortify', name: t('籠城・補強重視', 'Fortify'), sub: t('バリケード・トラップ設置を優先', 'Prioritize barricades & traps'), reqLv: unlockLevel('suspect', 'ally:policy') },
     ];
     for (const p of policies) {
       pGrid.appendChild(
@@ -977,7 +979,7 @@ export class BriefingScreen {
     for (const stage of stages) {
       const active = stage.id === currentStageId;
       const locked = !isStageUnlocked(this.mode, stage.id);
-      const reqLv = getStageUnlockLevel(stage.id);
+      const reqLv = getStageUnlockLevel(stage.id, this.mode);
       const btn = this.choiceButton(
         active,
         color,
@@ -1054,7 +1056,7 @@ export class BriefingScreen {
             if (locked) {
               const lk = document.createElement('span');
               lk.className = 'bfs-lock-badge';
-              lk.textContent = t('🔒 SWAT Lv.2 で解放', '🔒 Unlocks at SWAT Lv.2');
+              lk.textContent = t(`🔒 SWAT Lv.${unlockLevel('swat', 'mode:suspect')} で解放`, `🔒 Unlocks at SWAT Lv.${unlockLevel('swat', 'mode:suspect')}`);
               head.appendChild(lk);
             } else if (active) {
               head.appendChild(this.checkBadge(color));

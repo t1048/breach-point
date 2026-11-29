@@ -66,15 +66,15 @@ export type SuspectNegotiationCardId =
 
 /** 容疑者モードの補強・罠アンロック状態（FortifyDeps と接続） */
 export interface FortifyUnlocks {
-  /** Lv.1: ドア施錠 */
+  /** 初期解放: ドア施錠 */
   doorLock: boolean;
-  /** Lv.2: 窓バリケード */
+  /** 窓バリケード（解放レベルは UNLOCK_ROADMAP 参照） */
   windowBarricade: boolean;
-  /** Lv.3: ドア・ブービートラップ */
+  /** ドア・ブービートラップ */
   doorTrap: boolean;
-  /** Lv.4: ドアなし開口（アーチ）の完全板バリケード */
+  /** ドアなし開口（アーチ）の完全板バリケード */
   archPlankBarricade: boolean;
-  /** Lv.5: 一方通行バリケード（容疑者側のみ通過可、SWAT は破壊/ブリーチ必須） */
+  /** 一方通行バリケード（容疑者側のみ通過可、SWAT は破壊/ブリーチ必須） */
   archOneWayBarricade: boolean;
 }
 
@@ -82,9 +82,9 @@ export interface FortifyUnlocks {
 export interface SquadMemberLoadout {
   weapon: SquadMemberWeaponId;
   vest: SwatVestTier;
-  /** この隊員が携行するフラッシュバン数（Lv.4 以降で個別変更可） */
+  /** この隊員が携行するフラッシュバン数（squad:gadgets 解放後に個別変更可） */
   flashbangs: number;
-  /** この隊員が携行する CS ガス弾数（Lv.4 以降で個別変更可） */
+  /** この隊員が携行する CS ガス弾数（squad:gadgets 解放後に個別変更可） */
   gas: number;
 }
 
@@ -130,6 +130,9 @@ export interface UnlockEntry {
   level: number;
   labelJa: string;
   labelEn: string;
+  /** リザルト画面で「何ができるようになったか」を一行で説明する */
+  descJa: string;
+  descEn: string;
 }
 
 export interface SwatUnlocks {
@@ -184,10 +187,14 @@ export interface ProgressionReward {
 }
 
 export const PROGRESSION_STORAGE_KEY = 'cqb.progression.v1';
-export const MAX_PROGRESSION_LEVEL = 5;
+export const MAX_PROGRESSION_LEVEL = 12;
 
-/** Lv.1〜Lv.5 に必要な累積 XP。Lv.2 = 100（SWAT 初回クリアで必ず到達） */
-export const LEVEL_XP_THRESHOLDS = [0, 100, 260, 480, 760] as const;
+/**
+ * Lv.1〜Lv.12 に必要な累積 XP。Lv.2 = 100（SWAT 初回クリアで必ず到達）。
+ * 1 レベルあたりの解放は 1〜2 個に抑え、後半ほど必要 XP を伸ばす
+ * （小マップ A ランク 1 回 ≒ 155 XP → 序盤は 1〜2 回、終盤は 3〜4 回で 1 レベル）。
+ */
+export const LEVEL_XP_THRESHOLDS = [0, 100, 280, 500, 760, 1060, 1400, 1780, 2200, 2660, 3160, 3720] as const;
 
 /** Lv.1 の小マップで許可されるモチーフ */
 export const LV1_SMALL_MOTIFS: readonly MotifId[] = ['residence', 'japanese_house'] as const;
@@ -200,58 +207,102 @@ const STAGE_CLEAR_BONUS_XP: Record<string, number> = {
   random_embassy: 60,
 };
 
-/** 各モード・レベルで新たに解放される項目のマスター一覧 */
+/**
+ * 各モード・レベルで新たに解放される項目のマスター一覧（解放レベルの唯一の情報源）。
+ * 1 レベルあたり 1〜2 個まで。ゲート判定・UI の「Lv.N で解放」表記はすべて unlockLevel() 経由でここを参照する。
+ */
+const ue = (
+  id: string,
+  mode: GameMode,
+  level: number,
+  labelJa: string,
+  labelEn: string,
+  descJa: string,
+  descEn: string,
+): UnlockEntry => ({ id, mode, level, labelJa, labelEn, descJa, descEn });
+
 export const UNLOCK_ROADMAP: readonly UnlockEntry[] = [
-  // SWAT Lv.2
-  { id: 'mode:suspect', mode: 'swat', level: 2, labelJa: '容疑者モード解放', labelEn: 'Suspect Mode Unlocked' },
-  { id: 'motifs:small_all', mode: 'swat', level: 2, labelJa: '小マップ全モチーフ解放', labelEn: 'All Small Map Motifs' },
-  { id: 'weapon:smg', mode: 'swat', level: 2, labelJa: '短機関銃 (SMG)', labelEn: 'Submachine Gun (SMG)' },
-  { id: 'vest:light', mode: 'swat', level: 2, labelJa: '軽量ベスト', labelEn: 'Light Vest' },
-  { id: 'gadget:teargas', mode: 'swat', level: 2, labelJa: 'CS ガス弾', labelEn: 'CS Tear Gas' },
-  { id: 'gadget:optiwand', mode: 'swat', level: 2, labelJa: 'オプティワンド', labelEn: 'Optiwand' },
-  { id: 'neg:intel', mode: 'swat', level: 2, labelJa: '交渉カード: 内部の様子を聞き出す', labelEn: 'Negotiation: Gather Intel' },
+  // ── SWAT ──
+  ue('mode:suspect', 'swat', 2, '容疑者モード解放', 'Suspect Mode Unlocked',
+    'タイトルで「容疑者」を選ぶと、立てこもる側で SWAT を迎え撃てる', 'Pick "Suspect" on the title screen to defend against a SWAT raid'),
+  ue('motifs:small_all', 'swat', 2, '小マップ全モチーフ解放', 'All Small Map Motifs',
+    '小マップに店舗・事務所など住宅以外の建物も出るようになる', 'Small maps can now generate shops, offices and more'),
+  ue('weapon:smg', 'swat', 3, '短機関銃 (SMG)', 'Submachine Gun (SMG)',
+    'ブリーフィングで選択可。連射が速く足も速い', 'Selectable in briefing. High fire rate, faster movement'),
+  ue('gadget:optiwand', 'swat', 3, 'オプティワンド', 'Optiwand',
+    'ドアの下から向こう側を覗ける。ドアに向かって使用', 'Peek under doors before opening them'),
+  ue('vest:light', 'swat', 4, '軽量ベスト', 'Light Vest',
+    '防御は下がるが移動が速く足音も静か', 'Less protection, but faster and quieter'),
+  ue('gadget:teargas', 'swat', 4, 'CS ガス弾', 'CS Tear Gas',
+    '投げ込むと容疑者が咳き込み、投降しやすくなる', 'Gas a room to make suspects choke and give up'),
+  ue('stage:random_house', 'swat', 5, '中規模マップ解放', 'Medium Map Unlocked',
+    '部屋数の多い建物で戦える。クリア XP にボーナス', 'Bigger buildings with more rooms. Bonus clear XP'),
+  ue('neg:intel', 'swat', 5, '交渉カード: 内部の様子を聞き出す', 'Negotiation: Gather Intel',
+    '突入前交渉で犯人や人質の位置のヒントを得られる', 'Learn hints about suspect / hostage positions before entry'),
+  ue('weapon:suppressed_rifle', 'swat', 6, '消音カービン', 'Suppressed Carbine',
+    '銃声が小さく、撃っても周囲に気付かれにくい', 'Quiet shots that alert fewer suspects'),
+  ue('entry:stealth', 'swat', 6, 'ステルス突入モード', 'Stealth Entry Mode',
+    '分隊への指示で静かに進入する方針を選べる', 'Order the squad to enter quietly'),
+  ue('gadget:nvg', 'swat', 7, '暗視装置 (NVG)', 'Night Vision Goggles (NVG)',
+    '停電中の暗い建物でも見通せる（N キー）', 'See in blacked-out buildings (N key)'),
+  ue('breach:c2', 'swat', 8, 'C2 爆破ブリーチング', 'C2 Explosive Breaching',
+    '施錠ドアを爆破し、中の容疑者を怯ませて突入', 'Blow locked doors open and stun those behind'),
+  ue('neg:ultimatum', 'swat', 8, '交渉カード: 最後通告', 'Negotiation: Ultimatum',
+    '強い圧力で投降を迫る。失敗すると相手が身構える', 'Hard pressure to surrender; backfires if it fails'),
+  ue('squad:loadout', 'swat', 9, '分隊装備カスタム', 'Squad Loadout',
+    'ブリーフィングで隊員ごとの武器とベストを選べる', 'Choose each squad member\'s weapon and vest'),
+  ue('squad:shield', 'swat', 9, '盾持ち隊員', 'Shield Member',
+    '隊員に防弾盾＋拳銃を持たせ、先頭で弾を受けさせる', 'Give a member a ballistic shield to lead the stack'),
+  ue('weapon:shotgun', 'swat', 10, 'ショットガン', 'Tactical Shotgun',
+    '近距離で高威力の散弾銃', 'Devastating at close range'),
+  ue('vest:heavy', 'swat', 11, '重装ベスト', 'Heavy Vest',
+    '最も硬いが動きが重くなる', 'Maximum armor at the cost of speed'),
+  ue('squad:gadgets', 'swat', 11, '分隊ガジェット個別カスタム', 'Full Squad Gadget Customization',
+    '隊員ごとにフラッシュバンと CS ガスの数を配分できる', 'Set flashbang / gas counts per squad member'),
+  ue('stage:random_embassy', 'swat', 12, '大規模マップ解放', 'Large Map Unlocked',
+    '大使館規模の巨大な建物。クリア XP に大きなボーナス', 'Embassy-sized buildings. Large clear XP bonus'),
 
-  // SWAT Lv.3
-  { id: 'stage:random_house', mode: 'swat', level: 3, labelJa: '中規模マップ解放', labelEn: 'Medium Map Unlocked' },
-  { id: 'entry:stealth', mode: 'swat', level: 3, labelJa: 'ステルス突入モード', labelEn: 'Stealth Entry Mode' },
-  { id: 'gadget:nvg', mode: 'swat', level: 3, labelJa: '暗視装置 (NVG)', labelEn: 'Night Vision Goggles (NVG)' },
-  { id: 'breach:c2', mode: 'swat', level: 3, labelJa: 'C2 爆破ブリーチング', labelEn: 'C2 Explosive Breaching' },
-  { id: 'weapon:suppressed_rifle', mode: 'swat', level: 3, labelJa: '消音カービン', labelEn: 'Suppressed Carbine' },
-  { id: 'squad:shield', mode: 'swat', level: 3, labelJa: '盾持ち隊員 & 分隊装備カスタム', labelEn: 'Shield Member & Squad Loadout' },
-  { id: 'neg:ultimatum', mode: 'swat', level: 3, labelJa: '交渉カード: 最後通告', labelEn: 'Negotiation: Ultimatum' },
+  // ── Suspect ──
+  ue('motifs:small_all', 'suspect', 2, '小マップ全モチーフ解放', 'All Small Map Motifs',
+    '小マップに店舗・事務所など住宅以外の建物も出るようになる', 'Small maps can now generate shops, offices and more'),
+  ue('fortify:window', 'suspect', 2, '窓バリケード', 'Window Barricade',
+    '窓の前で F 長押し。板で塞いで外からの視線と射線を遮る', 'Hold F at a window to board it up'),
+  ue('weapon:suspect_smg', 'suspect', 3, '密輸 SMG', 'Smuggled SMG',
+    'ブリーフィングで選択可。連射が速く中距離も戦える', 'Selectable in briefing. Fast fire, decent range'),
+  ue('vest:light', 'suspect', 3, '軽量ベスト', 'Light Vest',
+    '機動力を落とさずに少しだけ被弾に強くなる', 'A little protection without slowing you down'),
+  ue('neg:trade_vest', 'suspect', 4, '交渉カード: 防弾チョッキ交換', 'Negotiation: Trade Body Armor',
+    '交渉で人質と引き換えに防弾チョッキを要求できる', 'Demand body armor in exchange for a hostage'),
+  ue('neg:rally', 'suspect', 4, '交渉カード: 仲間を鼓舞', 'Negotiation: Rally Crew',
+    '仲間の士気を立て直し、投降しにくくする', 'Restore your crew\'s morale so they hold out'),
+  ue('stage:random_house', 'suspect', 5, '中規模マップ解放', 'Medium Map Unlocked',
+    '部屋数の多い建物で籠城できる。クリア XP にボーナス', 'Hold out in bigger buildings. Bonus clear XP'),
+  ue('vest:standard', 'suspect', 5, '標準ベスト', 'Standard Vest',
+    'しっかり守れるがやや重い', 'Solid protection, slightly heavier'),
+  ue('fortify:trap', 'suspect', 6, 'ドア・ブービートラップ', 'Door Booby Trap',
+    'ドア前でしゃがみ＋F 長押し。開けた SWAT が爆発に巻き込まれる', 'Crouch + hold F at a door to rig it'),
+  ue('weapon:suspect_shotgun', 'suspect', 7, 'ソードオフ・ショットガン', 'Sawed-off Shotgun',
+    '室内の待ち伏せで威力を発揮する散弾銃', 'Brutal for close-quarters ambushes'),
+  ue('ally:policy', 'suspect', 7, '仲間の方針選択（標準/攻撃/籠城）', 'Ally Policy (Balanced/Aggressive/Fortify)',
+    'ブリーフィングで NPC 仲間の動き方を指定できる', 'Choose how your NPC crew behaves'),
+  ue('neg:threaten', 'suspect', 8, '交渉カード: 包囲を脅迫', 'Negotiation: Threaten Perimeter',
+    '包囲を下がらせて時間を稼ぐ。強気すぎると突入を早める', 'Push the perimeter back; may provoke an early raid'),
+  ue('fortify:arch_plank', 'suspect', 9, 'アーチ完全板バリケード', 'Arch Full-Plank Barricade',
+    'ドアの無い出入口を板で完全に塞げる（SWAT は壊して進む）', 'Fully board doorless openings'),
+  ue('weapon:suspect_ar', 'suspect', 10, '軍用アサルトライフル', 'Military Assault Rifle',
+    '高威力・中長距離向けの小銃', 'High damage at medium-long range'),
+  ue('vest:heavy', 'suspect', 11, '重装ベスト', 'Heavy Vest',
+    '最も硬いが動きが重くなる', 'Maximum armor at the cost of speed'),
+  ue('fortify:arch_oneway', 'suspect', 11, '一方通行バリケード', 'One-Way Barricade',
+    '自分と仲間だけ通れるバリケード。SWAT は破壊が必要', 'Your side passes; SWAT must break through'),
+  ue('stage:random_embassy', 'suspect', 12, '大規模マップ解放', 'Large Map Unlocked',
+    '大使館規模の巨大な建物。クリア XP に大きなボーナス', 'Embassy-sized buildings. Large clear XP bonus'),
+];
 
-  // SWAT Lv.4
-  { id: 'weapon:shotgun', mode: 'swat', level: 4, labelJa: 'ショットガン', labelEn: 'Tactical Shotgun' },
-  { id: 'vest:heavy', mode: 'swat', level: 4, labelJa: '重装ベスト', labelEn: 'Heavy Vest' },
-  { id: 'squad:gadgets', mode: 'swat', level: 4, labelJa: '分隊ガジェット個別カスタム', labelEn: 'Full Squad Gadget Customization' },
-
-  // SWAT Lv.5
-  { id: 'stage:random_embassy', mode: 'swat', level: 5, labelJa: '大規模マップ解放', labelEn: 'Large Map Unlocked' },
-
-  // Suspect Lv.2
-  { id: 'motifs:small_all', mode: 'suspect', level: 2, labelJa: '小マップ全モチーフ解放', labelEn: 'All Small Map Motifs' },
-  { id: 'fortify:window', mode: 'suspect', level: 2, labelJa: '窓バリケード', labelEn: 'Window Barricade' },
-  { id: 'weapon:suspect_smg', mode: 'suspect', level: 2, labelJa: '密輸 SMG', labelEn: 'Smuggled SMG' },
-  { id: 'vest:light_standard', mode: 'suspect', level: 2, labelJa: 'ベスト選択（軽量・標準）', labelEn: 'Vest Selection (Light / Standard)' },
-  { id: 'neg:trade_vest', mode: 'suspect', level: 2, labelJa: '交渉カード: 防弾チョッキ交換', labelEn: 'Negotiation: Trade Body Armor' },
-  { id: 'neg:rally', mode: 'suspect', level: 2, labelJa: '交渉カード: 仲間を鼓舞', labelEn: 'Negotiation: Rally Crew' },
-
-  // Suspect Lv.3
-  { id: 'stage:random_house', mode: 'suspect', level: 3, labelJa: '中規模マップ解放', labelEn: 'Medium Map Unlocked' },
-  { id: 'fortify:trap', mode: 'suspect', level: 3, labelJa: 'ドア・ブービートラップ', labelEn: 'Door Booby Trap' },
-  { id: 'weapon:suspect_shotgun', mode: 'suspect', level: 3, labelJa: 'ソードオフ・ショットガン', labelEn: 'Sawed-off Shotgun' },
-  { id: 'ally:policy', mode: 'suspect', level: 3, labelJa: '仲間の方針選択（標準/攻撃/籠城）', labelEn: 'Ally Policy (Balanced/Aggressive/Fortify)' },
-  { id: 'neg:threaten', mode: 'suspect', level: 3, labelJa: '交渉カード: 包囲を脅迫', labelEn: 'Negotiation: Threaten Perimeter' },
-
-  // Suspect Lv.4
-  { id: 'fortify:arch_plank', mode: 'suspect', level: 4, labelJa: 'アーチ完全板バリケード', labelEn: 'Arch Full-Plank Barricade' },
-  { id: 'weapon:suspect_ar', mode: 'suspect', level: 4, labelJa: '軍用アサルトライフル', labelEn: 'Military Assault Rifle' },
-  { id: 'vest:heavy', mode: 'suspect', level: 4, labelJa: '重装ベスト', labelEn: 'Heavy Vest' },
-
-  // Suspect Lv.5
-  { id: 'stage:random_embassy', mode: 'suspect', level: 5, labelJa: '大規模マップ解放', labelEn: 'Large Map Unlocked' },
-  { id: 'fortify:arch_oneway', mode: 'suspect', level: 5, labelJa: '一方通行バリケード', labelEn: 'One-Way Barricade' },
-] as const;
+/** 指定項目の解放レベル（ロードマップに無い ID は初期解放 = 1）。 */
+export function unlockLevel(mode: GameMode, id: string): number {
+  return UNLOCK_ROADMAP.find((e) => e.mode === mode && e.id === id)?.level ?? 1;
+}
 
 export function normalizeRank(rank: string): RankGrade {
   if (rank === 'S' || rank === 'A' || rank === 'B' || rank === 'C' || rank === 'D') return rank;
@@ -555,7 +606,10 @@ export function recordMissionResult(input: MissionResultInput): ProgressionRewar
   const prog = next[input.mode];
   const prevXp = prog.xp;
   const prevLevel = prog.level;
-  const xpGained = calculateMissionXp(input);
+  // 1 回のミッションで上がるのは最大 1 レベル（まとめて大量解放されて混乱しないよう、超過分は切り捨て）
+  const rawXp = calculateMissionXp(input);
+  const capXp = LEVEL_XP_THRESHOLDS[prevLevel + 1];
+  const xpGained = capXp !== undefined ? Math.max(0, Math.min(rawXp, capXp - 1 - prevXp)) : rawXp;
   const rank = normalizeRank(input.rank);
 
   prog.attempts += 1;
@@ -617,13 +671,11 @@ export function updateSuspectLoadout(patch: Partial<SuspectLoadout>): Readonly<P
 }
 
 export function isSuspectModeUnlocked(state: Readonly<ProgressionState> = getProgression()): boolean {
-  return state.unlockAll || state.swat.level >= 2;
+  return state.unlockAll || state.swat.level >= unlockLevel('swat', 'mode:suspect');
 }
 
-export function getStageUnlockLevel(stageId: string): number {
-  if (stageId === 'random_house') return 3;
-  if (stageId === 'random_embassy') return 5;
-  return 1;
+export function getStageUnlockLevel(stageId: string, mode: GameMode = 'swat'): number {
+  return unlockLevel(mode, `stage:${stageId}`);
 }
 
 export function isStageUnlocked(
@@ -632,7 +684,7 @@ export function isStageUnlocked(
   state: Readonly<ProgressionState> = getProgression(),
 ): boolean {
   if (state.unlockAll) return true;
-  return state[mode].level >= getStageUnlockLevel(stageId);
+  return state[mode].level >= getStageUnlockLevel(stageId, mode);
 }
 
 export function getAllowedMotifsForStage(
@@ -641,7 +693,7 @@ export function getAllowedMotifsForStage(
   state: Readonly<ProgressionState> = getProgression(),
 ): readonly MotifId[] | undefined {
   if (state.unlockAll) return undefined;
-  if (stageId === 'random_small' && state[mode].level < 2) {
+  if (stageId === 'random_small' && state[mode].level < unlockLevel(mode, 'motifs:small_all')) {
     return LV1_SMALL_MOTIFS;
   }
   return undefined;
@@ -649,73 +701,75 @@ export function getAllowedMotifsForStage(
 
 export function getSwatUnlocks(state: Readonly<ProgressionState> = getProgression()): SwatUnlocks {
   const lv = state.unlockAll ? MAX_PROGRESSION_LEVEL : state.swat.level;
+  const has = (id: string): boolean => lv >= unlockLevel('swat', id);
   return {
     level: lv,
-    suspectMode: lv >= 2,
+    suspectMode: has('mode:suspect'),
     stages: {
       random_small: true,
-      random_house: lv >= 3,
-      random_embassy: lv >= 5,
+      random_house: has('stage:random_house'),
+      random_embassy: has('stage:random_embassy'),
     },
-    allowedSmallMotifs: lv >= 2 ? undefined : LV1_SMALL_MOTIFS,
-    stealthEntry: lv >= 3,
+    allowedSmallMotifs: has('motifs:small_all') ? undefined : LV1_SMALL_MOTIFS,
+    stealthEntry: has('entry:stealth'),
     weapons: {
       rifle: true,
-      smg: lv >= 2,
-      suppressed_rifle: lv >= 3,
-      shotgun: lv >= 4,
+      smg: has('weapon:smg'),
+      suppressed_rifle: has('weapon:suppressed_rifle'),
+      shotgun: has('weapon:shotgun'),
     },
     vests: {
       standard: true,
-      light: lv >= 2,
-      heavy: lv >= 4,
+      light: has('vest:light'),
+      heavy: has('vest:heavy'),
     },
-    teargas: lv >= 2,
-    optiwand: lv >= 2,
-    nvg: lv >= 3,
-    c2Breach: lv >= 3,
-    shieldMember: lv >= 3,
-    squadLoadoutCustom: lv >= 3,
-    squadGadgetCustom: lv >= 4,
+    teargas: has('gadget:teargas'),
+    optiwand: has('gadget:optiwand'),
+    nvg: has('gadget:nvg'),
+    c2Breach: has('breach:c2'),
+    shieldMember: has('squad:shield'),
+    squadLoadoutCustom: has('squad:loadout'),
+    squadGadgetCustom: has('squad:gadgets'),
     negotiationCards: {
       trust: true,
       release_hostage: true,
       persuade_surrender: true,
-      intel: lv >= 2,
-      ultimatum: lv >= 3,
+      intel: has('neg:intel'),
+      ultimatum: has('neg:ultimatum'),
     },
   };
 }
 
 export function getSuspectUnlocks(state: Readonly<ProgressionState> = getProgression()): SuspectUnlocks {
   const lv = state.unlockAll ? MAX_PROGRESSION_LEVEL : state.suspect.level;
+  const has = (id: string): boolean => lv >= unlockLevel('suspect', id);
   return {
     level: lv,
     stages: {
       random_small: true,
-      random_house: lv >= 3,
-      random_embassy: lv >= 5,
+      random_house: has('stage:random_house'),
+      random_embassy: has('stage:random_embassy'),
     },
-    allowedSmallMotifs: lv >= 2 ? undefined : LV1_SMALL_MOTIFS,
+    allowedSmallMotifs: has('motifs:small_all') ? undefined : LV1_SMALL_MOTIFS,
     weapons: {
       machine_pistol: true,
-      suspect_smg: lv >= 2,
-      suspect_shotgun: lv >= 3,
-      suspect_ar: lv >= 4,
+      suspect_smg: has('weapon:suspect_smg'),
+      suspect_shotgun: has('weapon:suspect_shotgun'),
+      suspect_ar: has('weapon:suspect_ar'),
     },
     vests: {
       none: true,
-      light: lv >= 2,
-      standard: lv >= 2,
-      heavy: lv >= 4,
+      light: has('vest:light'),
+      standard: has('vest:standard'),
+      heavy: has('vest:heavy'),
     },
-    allyPolicyCustom: lv >= 3,
+    allyPolicyCustom: has('ally:policy'),
     fortify: {
       doorLock: true,
-      windowBarricade: lv >= 2,
-      doorTrap: lv >= 3,
-      archPlankBarricade: lv >= 4,
-      archOneWayBarricade: lv >= 5,
+      windowBarricade: has('fortify:window'),
+      doorTrap: has('fortify:trap'),
+      archPlankBarricade: has('fortify:arch_plank'),
+      archOneWayBarricade: has('fortify:arch_oneway'),
     },
     negotiationCards: {
       stall: true,
@@ -723,9 +777,9 @@ export function getSuspectUnlocks(state: Readonly<ProgressionState> = getProgres
       trade_ammo: true,
       trade_medkit: true,
       trade_time: true,
-      trade_vest: lv >= 2,
-      rally: lv >= 2,
-      threaten: lv >= 3,
+      trade_vest: has('neg:trade_vest'),
+      rally: has('neg:rally'),
+      threaten: has('neg:threaten'),
     },
   };
 }

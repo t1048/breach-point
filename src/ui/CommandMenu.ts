@@ -11,6 +11,7 @@ import { blockedAt } from '../ai/EngageBehavior';
 import type { EntityManager } from '../ai/EntityManager';
 import { SuspectState } from '../core/events';
 import { getLocale, t, tElementLabel, tRoomName } from '../core/i18n';
+import { unlockLevel } from '../rules/Progression';
 
 export interface GroundTarget {
   x: number;
@@ -722,7 +723,7 @@ export class CommandMenu {
       gear ? `${base} ${t(`[残 ${gear.flash}]`, `[${gear.flash} left]`)}` : base;
     const gasLabel = (base: string): string =>
       gasLocked
-        ? `🔒 ${base} ${t('(SWAT Lv.2)', '(SWAT Lv.2)')}`
+        ? `🔒 ${base} ${`(SWAT Lv.${unlockLevel('swat', 'gadget:optiwand')})`}`
         : gear
           ? `${base} ${t(`[残 ${gear.gas}]`, `[${gear.gas} left]`)}`
           : base;
@@ -743,7 +744,7 @@ export class CommandMenu {
         'prep',
         'mirror',
         optiwandLocked
-          ? `🔒 ${t('ミラー確認（SWAT Lv.2 で解放）', 'Mirror Under Door (SWAT Lv.2)')}`
+          ? `🔒 ${t(`ミラー確認（SWAT Lv.${unlockLevel('swat', 'gadget:optiwand')} で解放）`, `Mirror Under Door (SWAT Lv.${unlockLevel('swat', 'gadget:optiwand')})`)}`
           : t('ミラー確認（ドア下を隊員が確認・約4秒）', 'Mirror Under Door (Ally Wand, ~4s)'),
         !optiwandLocked,
       );
