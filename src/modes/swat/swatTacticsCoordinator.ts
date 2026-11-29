@@ -13,10 +13,12 @@ import {
   contactInRoom,
   dugInGasLine,
   flankLine,
+  OUT_OF_FLASH,
   manDownLine,
   pickRadio,
 } from '../../ai/radioLines';
 import { DEFAULT_SWAT_HEARING, type RoomDef, type SwatHearingConfig, type Vec3 } from '../../core/types';
+import { decideEntryUtility, type EntryUtility, type SwatIntel } from './swatIntel';
 import { resolveFloorY, type CombatContext } from '../../ai/EngageBehavior';
 import { noiseRayOriginY } from '../../ai/Perception';
 import {
@@ -27,13 +29,11 @@ import {
   SWAT_C2_FUSE_SEC,
   SWAT_C2_URGENT_AT_SEC,
   SWAT_C2_URGENT_BEEP_INTERVAL,
-  SWAT_FLASH_CARRY_MAX,
   SWAT_FLASH_MAX_DIST,
   SWAT_FLASH_MIN_DIST,
-  SWAT_FLASH_PER_TEAM,
   SWAT_GAS_MAX_DIST,
   SWAT_GAS_MIN_DIST,
-  SWAT_GAS_PER_TEAM,
+  SWAT_DEFAULT_GEAR,
   SWAT_PEPPER_RANGE,
   SWAT_RUSH_RADIUS,
   SWAT_RUSH_TEAM_COOLDOWN,
@@ -54,12 +54,11 @@ import {
 import { hasLineOfSight } from '../../weapons/Flashbang';
 import { RepeatGuard } from '../../ai/actionGuard';
 import type { Door } from '../../world/Door';
-import { campStayDt, lerp, updateRoomStay } from './swatHelpers';
+import { CAMP_FIREFIGHT_GRACE_SEC, lerp } from './swatHelpers';
 import type { SwatHunter } from './SwatHunter';
 import {
   BASE_REACTION_SEC,
   CAMP_GAS_THRESHOLD_SEC,
-  FLASH_REFILL_SEC,
   FLASH_TEAM_CD,
   GAS_TEAM_CD,
   HEARING_MUL,
@@ -79,6 +78,8 @@ C2_FIREBALL_GEO.userData.shared = true;
 
 export interface SwatTacticsHost {
   readonly d: SwatTeamDeps;
+  /** 部屋ごとの知識（閃光・ガスの判断はこれだけを根拠にする） */
+  readonly intel: SwatIntel;
   readonly root: THREE.Group;
   readonly rooms: readonly RoomDef[];
   readonly hunters: SwatHunter[];
@@ -114,9 +115,9 @@ export class SwatTacticsCoordinator {
   lastSighting: Vec3 | null = null;
   private sightingAge = 0;
   private flashCd = 6;
-  private flashesLeft = SWAT_FLASH_PER_TEAM;
-  private flashRefill = 0;
-  private flashCarryMax = SWAT_FLASH_CARRY_MAX;
+  /** 携行数（SWAT モードの分隊と同じ squad.json の inventory。補充はない） */
+  private flashesLeft = SWAT_DEFAULT_GEAR.flashbang;
+  private outOfFlashAnnounced = false;
   /** 突入開始からの秒数と圧力(0〜1)。倒された隊員の数でも上がる */
   private assaultSec = 0;
   private downBonus = 0;
@@ -148,14 +149,12 @@ export class SwatTacticsCoordinator {
   private readonly armedC2 = new Map<string, { door: Door; side: number; by: SwatHunter; t: number; beepT: number }>();
   private readonly c2Announce = new RepeatGuard();
   private c2Clock = 0;
-  /** 催涙ガス・籠城監視（F10） */
-  private playerRoomId: string | null = null;
-  private playerRoomStaySec = 0;
+  /** 催涙ガス・籠城監視（F10）は SwatIntel の籠城推定（証拠が同じ部屋に出続けている秒数）を使う */
   /** 最後の撃ち合い（隊員がプレイヤーを視認 / プレイヤーの発砲）からの秒数 */
   private sinceFirefightSec = Infinity;
   private gasCd = 8;
   private gasRetryCd = 0;
-  private gasLeft = SWAT_GAS_PER_TEAM;
+  private gasLeft = SWAT_DEFAULT_GEAR.gas;
   /** 統計 */
   pepperShots = 0;
   private readonly chestScratch: Vec3 = { x: 0, y: 0, z: 0 };
@@ -168,10 +167,9 @@ export class SwatTacticsCoordinator {
 
   constructor(private readonly host: SwatTacticsHost) {
     this.hearing = host.d.hearing ?? DEFAULT_SWAT_HEARING;
-    const k = Math.max(1, (host.d.count ?? 0) / 4); // 4 人編成が基準。隊員が増えた分だけ携行数を増やす
-    this.flashesLeft = Math.ceil(SWAT_FLASH_PER_TEAM * k);
-    this.gasLeft = Math.ceil(SWAT_GAS_PER_TEAM * k);
-    this.flashCarryMax = Math.ceil(SWAT_FLASH_CARRY_MAX * k);
+    const gear = host.d.gear ?? SWAT_DEFAULT_GEAR;
+    this.flashesLeft = gear.flashbang;
+    this.gasLeft = gear.gas;
     this.c2BlastLight.visible = false;
     this.host.root.add(this.c2BlastLight);
   }
@@ -519,6 +517,11 @@ export class SwatTacticsCoordinator {
       h.huntTarget = { ...target };
       h.setState('hunt');
     }
+    // 容疑者側の物音を聞いた: 見通しがあれば音源の位置、壁越しなら音源の部屋として知識に書く
+    if (heard && suspectSide) {
+      const room = this.host.indoorRoomAt(exact.x, exact.z, exact.y);
+      this.host.intel.reportThreat(heardClear ? exact : occludedTarget(), 'heard', room?.id ?? null);
+    }
     // 見通しのある至近でのリロードは隙として突く（壁越しのリロード音では突入しない）
     if (heardClear && kind === 'reload' && source === 'player') {
       this.triggerRush(exact, 'reload');
@@ -552,21 +555,22 @@ export class SwatTacticsCoordinator {
     const [downJa, downEn] = manDownLine(h.callsign);
     this.host.radio(speaker, downJa, downEn, true);
     // 組のリーダーが倒れたら次の序列の隊員が自動的にリーダーを引き継ぐ（leader ゲッター）。相方が全滅すれば単独行動
-    const p = this.host.d.player.position;
-    this.alertTeam({ x: p.x, y: p.y, z: p.z }, true);
+    // 撃たれた方向（被弾で知識に入っている）へ。罠などで倒れ手がかりが無ければ、倒れた場所へ
+    const est = this.host.intel.estimate();
+    this.alertTeam(est ? est.pos : { x: h.body.px, y: h.body.footY, z: h.body.pz }, true);
   }
 
   onBreach(by: SwatHunter, door: Door): void {
     const [breachJa, breachEn] = pickRadio(BREACH_CALL);
     this.host.radio(by, breachJa, breachEn, true);
-    // 突入前に閃光弾を投げ込む
+    // 向こうの部屋について分かっていることで、閃光・ガス・素の突入を決める（SWAT モードの推奨と同じ規則）
     const side = (by.body.px - door.centerX) * door.normalX + (by.body.pz - door.centerZ) * door.normalZ >= 0 ? 1 : -1;
     const target = {
       x: door.centerX - door.normalX * side * 2.6,
       y: door.sillY,
       z: door.centerZ - door.normalZ * side * 2.6,
     };
-    if (this.flashesLeft > 0 && this.flashCd <= 4) this.throwFlash(by, target, 1.4);
+    this.throwEntryUtility(by, target, 1.4);
     this.host.onDoorBreached(by, door.id);
   }
 
@@ -735,13 +739,13 @@ export class SwatTacticsCoordinator {
         playerStunned = true;
       }
     }
-    if (!playerStunned && this.flashesLeft > 0 && this.flashCd <= 4) {
+    if (!playerStunned) {
       const target = {
         x: door.centerX + blastDir.x * 2.6,
         y: door.sillY,
         z: door.centerZ + blastDir.z * 2.6,
       };
-      this.throwFlash(by, target, 1.4);
+      this.throwEntryUtility(by, target, 1.4);
     }
     this.host.onDoorBreached(by, door.id);
   }
@@ -771,6 +775,8 @@ export class SwatTacticsCoordinator {
   /** 追跡中、潜伏推定位置が近く直接視認できていなければ閃光弾を投げ込む（ドア枠・窓・壁バウンド含む）。 */
   tryFlash(by: SwatHunter, target: Vec3): void {
     if (by.flashRetryCd > 0 || this.flashCd > 0 || this.flashesLeft <= 0 || this.sightingAge > 12 || this.host.hostageShieldUp()) return; // 人質が巻き込まれるので投げない
+    // 目標の部屋に容疑者がいると分かっているときだけ（物音を追っているだけの部屋へ当てずっぽうに投げない）
+    if (!this.roomThreat(target)) return;
     const d = Math.hypot(target.x - by.body.px, target.z - by.body.pz);
     if (d < 2.0 || d > SWAT_FLASH_MAX_DIST + 2 || Math.abs(target.y - by.body.footY) > 0.75) return;
     const from = by.body.chestPos(this.chestScratch);
@@ -793,13 +799,43 @@ export class SwatTacticsCoordinator {
   }
 
   /** ホットスポット対策用: 追跡条件（目撃の鮮度など）に縛られず、指定地点へ閃光を投げ込めるか */
-  flashAvailable(): boolean {
+  flashAvailable(target?: Vec3): boolean {
+    if (target && !this.roomThreat(target)) return false;
     return this.flashesLeft > 0 && this.flashCd <= 3 && !this.host.hostageShieldUp();
+  }
+
+  /** 残りの携行数（デバッグ・テスト・結果表示用） */
+  get utilityLeft(): { flash: number; gas: number } {
+    return { flash: this.flashesLeft, gas: this.gasLeft };
+  }
+
+  /** 地点 p の部屋に容疑者がいると（目視・ミラー・物音・被弾で）分かっているか */
+  roomThreat(p: Vec3): boolean {
+    const room = this.host.indoorRoomAt(p.x, p.z, p.y);
+    return !!room && this.host.intel.view(room.id).threat;
+  }
+
+  /**
+   * 突入直前の投げ込み。向こうの部屋の知識で決める: 容疑者と人質 → 閃光 / 容疑者のみ → ガス（無ければ閃光） / 不明・空 → 投げない。
+   * 投げたら true（後続は効くまで待つ）。
+   */
+  throwEntryUtility(by: SwatHunter, target: Vec3, fuse: number): EntryUtility {
+    const room = this.host.indoorRoomAt(target.x, target.z, target.y);
+    if (!room || this.host.hostageShieldUp()) return 'none';
+    // 扉ごとの意図した判断なので、追跡中の連投を抑える隊のクールダウンは見ない（携行数だけ）
+    const stock = { flash: this.flashesLeft, gas: this.host.d.tearGas ? this.gasLeft : 0 };
+    const pick = decideEntryUtility(this.host.intel.view(room.id), stock);
+    if (pick === 'flash') {
+      this.throwFlash(by, target, fuse);
+      return 'flash';
+    }
+    if (pick === 'gas' && this.throwGasDirect(by, target, room)) return 'gas';
+    return 'none';
   }
 
   /** 指定地点（階段室・ドア隙間の先）へ閃光を投げる。間接投擲（ドア枠・窓・壁バウンド）が計画できなければ直射の弾道で投げる */
   throwFlashAtSpot(by: SwatHunter, target: Vec3): boolean {
-    if (!this.flashAvailable()) return false;
+    if (!this.flashAvailable(target)) return false;
     const from = by.body.chestPos(this.chestScratch);
     const origin = { x: from.x, y: from.y + 0.25, z: from.z };
     const d = Math.hypot(target.x - origin.x, target.z - origin.z);
@@ -824,14 +860,31 @@ export class SwatTacticsCoordinator {
     return true;
   }
 
-  gasAvailable(): boolean {
+  gasAvailable(target?: Vec3): boolean {
+    if (target && !this.roomThreat(target)) return false;
     return !!this.host.d.tearGas && this.gasLeft > 0 && this.gasCd <= 0 && !this.host.hostageShieldUp();
+  }
+
+  /** 開いた（破った）扉の先へ、山なりの弾道でガスを投げ込む */
+  private throwGasDirect(by: SwatHunter, target: Vec3, room: RoomDef): boolean {
+    const gas = this.host.d.tearGas;
+    if (!gas || this.gasLeft <= 0) return false;
+    const from = by.body.chestPos(this.chestScratch);
+    const origin = { x: from.x, y: from.y + 0.25, z: from.z };
+    const vel = computeBallisticVelocity(origin, { x: target.x, y: target.y + 0.3, z: target.z }, gas.gravity ?? 9.8, 9, 0.35, 0.9);
+    gas.throwFrom(origin, vel, by.id, 1.2);
+    this.gasLeft--;
+    this.gasCd = THREE.MathUtils.lerp(GAS_TEAM_CD, GAS_TEAM_CD * 0.65, this.pressure);
+    this.host.intel.resetStay();
+    const [gasJa, gasEn] = dugInGasLine(room.name);
+    this.host.queueRadio(by, gasJa, gasEn);
+    return true;
   }
 
   /** 指定地点へ催涙ガスを投げ込む（planFlashThrow の間接投擲を使う） */
   throwGasAtSpot(by: SwatHunter, target: Vec3): boolean {
     const gas = this.host.d.tearGas;
-    if (!gas || !this.gasAvailable()) return false;
+    if (!gas || !this.gasAvailable(target)) return false;
     const origin: Vec3 = { x: by.body.px, y: by.body.footY + 1.35, z: by.body.pz };
     const plan = planFlashThrow(
       origin,
@@ -865,13 +918,20 @@ export class SwatTacticsCoordinator {
     this.flashCd = lerp(FLASH_TEAM_CD, FLASH_TEAM_CD * 0.5, this.pressure);
     const [flashJa, flashEn] = pickRadio(FLASH);
     this.host.radio(by, flashJa, flashEn, true);
+    if (this.flashesLeft <= 0 && !this.outOfFlashAnnounced) {
+      // 使い切った: 無線で一度だけ（容疑者側にも聞こえる）
+      this.outOfFlashAnnounced = true;
+      const [outJa, outEn] = pickRadio(OUT_OF_FLASH);
+      this.host.queueRadio(by, outJa, outEn);
+    }
   }
 
-  /** F10: プレイヤーが同じ室内に一定時間以上籠り続けたら CS 催涙ガスを投げ込む */
+  /**
+   * F10: 容疑者が同じ部屋に籠り続けていると「分かっている」とき（目視・物音・被弾の証拠が同じ部屋に出続けている）
+   * CS 催涙ガスを推定位置へ投げ込む。黙って隠れている相手の部屋は分からないので投げない。
+   */
   updateAntiCamping(dt: number): void {
-    const p = this.host.d.player.position;
-    const room = this.host.roomAt(p.x, p.z, p.y);
-    // 撃ち合い中は籠り時間を進めない（部屋から撃ち返しているだけでガスを投げ込まない）
+    // 撃ち合い中は籠りとみなさない（部屋から撃ち返しているだけでガスを投げ込まない）
     this.sinceFirefightSec += dt;
     for (const h of this.host.hunters) {
       if (h.alive && h.seesThreat) {
@@ -879,32 +939,28 @@ export class SwatTacticsCoordinator {
         break;
       }
     }
-    const next = updateRoomStay(
-      this.playerRoomId,
-      this.playerRoomStaySec,
-      room?.id ?? null,
-      campStayDt(dt, this.sinceFirefightSec),
-    );
-    this.playerRoomId = next.roomId;
-    this.playerRoomStaySec = next.staySec;
-
+    const stay = this.host.intel.stayEstimate();
+    if (!stay || this.sinceFirefightSec < CAMP_FIREFIGHT_GRACE_SEC) return;
+    const room = this.host.rooms.find((r) => r.id === stay.roomId);
     if (!room || !this.host.d.tearGas || this.gasLeft <= 0 || this.gasCd > 0 || this.gasRetryCd > 0) return;
-    const threshold = THREE.MathUtils.lerp(CAMP_GAS_THRESHOLD_SEC, CAMP_GAS_THRESHOLD_SEC - 4, this.pressure);
-    if (this.playerRoomStaySec < threshold) return;
+    const campSec = this.host.d.intel?.campSec ?? CAMP_GAS_THRESHOLD_SEC;
+    const threshold = THREE.MathUtils.lerp(campSec, Math.max(1, campSec - 4), this.pressure);
+    if (stay.sec < threshold) return;
     if (this.host.hostageShieldUp()) return;
 
-    if (this.tryThrowGas(room, { x: p.x, y: p.y, z: p.z })) {
-      this.playerRoomStaySec = 0;
+    if (this.tryThrowGas(room, stay.pos)) {
+      this.host.intel.resetStay();
     } else {
       this.gasRetryCd = 0.5;
     }
   }
 
-  tryThrowGas(room: RoomDef, playerPos: Vec3): boolean {
+  tryThrowGas(room: RoomDef, estimate: Vec3): boolean {
     const gas = this.host.d.tearGas;
     if (!gas) return false;
+    const playerPos = estimate;
     const targets: Vec3[] = [
-      playerPos,
+      estimate,
       { x: room.x, y: room.floorY ?? 0, z: room.z },
     ];
     for (const h of this.host.hunters) {
@@ -981,11 +1037,6 @@ export class SwatTacticsCoordinator {
     if (this.pressureTick <= 0) {
       this.pressureTick = 0.5;
       this.applyPressure();
-    }
-    this.flashRefill += dt;
-    if (this.flashRefill >= FLASH_REFILL_SEC * lerp(1, 0.55, this.pressure)) {
-      this.flashRefill = 0;
-      if (this.flashesLeft < this.flashCarryMax) this.flashesLeft++;
     }
   }
 

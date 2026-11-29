@@ -510,6 +510,13 @@ export interface ModularDoorConfigDef {
   archMargin: number;
   /** >= 0.80m */
   archClearance: number;
+  /**
+   * 閉路（2 本目の動線）の開口にアーチを使うか。既定 false: 規則が arch でも扉にする。
+   * 実在の建物で 2 本目の動線は勝手口・裏の扉であり、開口が連なると部屋をまたいで射線が通り抜けるため。
+   */
+  loopArch: boolean;
+  /** 廊下以外の 1 室が持てるアーチの上限（超える分は扉にする）。既定 1。開口の連鎖による射線の通り抜けを防ぐ */
+  maxArchPerRoom: number;
 }
 
 export interface ModularWindowConfigDef {
@@ -1388,9 +1395,37 @@ export const DEFAULT_SWAT_HEARING: SwatHearingConfig = {
   occludedToRoomCenter: true,
 };
 
+/**
+ * 敵 SWAT（容疑者モード）の部屋ごとの知識の鮮度（秒）。閃光弾・CS ガスはこの知識に基づいて使う
+ * （src/modes/swat/swatIntel.ts）。知識は目視・ミラー・物音・被弾からだけ作られ、実座標は読まない。
+ */
+export interface SwatIntelConfig {
+  /** 目視・ミラーで見た容疑者の情報が有効な秒数 */
+  seenFreshSec: number;
+  /** 容疑者側の物音（足音・ドア・声・リロード・発砲）の情報が有効な秒数 */
+  heardFreshSec: number;
+  /** 撃たれた方向（射手の位置）の情報が有効な秒数 */
+  shotFreshSec: number;
+  /** 人質・民間人を見た情報が有効な秒数 */
+  civilianFreshSec: number;
+  /** 同じ部屋に証拠が出続けたら籠城とみなしてガスを入れるまでの秒数 */
+  campSec: number;
+}
+
+/** swatIntel 省略時の既定値（public/data/perception.json と同じ値） */
+export const DEFAULT_SWAT_INTEL: SwatIntelConfig = {
+  seenFreshSec: 25,
+  heardFreshSec: 15,
+  shotFreshSec: 20,
+  civilianFreshSec: 60,
+  campSec: 20,
+};
+
 export interface PerceptionConfig {
   /** 敵 SWAT の聴覚（容疑者モード） */
   swatHearing: SwatHearingConfig;
+  /** 敵 SWAT の部屋ごとの知識の鮮度（容疑者モード） */
+  swatIntel: SwatIntelConfig;
   hearing: {
     /** 音源との間に遮蔽(壁/閉じたドア)がある時の半径倍率（1=遮蔽無視） */
     occludedMultiplier: number;

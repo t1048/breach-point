@@ -298,8 +298,8 @@ describe('F8 — C2 Explosive Breaching', () => {
     const breachers = team.hunters.filter((h) => h.state === 'breach' && h.breachDoorId === 'shared_door');
     expect(breachers.length).toBeLessThanOrEqual(1);
 
-    // Advance enough time for C2 approach + plant + standoff detonation
-    for (let i = 0; i < 120; i++) team.update(0.05);
+    // Advance enough time for C2 approach + door-gap mirror check (4s) + plant + standoff detonation
+    for (let i = 0; i < 200; i++) team.update(0.05);
 
     expect(detonations).toEqual(['shared_door']);
     expect(sharedDoor.locked).toBe(false);

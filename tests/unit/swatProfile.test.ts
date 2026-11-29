@@ -13,15 +13,13 @@ import {
   SWAT_C2_PLANT_SEC,
   SWAT_C2_URGENT_AT_SEC,
   SWAT_C2_URGENT_BEEP_INTERVAL,
-  SWAT_FLASH_CARRY_MAX,
   SWAT_FLASH_MAX_DIST,
   SWAT_FLASH_MIN_DIST,
-  SWAT_FLASH_PER_TEAM,
+  SWAT_DEFAULT_GEAR,
   SWAT_FOOTSTEP_STRIDE_FAST,
   SWAT_FOOTSTEP_STRIDE_NORMAL,
   SWAT_GAS_MAX_DIST,
   SWAT_GAS_MIN_DIST,
-  SWAT_GAS_PER_TEAM,
   SWAT_HP,
   SWAT_PEPPER_INTERVAL,
   SWAT_PEPPER_RANGE,
@@ -197,12 +195,11 @@ describe('SwatProfile immutable base templates & cloning', () => {
     expect(SWAT_C2_BLAST_HALF_ANGLE_DEG).toBe(70);
     expect(SWAT_C2_MAX_DAMAGE).toBe(45);
 
-    expect(SWAT_FLASH_PER_TEAM).toBe(3);
-    expect(SWAT_FLASH_CARRY_MAX).toBe(4);
+    // SWAT モードの分隊（squad.json の inventory）と同じ携行数・補充なし
+    expect(SWAT_DEFAULT_GEAR).toEqual({ flashbang: 4, gas: 3 });
     expect(SWAT_FLASH_MIN_DIST).toBe(3.2);
     expect(SWAT_FLASH_MAX_DIST).toBe(9);
 
-    expect(SWAT_GAS_PER_TEAM).toBe(3);
     expect(SWAT_GAS_MIN_DIST).toBe(2.0);
     expect(SWAT_GAS_MAX_DIST).toBe(13.0);
 

@@ -10,6 +10,7 @@ import { hasLineOfSight } from '../../weapons/Flashbang';
 import type { Door } from '../../world/Door';
 import type { AABB } from '../../world/WorldBuilder';
 import type { SwatHunter } from './SwatHunter';
+import type { SwatIntel } from './swatIntel';
 import type { RoutePlan } from './swatRoutePlanner';
 import {
   COVER_CELL,
@@ -37,6 +38,8 @@ export interface SwatCoverageHost {
   doorById(id: string): Door | null;
   planRoute(from: Vec3, goal: Vec3, skip?: ReadonlySet<string>): RoutePlan;
   radio(h: SwatHunter | undefined, text: string, voice: string, force?: boolean): void;
+  /** 部屋ごとの知識。再捜索・停滞打開の目標はここからだけ取る（プレイヤーの実座標は読まない） */
+  readonly intel: SwatIntel;
 }
 
 /** 部屋の掃討・カバレッジセル管理・射線判定を担当するコーディネータ */
@@ -287,12 +290,9 @@ export class SwatCoverage {
     for (let i = 0; i < allCells.length; i++) allCells[i]!.seen = false;
     this.cleared.clear();
     if (allCells.every((c) => c.bad)) for (let i = 0; i < allCells.length; i++) allCells[i]!.bad = false;
-    if (this.rescanCd <= 0) {
+    const guess = this.rescanCd <= 0 ? this.intelGuess(h) : null;
+    if (guess) {
       this.rescanCd = 30;
-      const p = this.host.d.player.position;
-      const a = Math.random() * Math.PI * 2;
-      const rr = Math.random() * 4;
-      const guess = { x: p.x + Math.cos(a) * rr, y: p.y, z: p.z + Math.sin(a) * rr };
       const [scanJa, scanEn] = pickRadio(RESCAN);
       this.host.radio(h, scanJa, scanEn, true);
       for (const x of this.host.hunters) {
@@ -370,12 +370,11 @@ export class SwatCoverage {
     this.pursuitSec += dt;
     if (this.pursuitSec < 4) return;
     this.pursuitSec = -16; // 次の更新まで 20 秒空ける
-    const p = this.host.d.player.position;
     for (const x of hs) {
       if (!x.alive || x.state !== 'sweep' || x.leader) continue;
-      const a = Math.random() * Math.PI * 2;
-      const rr = 2 + Math.random() * 4;
-      x.huntTarget = { x: p.x + Math.cos(a) * rr, y: p.y, z: p.z + Math.sin(a) * rr };
+      const guess = this.intelGuess(x);
+      if (!guess) continue;
+      x.huntTarget = guess;
       x.setState('hunt');
     }
   }
@@ -460,13 +459,11 @@ export class SwatCoverage {
       }
       return;
     }
-    const p = this.host.d.player.position;
     if (level === 3) {
+      const guess = this.intelGuess(free[0]!);
+      if (!guess) return;
       const [scanJa, scanEn] = pickRadio(RESCAN);
       this.host.radio(free[0], scanJa, scanEn, true);
-      const a = Math.random() * Math.PI * 2;
-      const rr = Math.random() * 3;
-      const guess = { x: p.x + Math.cos(a) * rr, y: p.y, z: p.z + Math.sin(a) * rr };
       for (const x of free) {
         x.resetPlanning();
         x.huntTarget = { ...guess };
@@ -474,10 +471,12 @@ export class SwatCoverage {
       }
       return;
     }
-    // level >= 4: 直接押し込み（真の位置へ向かう。施錠ドアが邪魔ならブリーチする）
+    // level >= 4: 推定位置（無ければまだ入っていない部屋）へ押し込む。施錠ドアが邪魔ならブリーチする
     for (const x of free) {
+      const guess = this.intelGuess(x);
+      if (!guess) continue;
       x.resetPlanning();
-      x.huntTarget = { x: p.x, y: p.y, z: p.z };
+      x.huntTarget = guess;
       x.huntingFlank = false;
       x.setState('hunt');
     }
@@ -513,8 +512,30 @@ export class SwatCoverage {
     return best;
   }
 
+  /**
+   * 再捜索・停滞打開の目標。知識の推定位置（目視・物音・被弾）があればそこ、無ければまだ一度も入っていない部屋
+   * （施錠ドアの奥など。「残るのはあそこだけだ」）。どちらも無ければ null。
+   */
+  intelGuess(h: SwatHunter): Vec3 | null {
+    const est = this.host.intel.estimate();
+    if (est) return { ...est.pos };
+    let best: RoomDef | null = null;
+    let bestD = Infinity;
+    for (const r of this.host.rooms) {
+      if (this.sweptRooms.has(r.id) || this.cleared.has(r.id)) continue;
+      const d = Math.hypot(r.x - h.body.px, r.z - h.body.pz) + Math.abs((r.floorY ?? 0) - h.body.footY) * 6;
+      if (d < bestD) {
+        bestD = d;
+        best = r;
+      }
+    }
+    return best ? { x: best.x, y: best.floorY ?? 0, z: best.z } : null;
+  }
+
   markCleared(r: RoomDef, by: SwatHunter): void {
     this.sweptRooms.add(r.id);
+    // 室内を見渡して誰もいなかった
+    this.host.intel.reportEmpty(r.id);
     if (this.cleared.has(r.id)) return;
     this.cleared.add(r.id);
     if (this.host.radioCd <= 0 && Math.random() < 0.45) {

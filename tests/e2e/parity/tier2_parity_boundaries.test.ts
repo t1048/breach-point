@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { SuspectState } from '../../../src/core/events';
@@ -359,11 +360,13 @@ describe('Tier 2 — SWAT-Mode ↔ Suspect-Mode Parity Boundary & Corner Cases',
       expect(h.recorder.of('shotFired').filter((e) => e.payload.shooter === 'ally_1')).toHaveLength(0);
     });
 
-    it('B3.5: SwatProfile defines SWAT_FLASH_PER_TEAM=3 and SWAT_FLASH_CARRY_MAX=4', async () => {
+    it('B3.5: 敵 SWAT の携行数は SWAT モードの分隊（squad.json の inventory）と同じで、補充はない', async () => {
       const mod = await loadSwatProfileModule();
       expect(mod, 'M1 SwatProfile.ts required').toBeDefined();
-      expect(mod!.SWAT_FLASH_PER_TEAM).toBe(3);
-      expect(mod!.SWAT_FLASH_CARRY_MAX).toBe(4);
+      const squad = JSON.parse(readFileSync('public/data/squad.json', 'utf8')) as { inventory: { flashbang: number; gas: number } };
+      expect(mod!.SWAT_DEFAULT_GEAR).toEqual({ flashbang: squad.inventory.flashbang, gas: squad.inventory.gas });
+      expect(mod!.SWAT_FLASH_PER_TEAM).toBeUndefined();
+      expect(mod!.SWAT_FLASH_CARRY_MAX).toBeUndefined();
     });
   });
 

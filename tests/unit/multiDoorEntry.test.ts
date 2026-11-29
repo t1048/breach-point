@@ -161,7 +161,8 @@ describe('F6 — Multi-Door Simultaneous Entry', () => {
     // Hide player far away so sense() doesn't trigger contact during countdown
     playerPos.set(50, 0, 50);
 
-    for (let i = 0; i < 65; i++) team.update(0.05); // 3.25s > ENTRY_COUNTDOWN_SEC (2.4s)
+    // スタック完了後、先頭がドア下をミラーで確かめ（4 秒）、カウントダウン（2.4 秒）して入る
+    for (let i = 0; i < 145; i++) team.update(0.05);
     expect(radios.some((t) => t.includes('3、2、1、ブリーチ'))).toBe(true);
     expect(team.hunters.every((h) => h.state !== 'stack')).toBe(true);
 

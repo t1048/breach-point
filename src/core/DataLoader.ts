@@ -64,6 +64,7 @@ import type {
   NumRange,
   PerceptionConfig,
   SwatHearingConfig,
+  SwatIntelConfig,
   PlayerConfig,
   RoeConfig,
   RoomDef,
@@ -81,7 +82,7 @@ import type {
   WeaponDef,
   WeaponsData,
 } from './types';
-import { DEFAULT_SWAT_HEARING, MOTIF_IDS } from './types';
+import { DEFAULT_SWAT_HEARING, DEFAULT_SWAT_INTEL, MOTIF_IDS } from './types';
 import { generateMap, pickStageVariant, verifyFallbackFeasibility } from '../world/generator';
 
 import { DataError } from './DataError';
@@ -826,6 +827,8 @@ function validateModularTemplate(r: Reader, o: Record<string, unknown>): Modular
     archHeight,
     archMargin: r.num(dr, 'archMargin', 'door', 0.1, 2),
     archClearance: r.num(dr, 'archClearance', 'door', 0.8, 5),
+    loopArch: optBool(r, dr, 'loopArch', 'door', false),
+    maxArchPerRoom: dr.maxArchPerRoom === undefined ? 1 : int(r, dr, 'maxArchPerRoom', 'door', 0, 8),
   };
   const doorPassMin = doorWidth + wallThickness + 2 * doorMargin;
 
@@ -2201,6 +2204,19 @@ function validateSwatHearing(r: Reader, raw: unknown): SwatHearingConfig {
   };
 }
 
+function validateSwatIntel(r: Reader, raw: unknown): SwatIntelConfig {
+  const d = DEFAULT_SWAT_INTEL;
+  if (raw === undefined) return { ...d };
+  const o = r.obj(raw, 'swatIntel');
+  return {
+    seenFreshSec: r.numOr(o, 'seenFreshSec', 'swatIntel', d.seenFreshSec, 1, 600),
+    heardFreshSec: r.numOr(o, 'heardFreshSec', 'swatIntel', d.heardFreshSec, 1, 600),
+    shotFreshSec: r.numOr(o, 'shotFreshSec', 'swatIntel', d.shotFreshSec, 1, 600),
+    civilianFreshSec: r.numOr(o, 'civilianFreshSec', 'swatIntel', d.civilianFreshSec, 1, 3600),
+    campSec: r.numOr(o, 'campSec', 'swatIntel', d.campSec, 1, 600),
+  };
+}
+
 export function validatePerception(raw: unknown, source = 'perception'): PerceptionConfig {
   const r = new Reader(source);
   const o = r.obj(raw, '');
@@ -2211,6 +2227,7 @@ export function validatePerception(raw: unknown, source = 'perception'): Percept
   for (const k of Object.keys(ks)) kinds[k] = r.num(ks, k, 'hearing.kinds', 0);
   return {
     swatHearing: validateSwatHearing(r, o.swatHearing),
+    swatIntel: validateSwatIntel(r, o.swatIntel),
     hearing: {
       occludedMultiplier: r.num(h, 'occludedMultiplier', 'hearing', 0, 1),
       unoccludedKinds: r.arr(h.unoccludedKinds, 'hearing.unoccludedKinds').map((k, i): string => {

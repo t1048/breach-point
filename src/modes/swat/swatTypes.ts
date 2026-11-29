@@ -1,4 +1,15 @@
-import type { AimSettleParams, CombatParams, MobilityParams, RoomDef, SwatHearingConfig, Vec3, WindowDef } from '../../core/types';
+import type {
+  AimSettleParams,
+  CombatParams,
+  MirrorConfig,
+  MobilityParams,
+  RoomDef,
+  SquadInventoryConfig,
+  SwatHearingConfig,
+  SwatIntelConfig,
+  Vec3,
+  WindowDef,
+} from '../../core/types';
 import type { GameEventBus } from '../../core/events';
 import type { AllyTarget } from '../../ai/EngageBehavior';
 import type { HumanoidBody } from '../../ai/HumanoidBody';
@@ -47,8 +58,6 @@ export const SHIELD_MOBILITY: Readonly<MobilityParams> = BASE_SHIELD_MOBILITY;
 export const PRESSURE_RAMP_SEC = 180;
 /** 隊員が倒されるたびに残りが本気になる加算量 */
 export const PRESSURE_PER_DOWN = 0.12;
-/** 閃光弾の補充間隔(s)。圧力が高いほどクールダウンも短い */
-export const FLASH_REFILL_SEC = 45;
 
 export const DEG2RAD = Math.PI / 180;
 export const VISION_FOV_DEG = 120;
@@ -281,6 +290,12 @@ export interface EntryGroup {
   pieHunter: SwatHunter | null;
   /** 現フェーズの経過秒 */
   clock: number;
+  /** スタック中のドア下ミラー確認の進み（秒）と完了 */
+  mirrorT: number;
+  mirrored: boolean;
+  /** 扉を開けた直後の投げ込み判断を済ませたか・効くまで待つ残り秒 */
+  utilityDone: boolean;
+  utilityHold: number;
 }
 
 export interface ShieldBody {
@@ -298,6 +313,12 @@ export interface SwatSpawn {
 export interface SwatTeamDeps {
   /** 敵 SWAT の聴覚（perception.json の swatHearing）。未指定なら既定値 */
   hearing?: SwatHearingConfig;
+  /** 部屋ごとの知識の鮮度（perception.json の swatIntel）。未指定なら既定値 */
+  intel?: SwatIntelConfig;
+  /** 携行数（SWAT モードの分隊と同じ squad.json の inventory）。未指定なら SWAT_DEFAULT_GEAR */
+  gear?: SquadInventoryConfig;
+  /** ドア下のミラー確認（squad.json の mirror）。未指定なら既定値 */
+  mirror?: MirrorConfig;
   /** 敵 SWAT の照準の収束（ai_profiles.json の swatAimSettle） */
   aimSettle?: AimSettleParams;
   spawns: readonly SwatSpawn[];
@@ -425,6 +446,13 @@ export interface SwatTeamHost {
   damageBarricade(barricadeId: string, damage: number): boolean;
   findLockedDoor(h: SwatHunter, goal: Vec3, skip: ReadonlySet<string>): Door | null;
   shouldUseC2(doorId: string): boolean;
+  /** ミラー確認の所要秒 */
+  readonly mirrorSec: number;
+  /** 突入前にドア下をミラーで確かめるか（向こうの部屋の中を知らず、交戦・追跡の最中でない） */
+  wantsMirror(h: SwatHunter, door: Door): boolean;
+  announceMirror(h: SwatHunter): void;
+  /** ミラー確認の結果を隊の知識に書く */
+  resolveMirror(h: SwatHunter, door: Door): void;
   onBreach(by: SwatHunter, door: Door): void;
   onC2PlantStart(by: SwatHunter, door: Door): void;
   /** 扉に途中まで付けた C2 の進み具合（秒）。未着手は 0 */

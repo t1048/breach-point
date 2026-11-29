@@ -70,7 +70,9 @@ describe('Tier 3 — Cross-Feature Pairwise Combinations (F1–F13)', () => {
     u.body.setPosition(0, 2.5, 0);
     h.player.position.set(0, 0, -2.5);
     u.body.faceToward(0, -2.5);
-    h.step(0.3, 0.05);
+    // SWAT はプレイヤーの実座標を知らない: 撃った音で位置が割れ、そちらへ向き直って接敵する
+    h.bus.emit('noise', { pos: { x: 0, y: 1.2, z: -2.5 }, radius: 30, kind: 'gunshot', source: 'player' });
+    h.step(1.5, 0.05);
     expect(h.recorder.of('shotFired').some((e) => e.payload.shooter === u.id)).toBe(true);
     // Hit hunter while engaging at high pressure: should not retreat to cover
     h.bus.emit('entityHit', {
@@ -244,7 +246,8 @@ describe('Tier 3 — Cross-Feature Pairwise Combinations (F1–F13)', () => {
     h.team.markPlayerHostile('shot');
     const blueInitZ = h.team.hunters[2]!.body.pz;
     expect(blueInitZ).toBeGreaterThan(5.0);
-    h.step(12.0, 0.05);
+    // スタック後にドア下をミラーで確かめてから入る（約 4 秒）
+    h.step(18.0, 0.05);
     const red = h.team.hunters.slice(0, 2);
     const blue = h.team.hunters.slice(2, 4);
     // Blue actively routes northward away from the shared South spawn toward the North door/flank

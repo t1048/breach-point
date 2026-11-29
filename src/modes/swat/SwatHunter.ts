@@ -364,11 +364,42 @@ export class SwatHunter implements HitTarget {
     return shieldBlocks(this.body, from, hit);
   }
 
+  /** ブリーチ前のドア下ミラー確認の進み（秒）と、この扉で確認を済ませたか */
+  private mirrorT = 0;
+  private breachMirrored = false;
+
+  /**
+   * ブリーチ前のミラー確認（SWAT モードの隊員と同じ手順）。向こうの部屋の中を知らなければ、扉際でしゃがんで
+   * ミラーを差し込み、見えたものを隊の知識に書く。確認中は true（呼び出し側はその場で待つ）。
+   */
+  private mirrorBeforeBreach(dt: number, door: Door): boolean {
+    if (this.breachMirrored) return false;
+    if (this.mirrorT === 0) {
+      if (!this.team.wantsMirror(this, door)) {
+        this.breachMirrored = true;
+        return false;
+      }
+      this.team.announceMirror(this);
+    }
+    this.mirrorT += dt;
+    this.body.faceToward(door.centerX, door.centerZ);
+    this.body.setPose('crouch');
+    if (this.mirrorT < this.team.mirrorSec) return true;
+    this.team.resolveMirror(this, door);
+    this.breachMirrored = true;
+    this.mirrorT = 0;
+    this.body.setPose('stand');
+    return false;
+  }
+
   private clearBreachState(): void {
     // 設置の途中で割り込まれた: 進み具合をチームに残す（戻ってきたとき最初からしゃがみ直さない）
     if (this.breachDoor && this.breachMode === 'c2' && this.c2Phase === 'plant' && this.c2Timer > 0) {
       this.team.saveC2PlantProgress(this.breachDoor.id, this.c2Timer);
     }
+    if (this.mirrorT > 0) this.body.setPose('stand');
+    this.mirrorT = 0;
+    this.breachMirrored = false;
     this.breachDoor = null;
     this.breachBarricade = null;
     this.breachApproach = null;
@@ -2033,6 +2064,7 @@ export class SwatHunter implements HitTarget {
           smooth: NAV_SMOOTH,
         });
     if (res === 'arrived') {
+      if (this.mirrorBeforeBreach(dt, door)) return;
       this.breachWait += dt;
       this.body.faceToward(door.centerX, door.centerZ);
       if (this.breachWait < 0.6) return; // 構え
@@ -2114,6 +2146,7 @@ export class SwatHunter implements HitTarget {
             smooth: NAV_SMOOTH,
           });
       if (res === 'arrived') {
+        if (this.mirrorBeforeBreach(dt, door)) return;
         this.c2Phase = 'plant';
         // 前に途中まで付けていれば続きから（無線・字幕もチーム側で扉ごとに 1 回だけ）
         this.c2Timer = this.team.c2PlantProgress(door.id);

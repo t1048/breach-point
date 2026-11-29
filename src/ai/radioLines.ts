@@ -660,6 +660,31 @@ export const UNSCOUTED_ROOM: readonly RadioLine[] = [
   ['室内は未確認。このまま入るのは危険です。', 'Room is unconfirmed. Going in blind is risky.'],
 ];
 
+/** 敵 SWAT: 閃光弾を使い切った（容疑者側にも聞こえる） */
+export const OUT_OF_FLASH: readonly RadioLine[] = [
+  ['バンは品切れだ。以後は素で入る。', "Out of bangs. We go in clean from here."],
+  ['閃光弾、残りゼロ。', 'Flashbangs are dry.'],
+];
+
+/** 敵 SWAT: ドア下のミラー確認の結果 */
+export function mirrorResultLine(threats: number, civilians: number): RadioLine {
+  if (threats === 0 && civilians === 0) return pickRadio(MIRROR_CLEAR);
+  return pickRadio(MIRROR_CONTACT, {
+    s: String(threats),
+    c: String(civilians),
+  });
+}
+
+const MIRROR_CLEAR: readonly RadioLine[] = [
+  ['ミラー、中に動きなし。', 'Mirror shows nothing moving.'],
+  ['見える範囲はクリア。', 'Clear as far as I can see.'],
+];
+
+const MIRROR_CONTACT: readonly RadioLine[] = [
+  ['ミラーに反応。容疑者{s}、人質{c}。', 'Mirror contact. {s} suspect(s), {c} hostage(s).'],
+  ['中に人がいる。容疑者{s}、民間人{c}。', 'Bodies inside. {s} suspect(s), {c} civilian(s).'],
+];
+
 /** ミラー確認の開始 */
 export const MIRROR_START: readonly RadioLine[] = [
   ['ミラーでドア下を確認する。', 'Mirroring under the door.'],

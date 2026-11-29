@@ -911,6 +911,8 @@ export class SuspectNavigator {
           this.ctx.bounds,
           BODY_RADIUS,
           this.getPassable(opts),
+          // 昇降中でない（ここへ来るのは段の外）: 段を横切る近道を引かない
+          { solidStairs: true },
         );
         this.pathGoal = { x: routeDest.x, z: routeDest.z };
         this.repathCd = this.repathInterval;
