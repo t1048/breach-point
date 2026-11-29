@@ -223,7 +223,7 @@ describe('容疑者側の交渉: SWAT の電源遮断', () => {
 
   it('忍耐が半分を切ると SWAT が電気を止め、電気を戻せと要求できる', () => {
     const { power, st, scenario, opt } = suspectScenario();
-    expect(scenario.intro.some((l) => /すでに SWAT に止められている|already cut/.test(l.text))).toBe(false);
+    expect(scenario.intro.some((l) => /SWAT に建物の電気を止められ|SWAT cut the building/.test(l.text))).toBe(false);
     expect(opt('💡').disabledReason()).not.toBeNull();
     const lines = failStallTwice(opt);
     expect(power.grid.on).toBe(false);
@@ -234,7 +234,7 @@ describe('容疑者側の交渉: SWAT の電源遮断', () => {
 
   it('交渉の最初から停電していると導入で知らされ、電気を戻させたらもう止められない', () => {
     const { power, st, scenario, opt } = suspectScenario({ cutAtStart: true, hostageCount: 1 });
-    expect(scenario.intro.some((l) => /すでに SWAT に止められている|already cut/.test(l.text))).toBe(true);
+    expect(scenario.intro.some((l) => /SWAT に建物の電気を止められ|SWAT cut the building/.test(l.text))).toBe(true);
     expect(opt('💡').disabledReason()).toBeNull();
     expect(opt('💡').requires!()!.met).toBe(true);
     const spy = vi.spyOn(Math, 'random').mockReturnValue(0);

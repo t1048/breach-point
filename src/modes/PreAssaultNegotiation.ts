@@ -364,22 +364,22 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Negotia
             ? pick([
                 {
                   me: t(
-                    'あなた「電気を戻せ！ 人質に持病持ちがいる。冷蔵庫が止まって薬がダメになったら、そいつは死ぬぞ」',
-                    'You: "Turn the power back on! One of the hostages has a condition. If the fridge dies and the medicine spoils, they die."',
+                    'あなた「電気を戻せ！ 人質に持病持ちがいる。冷やしとかなきゃならねえ薬が、停電でもう何時間もぬるいままだ。このままじゃ死ぬぞ」',
+                    'You: "Turn the power back on! One of the hostages has a condition. Their meds need to stay cold, and they\'ve been warm for hours. They\'ll die."',
                   ),
-                  them: t('交渉人「……病人がいるのか。わかった、電気は戻す」', 'Negotiator: "...Someone\'s sick? Alright, we\'ll restore power."'),
+                  them: t('交渉人「……容体の悪い人質がいるのか。わかった、電気は戻す」', 'Negotiator: "...A hostage in bad shape? Alright, we\'ll restore power."'),
                 },
                 {
                   me: t(
-                    'あなた「電気を戻せ。冷房も無しでこの暑さだ、人質はもう憔悴しきってる。ぶっ倒れても知らねえぞ」',
-                    'You: "Get the power back on. No AC in this heat — the hostages are completely drained. If they collapse, that\'s on you."',
+                    'あなた「電気を戻せ。何時間も冷房無しでこの暑さだ、人質はもう憔悴しきってる。ぶっ倒れても知らねえぞ」',
+                    'You: "Get the power back on. Hours without AC in this heat — the hostages are completely drained. If they collapse, that\'s on you."',
                   ),
                   them: t('交渉人「……わかった。人質のためだ」', 'Negotiator: "...Fine. For the hostages\' sake."'),
                 },
                 {
                   me: t(
-                    'あなた「人質の中に年寄りがいる。暗闇と暑さで息が荒い。電気を戻さねえなら、お前らの責任だ」',
-                    'You: "There\'s an old man in here. The heat and the dark have him gasping. Keep the power off and it\'s on you."',
+                    'あなた「人質の中に年寄りがいる。何時間も暗闇と暑さの中で、息が荒くなってきた。電気を戻さねえなら、お前らの責任だ」',
+                    'You: "There\'s an old man in here. Hours of heat and darkness, and now he\'s gasping. Keep the power off and it\'s on you."',
                   ),
                   them: t('交渉人「……救急の心配はさせたくない。電気は戻す」', 'Negotiator: "...We don\'t want a medical emergency. Power\'s coming back."'),
                 },
@@ -694,8 +694,8 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Negotia
     intro: [
       {
         text: t(
-          '交渉人「こちらは警察だ。建物は完全に包囲されている。まずは話をしよう」',
-          'Negotiator: "This is the police. The building is surrounded. Let\'s talk first."',
+          `交渉人「${ctx.siegeHour()} 時間だ。お互い限界だろう。そろそろ終わりにする話をしよう」`,
+          `Negotiator: "It's been ${ctx.siegeHour()} hours. We're both running on empty. Let's talk about ending this."`,
         ),
         tone: 'them',
       },
@@ -710,8 +710,8 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Negotia
         ? [
             {
               text: t(
-                `建物の電気はすでに SWAT に止められている。冷房も止まり、室内は蒸し風呂だ（消耗 +${ctx.powerCutFatigue()} 済み）。人質の容体を理由に「電気を戻せ」と要求できる`,
-                `SWAT has already cut the building's power. The AC is dead and it's an oven in here (fatigue +${ctx.powerCutFatigue()} already). You can cite the hostages' condition to demand the power back.`,
+                `籠城の途中で SWAT に建物の電気を止められ、それから何時間も冷房無しの蒸し風呂だ（消耗 +${ctx.powerCutFatigue()}）。人質の容体を理由に「電気を戻せ」と要求できる`,
+                `Partway through the siege SWAT cut the building's power, and it's been hours of sweltering with no AC (fatigue +${ctx.powerCutFatigue()}). You can cite the hostages' condition to demand the power back.`,
               ),
               tone: 'bad' as const,
             },
