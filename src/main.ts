@@ -950,9 +950,8 @@ class App {
     this.resultScreen = new ResultScreen(document.body, this.roe, onRetry, {
       stages,
       currentStageId: map.id,
-      onSelectStage,
-      // 同じ広さ・新しいシード（モチーフ解放も守るため onRegenerate ではなくステージ指定の再生成を使う）
-      onNextMap: () => onSelectStage(map.id),
+      // 指定の広さ・新しいシード（モチーフ解放も守るため onRegenerate ではなくステージ指定の再生成を使う）
+      onNextMap: (stageId) => onSelectStage(stageId),
       seedShareInfo,
       onBackToTitle,
       mode,

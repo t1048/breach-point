@@ -8,25 +8,73 @@ import {
   xpProgressInLevel,
   type ProgressionReward,
 } from '../rules/Progression';
-import { isEn, t, tRoeLabel, tStageDesc, tStageName } from '../core/i18n';
+import { isEn, t, tRoeLabel, tStageDesc, tStageName, tStageSize } from '../core/i18n';
 import type { TextureLibrary } from '../world/Materials';
 import { UnlockShowcase } from './UnlockShowcase';
 import { buildSeedShareUrl, copyToClipboard, KOFI_URL, type SeedShareInfo } from './shareLinks';
 import { createFavoriteButton } from './favoriteButton';
 import type { FirstClearMemorial } from '../rules/SeedFavorites';
 
-const ROW_STYLE = 'display:flex;justify-content:space-between;gap:24px;padding:2px 0';
+/**
+ * 色の役割（画面内で意味を混ぜない）:
+ * - モード色: 主ボタン・モードタグ・選択中の広さ・成功タイトル（ブリーフィングの開始ボタンと同じ）
+ * - 金: 報酬のみ（RANK・LEVEL UP・解放・初クリア記念）
+ * - 赤 / 緑: 失敗・減点 / 加点・XP
+ * - それ以外は中立（濃紺 + 枠）
+ */
+const ROLE = {
+  mode: { swat: '#56c8d8', suspect: '#ff7b7b' } as Record<GameMode, string>,
+  reward: '#ffd24d',
+  bad: '#ff6b6b',
+  good: '#8fe38f',
+} as const;
 
-/** アクションボタンの見た目（主ボタンはタイトル画面の「出動 / 籠城開始」と同じモード色） */
-const BTN_STYLE_ID = 'result-screen-btn-style';
-const BTN_CSS = `
-.rs-btn{display:block;width:100%;margin-top:8px;padding:9px;border-radius:8px;font:bold 14px sans-serif;color:#dce6f2;background:rgba(25,37,52,.9);border:1px solid #3c526b;cursor:pointer;transition:filter .12s,background .12s,border-color .12s}
+const STYLE_ID = 'result-screen-style';
+const CSS = `
+.rs-overlay{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:rgba(2,5,10,.8);color:#e9f0f8;font:15px/1.5 'Hiragino Sans','Yu Gothic UI','Segoe UI',system-ui,sans-serif}
+.rs-overlay *{box-sizing:border-box}
+.rs-panel{width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 40px);display:flex;flex-direction:column;overflow:hidden;background:rgba(10,16,24,.96);border:1px solid rgba(120,160,200,.35);border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.7)}
+.rs-body{flex:1 1 auto;min-height:0;overflow:auto;padding:22px 26px 14px}
+.rs-footer{flex:none;display:flex;flex-direction:column;gap:8px;padding:14px 26px 16px;border-top:1px solid rgba(120,160,200,.22);background:rgba(7,11,17,.98)}
+.rs-title{font:900 28px/1.15 'Impact','Arial Black','Segoe UI',sans-serif;letter-spacing:.05em;margin-bottom:8px}
+.rs-sub{font-size:13px;line-height:1.5;margin-bottom:12px;padding:8px 10px;border-radius:6px}
+.rs-summary{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+.rs-score{font:bold 20px sans-serif}
+.rs-rank{font:900 30px sans-serif;letter-spacing:.04em}
+.rs-box{margin-bottom:14px;padding:12px 14px;background:rgba(16,25,36,.9);border:1px solid #2d4159;border-radius:8px}
+.rs-box.lvup{border-color:${ROLE.reward}}
+.rs-memorial{margin:-12px -14px 10px;padding:9px 14px;border-bottom:1px solid rgba(255,210,77,.35);border-radius:8px 8px 0 0;background:linear-gradient(90deg,rgba(255,210,77,.16),rgba(255,210,77,.03))}
+.rs-memorial.solo{margin:0 0 14px;border:1px solid rgba(255,210,77,.5);border-radius:8px}
+.rs-memorial b{display:block;font-size:14px;color:${ROLE.reward}}
+.rs-memorial span{font-size:12px;color:#f3e6bd}
+.rs-stats{display:grid;grid-template-columns:1fr auto;gap:2px 24px;font-size:14px}
+.rs-stats span:nth-child(2n){text-align:right;font-variant-numeric:tabular-nums}
+.rs-details{margin-top:12px;border-top:1px solid rgba(120,160,200,.18);padding-top:8px}
+.rs-details summary{cursor:pointer;font:bold 13.5px sans-serif;color:#9fb2c6;padding:2px 0}
+.rs-details summary:hover{color:#dce6f2}
+.rs-entry{display:flex;justify-content:space-between;gap:16px;font-size:13px;padding:1px 0}
+.rs-primary{--accent:${ROLE.mode.swat};width:100%;display:flex;align-items:center;justify-content:center;gap:10px;padding:13px;border:none;border-radius:10px;cursor:pointer;font:900 18px sans-serif;letter-spacing:.05em;color:#0a121a;background:var(--accent);box-shadow:0 0 18px color-mix(in srgb,var(--accent) 35%,transparent);transition:filter .12s}
+.rs-primary:hover{filter:brightness(1.08)}
+.rs-primary:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.rs-primary.neutral{background:#22344a;color:#f4f8fc;border:2px solid #7fb4ec;box-shadow:none;padding:11px}
+.rs-primary .rs-dest{font:bold 13px sans-serif;opacity:.75}
+.rs-row{display:flex;gap:8px}
+.rs-btn{flex:1;min-width:0;white-space:nowrap;display:flex;align-items:center;justify-content:center;gap:8px;padding:9px 10px;border-radius:8px;cursor:pointer;font:bold 13.5px sans-serif;color:#dce6f2;background:rgba(25,37,52,.9);border:1px solid #3c526b;transition:background .12s,border-color .12s}
 .rs-btn:hover{background:#213248;border-color:#7fb4ec}
-.rs-btn:focus-visible{outline:2px solid #7fb4ec;outline-offset:2px}
-.rs-btn.primary{margin-top:18px;padding:12px;font:900 17px sans-serif;letter-spacing:.06em;color:#0a121a;border:none;border-radius:10px;background:linear-gradient(180deg,#ffe07a,#f2b630);box-shadow:0 0 18px rgba(242,193,78,.35)}
-.rs-btn.primary.suspect{background:linear-gradient(180deg,#ff9a9a,#e85858);box-shadow:0 0 18px rgba(232,88,88,.35)}
-.rs-btn.primary:hover{filter:brightness(1.08)}
-.rs-btn.primary:focus-visible{outline-color:#fff}
+.rs-btn:focus-visible,.rs-chip:focus-visible,.rs-mini:focus-visible{outline:2px solid #7fb4ec;outline-offset:2px}
+.rs-kbd{font:bold 10.5px monospace;letter-spacing:.08em;padding:1px 6px;border-radius:4px;border:1px solid rgba(10,18,26,.4);background:rgba(10,18,26,.16)}
+.rs-btn .rs-kbd,.rs-primary.neutral .rs-kbd{border-color:rgba(255,255,255,.2);background:rgba(255,255,255,.06);color:#9fb2c6}
+.rs-sizes{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:#9fb2c6}
+.rs-chip{--accent:${ROLE.mode.swat};padding:3px 11px;border-radius:999px;cursor:pointer;font:bold 12px sans-serif;color:#cfe0f0;background:rgba(25,37,52,.9);border:1px solid #3c526b}
+.rs-chip:hover{border-color:#7fb4ec}
+.rs-chip[aria-pressed="true"]{color:#0a121a;background:var(--accent);border-color:var(--accent)}
+.rs-chip:disabled{opacity:.5;border-style:dashed;cursor:not-allowed}
+.rs-utils{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.rs-mini{padding:4px 9px;border-radius:6px;cursor:pointer;font:12px sans-serif;color:#cfe2f5;background:rgba(25,37,52,.7);border:1px solid #34495f;text-decoration:none}
+.rs-mini:hover{border-color:#7fb4ec}
+.rs-mini.kofi{margin-left:auto;color:rgba(255,204,202,.88);border-color:rgba(255,118,115,.32);background:rgba(255,94,91,.08)}
+.rs-mini.kofi.hi{font-weight:bold;color:#ffe6e5;border-color:rgba(255,118,115,.65);background:rgba(255,94,91,.18)}
+@media (max-width:520px){.rs-body{padding:16px 16px 10px}.rs-footer{padding:12px 16px 14px}.rs-title{font-size:22px}.rs-rank{font-size:24px}.rs-score{font-size:16px}.rs-primary{font-size:16px}.rs-btn{font-size:13px;padding:9px 6px}.rs-btn .rs-kbd{display:none}}
 `;
 
 function fmtTime(sec: number): string {
@@ -80,15 +128,15 @@ export class ScoreHud {
 }
 
 export interface ResultScreenOptions {
+  /** 「次の現場」の広さチップに並べるステージ */
   stages?: readonly StageEntry[];
   currentStageId?: string;
-  onSelectStage?: (stageId: string) => void;
   seedShareInfo?: SeedShareInfo;
-  /** タイトル画面へ戻る（指定時はリトライの下にボタンを表示） */
+  /** タイトル画面へ戻る */
   onBackToTitle?: () => void;
-  /** 同じ広さで新しいランダムマップへ進む（指定時は「次の現場へ」ボタンを表示） */
-  onNextMap?: () => void;
-  /** 現在のゲームモード（ステージ解放判定に使用） */
+  /** 指定した広さで新しいランダムマップへ進む（指定時は「次の現場へ」を表示） */
+  onNextMap?: (stageId: string) => void;
+  /** 現在のゲームモード（色・ステージ解放判定に使用） */
   mode?: GameMode;
   /** 解放演出で武器 3D モデルを描くためのテクスチャ（未指定ならカード表示で代用） */
   textures?: TextureLibrary;
@@ -96,16 +144,32 @@ export interface ResultScreenOptions {
   playUnlockSound?: (first: boolean) => void;
 }
 
-/** ミッション終了時のリザルト画面。リトライボタン / R / Enter で onRetry、または別ステージへ切替。 */
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (className) e.className = className;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function kbd(...keys: string[]): HTMLElement[] {
+  return keys.map((k) => el('span', 'rs-kbd', k));
+}
+
+/**
+ * ミッション終了時のリザルト画面。
+ * 上部（結果・報酬・統計・内訳）はパネル内スクロール、下部の操作バーは常に表示する。
+ * Enter = 主ボタン（クリア時は次の現場、失敗時はリトライ） / N = 次の現場 / R = リトライ。
+ */
 export class ResultScreen {
   private el: HTMLElement | null = null;
-  private stageSectionEl: HTMLElement | null = null;
   private readonly cleanups: (() => void)[] = [];
   private disposed = false;
   private showcase: UnlockShowcase | null = null;
-  /** Enter で実行する主アクション（クリア時は次の現場、失敗時はリトライ） */
+  /** Enter で実行する主アクション */
   private primaryAction: () => void = () => this.retry();
   private primaryBtn: HTMLButtonElement | null = null;
+  /** 「次の現場」で生成する広さ */
+  private nextStageId: string | null = null;
 
   constructor(
     private readonly parent: HTMLElement,
@@ -114,29 +178,38 @@ export class ResultScreen {
     private readonly options?: ResultScreenOptions,
   ) {}
 
+  private listen(target: EventTarget, type: string, fn: (e: Event) => void): void {
+    target.addEventListener(type, fn);
+    this.cleanups.push(() => target.removeEventListener(type, fn));
+  }
+
   /**
    * report 指定時（容疑者モード）は RoE スコアの代わりにその内容を表示する。reward 指定時は XP・レベルアップ・新規解放を表示。
    * memorial 指定時は「初クリア記念にこのマップを保存した」旨を表示する。
    */
   show(failed = false, report?: ResultReport, reward?: ProgressionReward, memorial?: FirstClearMemorial | null): void {
     if (this.el || this.disposed) return;
-    if (!document.getElementById(BTN_STYLE_ID)) {
+    if (!document.getElementById(STYLE_ID)) {
       const style = document.createElement('style');
-      style.id = BTN_STYLE_ID;
-      style.textContent = BTN_CSS;
+      style.id = STYLE_ID;
+      style.textContent = CSS;
       document.head.appendChild(style);
     }
+    const mode = this.options?.mode ?? 'swat';
+    const accent = ROLE.mode[mode];
     const b = this.roe.board;
-    const el = document.createElement('div');
-    el.style.cssText =
-      'position:fixed;inset:0;background:rgba(0,0,0,.84);color:#fff;font:16px sans-serif;display:flex;align-items:center;justify-content:center;z-index:20';
-    const panel = document.createElement('div');
-    panel.style.cssText = 'min-width:420px;max-width:560px;max-height:90vh;overflow:auto;padding:24px 32px;background:#14181c;border:1px solid #556;border-radius:8px';
 
-    const title = document.createElement('div');
-    title.textContent = report ? report.title : failed ? 'MISSION FAILED' : 'MISSION COMPLETE';
-    title.style.cssText = `font:bold 28px sans-serif;margin-bottom:8px;color:${report ? report.titleColor : failed ? '#ff6b6b' : '#7ce2f0'}`;
-    panel.appendChild(title);
+    const overlay = el('div', 'rs-overlay');
+    const panel = el('div', 'rs-panel');
+    const body = el('div', 'rs-body');
+    const footer = el('div', 'rs-footer');
+    panel.append(body, footer);
+    overlay.appendChild(panel);
+
+    // ---- 結果 ----
+    const title = el('div', 'rs-title', report ? report.title : failed ? 'MISSION FAILED' : 'MISSION COMPLETE');
+    title.style.color = failed ? ROLE.bad : accent;
+    body.appendChild(title);
 
     const subText = report
       ? report.subtitle
@@ -148,37 +221,37 @@ export class ResultScreen {
         : undefined;
     if (subText) {
       const good = report?.subtitleGood === true;
-      const sub = document.createElement('div');
-      sub.textContent = subText;
+      const sub = el('div', 'rs-sub', subText);
       sub.style.cssText = good
-        ? 'font:13px/1.5 sans-serif;color:#c8f4d0;margin-bottom:12px;padding:8px 10px;background:rgba(30,110,60,0.3);border:1px solid #3a8a55;border-radius:4px'
-        : 'font:13px/1.5 sans-serif;color:#ffb4b4;margin-bottom:12px;padding:8px 10px;background:rgba(140,30,30,0.3);border:1px solid #944;border-radius:4px';
-      panel.appendChild(sub);
+        ? 'color:#c8f4d0;background:rgba(30,110,60,.28);border:1px solid #3a8a55'
+        : 'color:#ffc4c4;background:rgba(140,30,30,.28);border:1px solid #8a3c3c';
+      body.appendChild(sub);
     }
 
-    const summary = document.createElement('div');
-    summary.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-bottom:12px';
-    const score = document.createElement('div');
-    score.textContent = report
-      ? report.scoreText
-      : b.maxPossibleScore > 0
-        ? t(`総合スコア ${b.total} / ${b.maxPossibleScore}`, `Total Score ${b.total} / ${b.maxPossibleScore}`)
-        : t(`総合スコア ${b.total}`, `Total Score ${b.total}`);
-    score.style.cssText = 'font:bold 22px sans-serif';
-    const rank = document.createElement('div');
-    rank.textContent = report ? report.rankText : failed ? 'FAILED' : `RANK ${b.rank}`;
-    rank.style.cssText = `font:bold 30px sans-serif;color:${report ? report.rankColor : failed ? '#ff6b6b' : '#ffd24d'}`;
+    const summary = el('div', 'rs-summary');
+    const score = el(
+      'div',
+      'rs-score',
+      report
+        ? report.scoreText
+        : b.maxPossibleScore > 0
+          ? t(`総合スコア ${b.total} / ${b.maxPossibleScore}`, `Total Score ${b.total} / ${b.maxPossibleScore}`)
+          : t(`総合スコア ${b.total}`, `Total Score ${b.total}`),
+    );
+    const rank = el('div', 'rs-rank', report ? report.rankText : failed ? 'FAILED' : `RANK ${b.rank}`);
+    rank.style.color = failed ? ROLE.bad : ROLE.reward;
     summary.append(score, rank);
-    panel.appendChild(summary);
+    body.appendChild(summary);
 
-    if (memorial) {
-      panel.appendChild(this.buildMemorialBox(memorial));
+    // ---- 報酬（初クリア記念は XP ボックスの上端に一体化） ----
+    if (reward) body.appendChild(this.buildProgressionBox(reward, memorial ?? null));
+    else if (memorial) {
+      const m = this.buildMemorial(memorial);
+      m.classList.add('solo');
+      body.appendChild(m);
     }
 
-    if (reward) {
-      panel.appendChild(this.buildProgressionBox(reward));
-    }
-
+    // ---- 統計 ----
     const stats: [string, string][] = report?.stats ?? [
       [t('クリアタイム', 'Clear Time'), fmtTime(this.roe.elapsed)],
       [t('逮捕', 'Arrests'), String(b.count('arrest'))],
@@ -187,266 +260,216 @@ export class ResultScreen {
       [t('民間人保護', 'Civilians Secured'), String(b.count('civilianSecured'))],
       [t('RoE違反', 'RoE Violations'), String(b.violations)],
     ];
-    for (const [k, v] of stats) {
-      const row = document.createElement('div');
-      row.style.cssText = ROW_STYLE;
-      const a = document.createElement('span');
-      a.textContent = k;
-      const c = document.createElement('span');
-      c.textContent = v;
-      row.append(a, c);
-      panel.appendChild(row);
-    }
+    const statGrid = el('div', 'rs-stats');
+    for (const [k, v] of stats) statGrid.append(el('span', undefined, k), el('span', undefined, v));
+    body.appendChild(statGrid);
 
-    const h = document.createElement('div');
-    h.textContent = t('評価内訳', 'Score Breakdown');
-    h.style.cssText = 'font:bold 16px sans-serif;margin:14px 0 4px;border-top:1px solid #445;padding-top:10px';
-    panel.appendChild(h);
+    // ---- 評価内訳（折りたたみ） ----
     const entries: { time: number; label: string; points: number; targetId?: string; kind?: string }[] = report?.entries ?? b.entries;
-    if (entries.length === 0) {
-      const none = document.createElement('div');
-      none.textContent = t('(なし)', '(None)');
-      panel.appendChild(none);
-    }
+    const details = el('details', 'rs-details');
+    const minus = entries.filter((e) => e.points < 0).length;
+    const sum = el('summary');
+    sum.textContent =
+      minus > 0
+        ? t(`評価内訳（${entries.length} 件・減点 ${minus}）`, `Score Breakdown (${entries.length}, ${minus} penalties)`)
+        : t(`評価内訳（${entries.length} 件）`, `Score Breakdown (${entries.length})`);
+    details.appendChild(sum);
+    if (entries.length === 0) details.appendChild(el('div', 'rs-entry', t('(なし)', '(None)')));
     for (const e of entries) {
-      const row = document.createElement('div');
-      row.style.cssText = ROW_STYLE + ';color:' + (e.points < 0 ? '#ff6b6b' : '#8fe38f');
-      const a = document.createElement('span');
+      const row = el('div', 'rs-entry');
+      row.style.color = e.points < 0 ? ROLE.bad : ROLE.good;
       const lbl = e.kind ? tRoeLabel(e.kind, e.label) : e.label;
-      a.textContent = e.targetId ? `[${fmtTime(e.time)}] ${lbl} (${e.targetId})` : `[${fmtTime(e.time)}] ${lbl}`;
-      const c = document.createElement('span');
-      c.textContent = fmtPts(e.points);
-      row.append(a, c);
-      panel.appendChild(row);
-    }
-
-    const onNextMap = this.options?.onNextMap;
-    const suspectMode = this.options?.mode === 'suspect';
-    const mkBtn = (label: string, primary: boolean, onClick: () => void, action: string): HTMLButtonElement => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.dataset.action = action;
-      b.textContent = label;
-      b.className = primary ? `rs-btn primary${suspectMode ? ' suspect' : ''}` : 'rs-btn';
-      const handler = (): void => {
-        if (!this.disposed) onClick();
-      };
-      b.addEventListener('click', handler);
-      this.cleanups.push(() => b.removeEventListener('click', handler));
-      return b;
-    };
-    let btn: HTMLButtonElement;
-    if (onNextMap && !failed) {
-      // クリア時: 次の現場（同じ広さ・新しいシード）が主ボタン
-      this.primaryAction = onNextMap;
-      btn = mkBtn(
-        t('▶ 次の現場へ (Enter / N)', '▶ Next Scene (Enter / N)'),
-        true,
-        onNextMap,
-        'next-map',
+      row.append(
+        el('span', undefined, e.targetId ? `[${fmtTime(e.time)}] ${lbl} (${e.targetId})` : `[${fmtTime(e.time)}] ${lbl}`),
+        el('span', undefined, fmtPts(e.points)),
       );
-      panel.append(btn, mkBtn(t('同じ現場をリトライ (R)', 'Retry Same Map (R)'), false, this.retry, 'retry'));
+      details.appendChild(row);
+    }
+    body.appendChild(details);
+
+    // ---- 操作バー（常に表示） ----
+    const onNextMap = this.options?.onNextMap;
+    const stages = (this.options?.stages ?? []).filter(() => Boolean(onNextMap));
+    const currentId = this.options?.currentStageId;
+    const unlockedStages = stages.filter((s) => isStageUnlocked(mode, s.id));
+    this.nextStageId =
+      (currentId && unlockedStages.some((s) => s.id === currentId) ? currentId : unlockedStages[0]?.id) ?? currentId ?? null;
+    const sizeLabel = (id: string | null): string => {
+      const st = stages.find((s) => s.id === id);
+      return st ? (st.size ? tStageSize(st.id, st.size) : tStageName(st.id, st.name)) : '';
+    };
+    const goNext = (): void => {
+      if (this.disposed || !onNextMap) return;
+      const id = this.nextStageId ?? currentId;
+      if (id) onNextMap(id);
+    };
+    const destEls: HTMLElement[] = [];
+    const destText = (): string => (stages.length > 1 ? t(`（${sizeLabel(this.nextStageId)}）`, `(${sizeLabel(this.nextStageId)})`) : '');
+
+    const mkBtn = (cls: string, label: string, keys: string[], onClick: () => void, action: string, withDest = false): HTMLButtonElement => {
+      const btn = el('button', cls);
+      btn.type = 'button';
+      btn.dataset.action = action;
+      btn.append(el('span', undefined, label));
+      if (withDest) {
+        const d = el('span', 'rs-dest', destText());
+        destEls.push(d);
+        btn.appendChild(d);
+      }
+      btn.append(...kbd(...keys));
+      this.listen(btn, 'click', () => {
+        if (!this.disposed) onClick();
+      });
+      return btn;
+    };
+
+    let primary: HTMLButtonElement;
+    const row = el('div', 'rs-row');
+    if (onNextMap && !failed) {
+      this.primaryAction = goNext;
+      primary = mkBtn('rs-primary', t('▶ 次の現場へ', '▶ Next Scene'), ['ENTER', 'N'], goNext, 'next-map', true);
+      row.appendChild(mkBtn('rs-btn', t('同じ現場をリトライ', 'Retry Same Map'), ['R'], this.retry, 'retry'));
     } else {
       this.primaryAction = this.retry;
-      btn = mkBtn(t('リトライ (R / Enter)', 'Retry (R / Enter)'), true, this.retry, 'retry');
-      panel.appendChild(btn);
-      if (onNextMap) {
-        panel.appendChild(
-          mkBtn(
-            t('▶ 別の現場へ (N)', '▶ Another Scene (N)'),
-            false,
-            onNextMap,
-            'next-map',
-          ),
-        );
-      }
+      // 失敗時の主ボタンは中立色（「失敗＝赤」とモード色の主ボタンが並んで紛らわしくならないように）
+      primary = mkBtn(failed ? 'rs-primary neutral' : 'rs-primary', t('リトライ', 'Retry'), ['ENTER', 'R'], this.retry, 'retry');
+      if (onNextMap) row.appendChild(mkBtn('rs-btn', t('▶ 別の現場へ', '▶ Another Scene'), ['N'], goNext, 'next-map', true));
     }
-
+    primary.style.setProperty('--accent', accent);
+    footer.appendChild(primary);
     const onBackToTitle = this.options?.onBackToTitle;
-    if (onBackToTitle) {
-      const titleBtn = document.createElement('button');
-      titleBtn.type = 'button';
-      titleBtn.dataset.action = 'title';
-      titleBtn.textContent = t('タイトルへ戻る（モード・広さを選び直す）', 'Back to Title (Change Mode / Map Size)');
-      titleBtn.className = 'rs-btn';
-      const onTitle = (): void => {
-        if (!this.disposed) onBackToTitle();
+    if (onBackToTitle) row.appendChild(mkBtn('rs-btn', t('タイトルへ', 'Title'), [], onBackToTitle, 'title'));
+    if (row.childElementCount > 0) footer.appendChild(row);
+
+    // 広さチップ: 押しても開始せず、「次の現場」の行き先だけを変える
+    if (stages.length > 1) {
+      const sizes = el('div', 'rs-sizes');
+      sizes.appendChild(el('span', undefined, t('次の現場の広さ', 'Next map size')));
+      const chips: HTMLButtonElement[] = [];
+      const sync = (): void => {
+        for (const c of chips) c.setAttribute('aria-pressed', c.dataset.stageId === this.nextStageId ? 'true' : 'false');
+        for (const d of destEls) d.textContent = destText();
       };
-      titleBtn.addEventListener('click', onTitle);
-      this.cleanups.push(() => titleBtn.removeEventListener('click', onTitle));
-      panel.appendChild(titleBtn);
+      for (const st of stages) {
+        const locked = !isStageUnlocked(mode, st.id);
+        const label = sizeLabel(st.id);
+        const chip = el('button', 'rs-chip', locked ? `🔒 ${label} Lv.${getStageUnlockLevel(st.id, mode)}` : label);
+        chip.type = 'button';
+        chip.dataset.stageId = st.id;
+        chip.disabled = locked;
+        chip.style.setProperty('--accent', accent);
+        chip.title = locked
+          ? t(`${mode === 'suspect' ? '容疑者' : 'SWAT'} Lv.${getStageUnlockLevel(st.id, mode)} で解放`, `Unlocks at ${mode === 'suspect' ? 'Suspect' : 'SWAT'} Lv.${getStageUnlockLevel(st.id, mode)}`)
+          : tStageDesc(st.id, st.description ?? st.name);
+        if (!locked) {
+          this.listen(chip, 'click', () => {
+            if (this.disposed) return;
+            this.nextStageId = st.id;
+            sync();
+          });
+        }
+        chips.push(chip);
+        sizes.appendChild(chip);
+      }
+      sync();
+      footer.appendChild(sizes);
     }
 
-    // 共有・サポート行（控えめなシードコピー＆Ko-fi）
-    const highRank =
-      !failed &&
-      ((!report && (b.rank === 'S' || b.rank === 'A')) ||
-        (report?.subtitleGood === true && /S|A/.test(report.rankText)));
-    const shareBar = document.createElement('div');
-    shareBar.style.cssText =
-      'margin-top:12px;padding-top:10px;border-top:1px solid #2b3540;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap';
-
+    // シード・お気に入り・Ko-fi
+    const utils = el('div', 'rs-utils');
     const seedInfo = this.options?.seedShareInfo;
     if (seedInfo) {
-      const copyBtn = document.createElement('button');
+      const defaultLabel = t(`📋 シード #${seedInfo.seed}`, `📋 Seed #${seedInfo.seed}`);
+      const copyBtn = el('button', 'rs-mini', defaultLabel);
       copyBtn.type = 'button';
-      const defaultLabel = t(`📋 このシードをコピー (#${seedInfo.seed})`, `📋 Copy Seed URL (#${seedInfo.seed})`);
-      copyBtn.textContent = defaultLabel;
-      copyBtn.style.cssText =
-        'padding:6px 11px;font:12px sans-serif;color:#cfe2f5;background:#1b2633;border:1px solid #3c526b;border-radius:5px;cursor:pointer';
+      copyBtn.title = t('このマップの共有URLをコピー', 'Copy a share URL for this map');
       let timer: ReturnType<typeof setTimeout> | null = null;
-      const onCopy = (): void => {
+      this.listen(copyBtn, 'click', () => {
         if (this.disposed) return;
         void copyToClipboard(buildSeedShareUrl(seedInfo)).then((ok) => {
           if (!ok || this.disposed) return;
-          copyBtn.textContent = t('✓ シードURLをコピーしました', '✓ Seed URL Copied!');
+          copyBtn.textContent = t('✓ URLをコピーしました', '✓ URL Copied');
           if (timer) clearTimeout(timer);
           timer = setTimeout(() => {
             if (!this.disposed) copyBtn.textContent = defaultLabel;
           }, 2200);
         });
-      };
-      copyBtn.addEventListener('click', onCopy);
+      });
       this.cleanups.push(() => {
-        copyBtn.removeEventListener('click', onCopy);
         if (timer) clearTimeout(timer);
       });
-      shareBar.appendChild(copyBtn);
-      const fav = createFavoriteButton(seedInfo, {
-        compact: true,
-        style:
-          'padding:6px 11px;font:12px sans-serif;color:#cfe2f5;background:#1b2633;border:1px solid #3c526b;border-radius:5px;cursor:pointer',
-      });
+      const fav = createFavoriteButton(seedInfo, { className: 'rs-mini', compact: true });
       this.cleanups.push(() => fav.dispose());
-      shareBar.appendChild(fav.el);
+      utils.append(copyBtn, fav.el);
     }
-
-    const kofi = document.createElement('a');
+    const highRank =
+      !failed &&
+      ((!report && (b.rank === 'S' || b.rank === 'A')) || (report?.subtitleGood === true && /S|A/.test(report.rankText)));
+    const kofi = el('a', highRank ? 'rs-mini kofi hi' : 'rs-mini kofi');
     kofi.href = KOFI_URL;
     kofi.target = '_blank';
     kofi.rel = 'noopener noreferrer';
-    kofi.textContent = highRank
-      ? t('☕ お見事！Ko-fi で制作を応援', '☕ Great run! Support on Ko-fi')
-      : t('☕ Ko-fi で応援', '☕ Support on Ko-fi');
-    kofi.style.cssText = highRank
-      ? 'padding:6px 12px;font:bold 12px sans-serif;color:#ffe6e5;background:rgba(255,94,91,0.18);border:1px solid rgba(255,118,115,0.65);border-radius:5px;text-decoration:none;margin-left:auto'
-      : 'padding:6px 11px;font:12px sans-serif;color:rgba(255,204,202,0.88);background:rgba(255,94,91,0.08);border:1px solid rgba(255,118,115,0.32);border-radius:5px;text-decoration:none;margin-left:auto';
-    shareBar.appendChild(kofi);
-    panel.appendChild(shareBar);
+    kofi.textContent = highRank ? t('☕ お見事！Ko-fi で応援', '☕ Great run! Support on Ko-fi') : t('☕ Ko-fi で応援', '☕ Support on Ko-fi');
+    utils.appendChild(kofi);
+    footer.appendChild(utils);
 
-    const stages = this.options?.stages;
-    const onSelectStage = this.options?.onSelectStage;
-    if (stages && stages.length > 1 && onSelectStage) {
-      const stageSection = document.createElement('div');
-      stageSection.style.cssText = 'margin-top:14px;padding-top:12px;border-top:1px solid #445';
-      const stageTitle = document.createElement('div');
-      stageTitle.textContent = t('ステージ選択', 'Select Stage');
-      stageTitle.style.cssText = 'font:bold 13px sans-serif;color:#9cb4cc;margin-bottom:8px';
-      const stageRow = document.createElement('div');
-      stageRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px';
-      const currentId = this.options?.currentStageId;
-      const mode = this.options?.mode ?? 'swat';
-      for (const stage of stages) {
-        const active = stage.id === currentId;
-        const locked = !isStageUnlocked(mode, stage.id);
-        const reqLv = getStageUnlockLevel(stage.id, mode);
-        const sBtn = document.createElement('button');
-        sBtn.type = 'button';
-        const sName = tStageName(stage.id, stage.name);
-        sBtn.textContent = locked
-          ? `🔒 ${sName} (Lv.${reqLv})`
-          : active
-            ? `${sName} ${t('(現在)', '(Current)')}`
-            : sName;
-        sBtn.title = locked
-          ? t(`${mode === 'suspect' ? '容疑者' : 'SWAT'} Lv.${reqLv} で解放`, `Unlocks at ${mode === 'suspect' ? 'Suspect' : 'SWAT'} Lv.${reqLv}`)
-          : tStageDesc(stage.id, stage.description ?? stage.name);
-        sBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
-        sBtn.dataset.stageId = stage.id;
-        sBtn.disabled = active || locked;
-        sBtn.style.cssText = locked
-          ? 'flex:1 1 auto;padding:7px 10px;font:13px sans-serif;color:#78889a;background:#141b24;border:1px dashed #324255;border-radius:4px;cursor:default;opacity:.65'
-          : active
-            ? 'flex:1 1 auto;padding:7px 10px;font:bold 13px sans-serif;color:#0a121a;background:#56c8d8;border:1px solid #56c8d8;border-radius:4px;cursor:default'
-            : 'flex:1 1 auto;padding:7px 10px;font:13px sans-serif;color:#dce6f2;background:#1d2733;border:1px solid #445870;border-radius:4px;cursor:pointer';
-        if (!active && !locked) {
-          const onClick = (): void => {
-            if (!this.disposed) onSelectStage(stage.id);
-          };
-          sBtn.addEventListener('click', onClick);
-          this.cleanups.push(() => sBtn.removeEventListener('click', onClick));
-        }
-        stageRow.appendChild(sBtn);
-      }
-      stageSection.append(stageTitle, stageRow);
-      panel.appendChild(stageSection);
-      this.stageSectionEl = stageSection;
-    }
-
-    el.appendChild(panel);
-    this.parent.appendChild(el);
-    this.el = el;
+    this.parent.appendChild(overlay);
+    this.el = overlay;
+    this.primaryBtn = primary;
     window.addEventListener('keydown', this.onKey);
-    this.primaryBtn = btn;
-    btn.focus();
+    primary.focus();
 
     // レベルアップで新規解放があれば、アーケード風の「NEW UNLOCK!」演出を上に重ねる
     if (reward && reward.unlockedItems.length > 0) {
       this.showcase = new UnlockShowcase(this.parent, reward.unlockedItems, this.options?.textures, () => {
         this.showcase = null;
-        if (!this.disposed) btn.focus();
+        if (!this.disposed) primary.focus();
       }, this.options?.playUnlockSound);
     }
   }
 
-  private buildMemorialBox(m: FirstClearMemorial): HTMLElement {
-    const box = document.createElement('div');
+  private buildMemorial(m: FirstClearMemorial): HTMLElement {
+    const box = el('div', 'rs-memorial');
     box.dataset.role = 'first-clear-memorial';
-    box.style.cssText =
-      'margin-bottom:14px;padding:10px 14px;background:linear-gradient(90deg,rgba(255,210,77,.16),rgba(255,210,77,.04));border:1px solid rgba(255,210,77,.6);border-radius:7px';
-    const head = document.createElement('div');
-    head.textContent =
-      m.mode === 'suspect'
-        ? t('🏅 容疑者モード 初クリア！', '🏅 First Suspect Mode Clear!')
-        : t('🏅 SWAT モード 初クリア！', '🏅 First SWAT Mode Clear!');
-    head.style.cssText = 'font:bold 15px sans-serif;color:#ffd24d;margin-bottom:3px';
-    const body = document.createElement('div');
-    body.textContent = t(
-      `記念にこのマップ（SEED ${m.seed}）を保存しました。タイトル画面の「★ お気に入りマップ」からいつでも同じ間取りで遊べます。`,
-      `This map (SEED ${m.seed}) has been saved as a keepsake. Replay it anytime from "★ Favorite Maps" on the title screen.`,
+    box.append(
+      el(
+        'b',
+        undefined,
+        m.mode === 'suspect' ? t('🏅 容疑者モード 初クリア！', '🏅 First Suspect Mode Clear!') : t('🏅 SWAT モード 初クリア！', '🏅 First SWAT Mode Clear!'),
+      ),
+      el(
+        'span',
+        undefined,
+        t(
+          `記念にこのマップ（SEED ${m.seed}）を保存しました。タイトル画面の「★ お気に入りマップ」からいつでも遊べます。`,
+          `This map (SEED ${m.seed}) was saved as a keepsake. Replay it anytime from "★ Favorite Maps" on the title screen.`,
+        ),
+      ),
     );
-    body.style.cssText = 'font:12.5px/1.5 sans-serif;color:#f3e6bd';
-    box.append(head, body);
     return box;
   }
 
-  private buildProgressionBox(reward: ProgressionReward): HTMLElement {
-    const box = document.createElement('div');
-    const accent = reward.mode === 'suspect' ? '#ff7b7b' : '#56c8d8';
-    box.style.cssText = `margin-bottom:14px;padding:12px 14px;background:#101924;border:1px solid ${reward.leveledUp ? '#ffd24d' : '#2d4159'};border-radius:7px`;
+  private buildProgressionBox(reward: ProgressionReward, memorial: FirstClearMemorial | null): HTMLElement {
+    const box = el('div', reward.leveledUp || memorial ? 'rs-box lvup' : 'rs-box');
+    const accent = ROLE.mode[reward.mode];
+    if (memorial) box.appendChild(this.buildMemorial(memorial));
 
-    const head = document.createElement('div');
+    const head = el('div');
     head.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px';
-    const lvWrap = document.createElement('div');
+    const lvWrap = el('div');
     lvWrap.style.cssText = 'display:flex;align-items:center;gap:8px';
-    const modeTag = document.createElement('span');
-    modeTag.textContent = reward.mode === 'suspect' ? 'SUSPECT' : 'SWAT';
+    const modeTag = el('span', undefined, reward.mode === 'suspect' ? 'SUSPECT' : 'SWAT');
     modeTag.style.cssText = `font:bold 11px monospace;letter-spacing:.1em;padding:2px 6px;border-radius:3px;color:#0a121a;background:${accent}`;
-    const lvText = document.createElement('span');
-    lvText.textContent = reward.leveledUp ? `Lv.${reward.prevLevel} → Lv.${reward.newLevel}` : `Lv.${reward.newLevel}`;
+    const lvText = el('span', undefined, reward.leveledUp ? `Lv.${reward.prevLevel} → Lv.${reward.newLevel}` : `Lv.${reward.newLevel}`);
     lvText.style.cssText = 'font:bold 16px sans-serif;color:#f4f8fc';
     lvWrap.append(modeTag, lvText);
     if (reward.leveledUp) {
-      const badge = document.createElement('span');
-      badge.textContent = '★ LEVEL UP!';
-      badge.style.cssText =
-        'font:bold 12px monospace;padding:2px 8px;border-radius:999px;background:#ffd24d;color:#0a121a;letter-spacing:.06em';
+      const badge = el('span', undefined, '★ LEVEL UP!');
+      badge.style.cssText = `font:bold 12px monospace;padding:2px 8px;border-radius:999px;background:${ROLE.reward};color:#0a121a;letter-spacing:.06em`;
       lvWrap.appendChild(badge);
     }
-
-    const xpGain = document.createElement('span');
-    xpGain.textContent = `+${reward.xpGained} XP`;
-    xpGain.style.cssText = 'font:bold 15px monospace;color:#8ff0a8';
+    const xpGain = el('span', undefined, `+${reward.xpGained} XP`);
+    xpGain.style.cssText = `font:bold 15px monospace;color:${ROLE.good}`;
     head.append(lvWrap, xpGain);
     box.appendChild(head);
 
@@ -454,54 +477,47 @@ export class ResultScreen {
     const newProg = xpProgressInLevel(reward.newXp);
     const startPct = reward.leveledUp ? 0 : Math.round(prevProg.ratio * 100);
     const endPct = Math.round(newProg.ratio * 100);
-
-    const track = document.createElement('div');
+    const track = el('div');
     track.style.cssText = 'height:8px;background:rgba(255,255,255,.1);border-radius:4px;overflow:hidden';
-    const fill = document.createElement('div');
-    fill.style.cssText = `height:100%;width:${startPct}%;background:${reward.leveledUp ? '#ffd24d' : accent};border-radius:4px;transition:width .7s ease-out`;
+    const fill = el('div');
+    fill.style.cssText = `height:100%;width:${startPct}%;background:${accent};border-radius:4px;transition:width .7s ease-out`;
     track.appendChild(fill);
     box.appendChild(track);
     requestAnimationFrame(() => {
       if (!this.disposed) fill.style.width = `${endPct}%`;
     });
 
-    const sub = document.createElement('div');
-    sub.style.cssText = 'margin-top:4px;font:12px monospace;color:#9bb2c9;display:flex;justify-content:space-between';
-    sub.textContent = newProg.isMax
-      ? t(`総 XP: ${reward.newXp} — MAX LEVEL`, `Total XP: ${reward.newXp} — MAX LEVEL`)
-      : t(
-          `次のレベルまで ${newProg.current} / ${newProg.required} XP (総 ${reward.newXp})`,
-          `Next level: ${newProg.current} / ${newProg.required} XP (Total ${reward.newXp})`,
-        );
+    const sub = el(
+      'div',
+      undefined,
+      newProg.isMax
+        ? t(`総 XP: ${reward.newXp} — MAX LEVEL`, `Total XP: ${reward.newXp} — MAX LEVEL`)
+        : t(
+            `次のレベルまで ${newProg.current} / ${newProg.required} XP (総 ${reward.newXp})`,
+            `Next level: ${newProg.current} / ${newProg.required} XP (Total ${reward.newXp})`,
+          ),
+    );
+    sub.style.cssText = 'margin-top:4px;font:12px monospace;color:#9bb2c9';
     box.appendChild(sub);
 
     if (reward.unlockedItems.length > 0) {
-      const unlockBox = document.createElement('div');
-      unlockBox.style.cssText =
-        'margin-top:10px;padding:8px 10px;background:rgba(255,210,77,.1);border:1px solid rgba(255,210,77,.45);border-radius:5px';
-      const uTitle = document.createElement('div');
-      uTitle.textContent = t('🔓 新規解放アイテム', '🔓 NEW UNLOCKS');
-      uTitle.style.cssText = 'font:bold 12px sans-serif;color:#ffd24d;margin-bottom:5px;letter-spacing:.05em';
+      const unlockBox = el('div');
+      unlockBox.style.cssText = 'margin-top:10px;display:flex;flex-direction:column;gap:5px';
+      const uTitle = el('div', undefined, t('🔓 新規解放', '🔓 NEW UNLOCKS'));
+      uTitle.style.cssText = `font:bold 12px sans-serif;color:${ROLE.reward};letter-spacing:.05em`;
       unlockBox.appendChild(uTitle);
-      const ul = document.createElement('div');
-      ul.style.cssText = 'display:flex;flex-direction:column;gap:6px';
       for (const item of reward.unlockedItems) {
-        const row = document.createElement('div');
-        row.style.cssText =
-          'padding:5px 8px;border-radius:4px;background:rgba(255,210,77,.12);border:1px solid rgba(255,210,77,.35)';
-        const name = document.createElement('div');
-        name.textContent = `✦ ${isEn() ? item.labelEn : item.labelJa}`;
+        const r = el('div');
+        r.style.cssText = `padding:5px 9px;border-radius:5px;background:rgba(255,210,77,.08);border-left:3px solid ${ROLE.reward}`;
+        const name = el('div', undefined, `✦ ${isEn() ? item.labelEn : item.labelJa}`);
         name.style.cssText = 'font:bold 13px sans-serif;color:#fff2bd';
-        const desc = document.createElement('div');
-        desc.textContent = isEn() ? item.descEn : item.descJa;
-        desc.style.cssText = 'font:12px sans-serif;color:#e8dcb0;opacity:.9;margin-top:2px;line-height:1.4';
-        row.append(name, desc);
-        ul.appendChild(row);
+        const desc = el('div', undefined, isEn() ? item.descEn : item.descJa);
+        desc.style.cssText = 'font-size:12px;color:#e8dcb0;opacity:.9;line-height:1.4';
+        r.append(name, desc);
+        unlockBox.appendChild(r);
       }
-      unlockBox.appendChild(ul);
       box.appendChild(unlockBox);
     }
-
     return box;
   }
 
@@ -516,11 +532,12 @@ export class ResultScreen {
       this.retry();
     } else if (e.code === 'KeyN' && this.options?.onNextMap) {
       e.preventDefault();
-      this.options.onNextMap();
+      const id = this.nextStageId ?? this.options.currentStageId;
+      if (id) this.options.onNextMap(id);
     } else if (e.code === 'Enter' || e.code === 'NumpadEnter') {
-      // ボタンにフォーカスがある Enter はそのボタンのクリックに任せる（ステージ選択・タイトル等）
+      // 主ボタン以外のボタン（チップ・タイトル等）にフォーカスがある Enter はそのボタンのクリックに任せる
       if (e.target instanceof HTMLButtonElement && e.target !== this.primaryBtn) return;
-      if (e.target instanceof Node && this.stageSectionEl?.contains(e.target)) return;
+      if (e.target instanceof HTMLElement && e.target.tagName === 'SUMMARY') return;
       e.preventDefault();
       this.primaryAction();
     }
@@ -536,7 +553,6 @@ export class ResultScreen {
     window.removeEventListener('keydown', this.onKey);
     this.el?.remove();
     this.el = null;
-    this.stageSectionEl = null;
     this.primaryBtn = null;
   }
 }
