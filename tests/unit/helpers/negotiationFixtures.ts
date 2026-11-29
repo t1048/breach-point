@@ -117,6 +117,7 @@ export interface SwatFixtureOpts {
   suspects?: Suspect[];
   cfg?: SiegeNegotiationConfig;
   unlocked?: Partial<Record<SwatNegotiationCardId, boolean>>;
+  autoCutPower?: boolean;
 }
 
 export function swatFixture(o: SwatFixtureOpts = {}) {
@@ -147,6 +148,7 @@ export function swatFixture(o: SwatFixtureOpts = {}) {
     siegeHour: () => 6,
     fatigueTier: () => 1,
     unlockedCards: o.unlocked,
+    autoCutPower: o.autoCutPower,
     power,
     bug: {
       plant: () => {

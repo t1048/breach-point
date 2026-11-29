@@ -822,6 +822,7 @@ class App {
           siegeHour: () => this.siegeCfg.startHour,
           fatigueTier: () => fatigueTier(this.siegeFatigue, this.siegeCfg.player.tiers),
           unlockedCards: getSwatUnlocks().negotiationCards,
+          autoCutPower: getSwatUnlocks().autoCutPower,
           power: {
             ...this.negotiationPower(),
             breachBlackout: () => this.breachBlackout,
