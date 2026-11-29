@@ -4,6 +4,7 @@ import type { GameMode } from '../modes/SuspectMode';
 import { collectFloorLevels, drawFloorPlan, floorLabelAt, resolveActiveFloor } from './Minimap';
 import { getLocale, isEn, setLocale, t, tMotifLabel, tMotifSummary, tStageDesc, tStageName, tStageSize, tStageTagline } from '../core/i18n';
 import { buildSeedShareUrl, copyToClipboard, type SeedShareInfo } from './shareLinks';
+import { createFavoriteButton } from './favoriteButton';
 import {
   getEffectiveSuspectLoadout,
   getEffectiveSwatLoadout,
@@ -1154,6 +1155,9 @@ export class BriefingScreen {
         if (timer) clearTimeout(timer);
       });
       row.appendChild(copyBtn);
+      const fav = createFavoriteButton(seedShareInfo);
+      this.stageBtnCleanups.push(() => fav.dispose());
+      row.appendChild(fav.el);
     }
     return row;
   }

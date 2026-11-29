@@ -60,12 +60,14 @@ import {
   getEffectiveSuspectLoadout,
   getEffectiveSwatLoadout,
   getSuspectUnlocks,
+  getProgression,
   getSwatUnlocks,
   isStageUnlocked,
   isSuspectModeUnlocked,
   recordMissionResult,
 } from './rules/Progression';
 import { computeSuspectScore } from './rules/SuspectScore';
+import { recordFirstClear } from './rules/SeedFavorites';
 import { PowerGrid, type PowerChange } from './rules/Power';
 import { BreakerControl, BreakerPanelMesh, findPanelPlacement } from './world/BreakerPanel';
 import { allyDarkModeFor, FlashlightSystem, type GlareInfo } from './world/Flashlights';
@@ -235,6 +237,7 @@ class App {
   private siegeFatigue: number;
   private negotiationInfo: NegotiationAlertInfo = { tension: 0, trust: 0, ultimatums: 0, broken: false };
   private readonly mapId: string;
+  private seedShareInfo: SeedShareInfo | undefined;
   private readonly initialHostageCount: number;
   private phase: AppPhase = 'briefing';
   /** 建物の電源（外部の供給 × 屋内の配電盤） */
@@ -910,8 +913,9 @@ class App {
 
     const seedShareInfo: SeedShareInfo | undefined =
       map.seed !== undefined
-        ? { stage: map.id, seed: map.seed, mode }
+        ? { stage: map.id, seed: map.seed, mode, motif: map.motif }
         : undefined;
+    this.seedShareInfo = seedShareInfo;
 
     this.pauseMenu = new PauseMenu(document.body, {
       onResume: () => this.resumeGame(),
@@ -946,7 +950,8 @@ class App {
     this.resultScreen = new ResultScreen(document.body, this.roe, onRetry, {
       stages,
       currentStageId: map.id,
-      onSelectStage,
+      // 指定の広さ・新しいシード（モチーフ解放も守るため onRegenerate ではなくステージ指定の再生成を使う）
+      onNextMap: (stageId) => onSelectStage(stageId),
       seedShareInfo,
       onBackToTitle,
       mode,
@@ -1269,6 +1274,8 @@ class App {
       };
     }
 
+    // 記録前の進行度でそのモードの「初クリア」かを判定し、記念にシードを自動保存する
+    const isFirstClear = !failed && getProgression()[this.mode].clears === 0;
     const reward = recordMissionResult({
       mode: this.mode,
       cleared: !failed,
@@ -1276,7 +1283,11 @@ class App {
       score: scoreForXp,
       stageId: this.mapId,
     });
-    this.resultScreen.show(failed, finalReport, reward);
+    const memorial =
+      isFirstClear && this.seedShareInfo
+        ? recordFirstClear(this.seedShareInfo, { rank: String(rankForXp), score: scoreForXp })
+        : null;
+    this.resultScreen.show(failed, finalReport, reward, memorial);
   }
 
   private update(dt: number): void {
@@ -2177,6 +2188,10 @@ function showTitle(): void {
     onStart: (mode, stageId) => {
       syncModeToUrl(mode);
       start(stageId, randomSeed(), mode);
+    },
+    onStartSeed: (mode, stageId, seed) => {
+      syncModeToUrl(mode);
+      start(stageId, seed, mode);
     },
   });
 }

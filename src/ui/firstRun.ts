@@ -25,3 +25,8 @@ export function markSeen(key: FirstRunKey): void {
     // ストレージ不可（プライベートモード等）はメモリ上の既読のみ
   }
 }
+
+/** 既読をすべて解除する（セーブデータのリセット用。localStorage 側は resetSaveData が消す） */
+export function resetFirstRun(): void {
+  memory.clear();
+}

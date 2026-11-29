@@ -6,6 +6,8 @@ export interface SeedShareInfo {
   stage: string;
   seed: number;
   mode: GameMode;
+  /** 表示用のモチーフ ID（お気に入り一覧に使う。URL には含めない） */
+  motif?: string;
 }
 
 /** 現在のシード・ステージ・モードを再現する共有 URL を生成する */
