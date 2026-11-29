@@ -531,6 +531,120 @@ export class AudioEngine {
   }
 
   /**
+   * 解放演出用のアーケード風ファンファーレ（非空間化）。
+   * big=true: 「デデーン！」— 短い属和音スタブ → 主和音の伸ばし（ブラス風ノコギリ波＋ベース＋シンバル）。
+   * big=false: 2 個目以降の項目用の短い「デン！」。
+   */
+  public playUnlockJingle(big = true): void {
+    const ready = this.getReadyContext();
+    if (!ready) return;
+    const { ctx, masterLowpass, noiseBuffer } = ready;
+    const now = ctx.currentTime + 0.02;
+    const out = ctx.createGain();
+    out.gain.value = 0.5;
+    out.connect(masterLowpass);
+    const sources: AudioScheduledSourceNode[] = [];
+    const nodes: AudioNode[] = [out];
+    const midi = (n: number): number => 440 * Math.pow(2, (n - 69) / 12);
+
+    /** ブラス風の和音 1 発。デチューンしたノコギリ波 2 本＋開いていくローパスで「パァーン」とさせる */
+    const stab = (t: number, notes: number[], dur: number, gain: number, vibrato: boolean): void => {
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass';
+      f.Q.value = 2;
+      f.frequency.setValueAtTime(600, now + t);
+      f.frequency.exponentialRampToValueAtTime(4200, now + t + 0.06);
+      f.frequency.exponentialRampToValueAtTime(1800, now + t + dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(EPSILON, now + t);
+      g.gain.linearRampToValueAtTime(gain, now + t + 0.012);
+      g.gain.setValueAtTime(gain * 0.8, now + t + Math.min(0.08, dur * 0.5));
+      g.gain.exponentialRampToValueAtTime(EPSILON, now + t + dur);
+      f.connect(g);
+      g.connect(out);
+      nodes.push(f, g);
+      let lfo: OscillatorNode | null = null;
+      let lfoGain: GainNode | null = null;
+      if (vibrato) {
+        lfo = ctx.createOscillator();
+        lfo.frequency.value = 5.5;
+        lfoGain = ctx.createGain();
+        lfoGain.gain.setValueAtTime(0, now + t);
+        lfoGain.gain.linearRampToValueAtTime(9, now + t + dur * 0.6);
+        lfo.connect(lfoGain);
+        lfo.start(now + t);
+        lfo.stop(now + t + dur + 0.02);
+        sources.push(lfo);
+        nodes.push(lfo, lfoGain);
+      }
+      for (const n of notes) {
+        for (const detune of [-7, 7]) {
+          const o = ctx.createOscillator();
+          o.type = 'sawtooth';
+          o.frequency.value = midi(n);
+          o.detune.value = detune;
+          if (lfoGain) lfoGain.connect(o.detune);
+          o.connect(f);
+          o.start(now + t);
+          o.stop(now + t + dur + 0.02);
+          sources.push(o);
+          nodes.push(o);
+        }
+      }
+    };
+    /** 矩形波ベース */
+    const bass = (t: number, note: number, dur: number, gain: number): void => {
+      const o = ctx.createOscillator();
+      o.type = 'square';
+      o.frequency.value = midi(note);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(EPSILON, now + t);
+      g.gain.linearRampToValueAtTime(gain, now + t + 0.008);
+      g.gain.exponentialRampToValueAtTime(EPSILON, now + t + dur);
+      o.connect(g);
+      g.connect(out);
+      o.start(now + t);
+      o.stop(now + t + dur + 0.02);
+      sources.push(o);
+      nodes.push(o, g);
+    };
+    /** シンバル / スネア風ノイズ */
+    const crash = (t: number, dur: number, gain: number, hp: number): void => {
+      const n = this.createNoiseSource(ctx, noiseBuffer);
+      const f = ctx.createBiquadFilter();
+      f.type = 'highpass';
+      f.frequency.value = hp;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(EPSILON, now + t);
+      g.gain.linearRampToValueAtTime(gain, now + t + 0.004);
+      g.gain.exponentialRampToValueAtTime(EPSILON, now + t + dur);
+      n.connect(f);
+      f.connect(g);
+      g.connect(out);
+      n.start(now + t, this.randomNoiseOffset(dur), dur + 0.02);
+      sources.push(n);
+      nodes.push(n, f, g);
+    };
+
+    if (big) {
+      // デ（G 属和音）
+      stab(0, [55, 59, 62], 0.13, 0.07, false);
+      bass(0, 43, 0.13, 0.12);
+      crash(0, 0.08, 0.12, 2500);
+      // デーン！（C 主和音＋オクターブ上、ビブラート付きで伸ばす）
+      stab(0.19, [60, 64, 67, 72], 1.35, 0.075, true);
+      bass(0.19, 36, 1.1, 0.14);
+      crash(0.19, 1.4, 0.16, 5000);
+      crash(0.19, 0.12, 0.2, 1200);
+    } else {
+      stab(0, [62, 66, 69, 74], 0.45, 0.06, false);
+      bass(0, 38, 0.4, 0.11);
+      crash(0, 0.35, 0.1, 5000);
+    }
+    this.registerVoice(sources, nodes);
+  }
+
+  /**
    * 自分の荒い息づかい（非空間化）。吸う音と吐く音のノイズを帯域通過で作る。
    * strength 0..1 で音量と速さが変わる（1 = 息切れして肩で息をしている）。
    */

@@ -144,6 +144,8 @@ export class UnlockShowcase {
     private readonly items: readonly UnlockEntry[],
     private readonly textures: TextureLibrary | undefined,
     private readonly onDone: () => void,
+    /** 項目表示ごとに鳴らす SE（first=true で最初の「デデーン」） */
+    private readonly playSound?: (first: boolean) => void,
   ) {
     injectStyle();
     const el = document.createElement('div');
@@ -258,6 +260,7 @@ export class UnlockShowcase {
     this.descEl.textContent = isEn() ? item.descEn : item.descJa;
     this.btn.textContent = last ? 'OK!' : 'NEXT ▶';
     this.burst();
+    this.playSound?.(this.index === 0);
     this.showModel(item);
   }
 

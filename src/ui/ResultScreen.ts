@@ -76,6 +76,8 @@ export interface ResultScreenOptions {
   mode?: GameMode;
   /** 解放演出で武器 3D モデルを描くためのテクスチャ（未指定ならカード表示で代用） */
   textures?: TextureLibrary;
+  /** 解放演出の SE（first=true で「デデーン」、以降は短い「デン」） */
+  playUnlockSound?: (first: boolean) => void;
 }
 
 /** ミッション終了時のリザルト画面。リトライボタン / R / Enter で onRetry、または別ステージへ切替。 */
@@ -319,7 +321,7 @@ export class ResultScreen {
       this.showcase = new UnlockShowcase(this.parent, reward.unlockedItems, this.options?.textures, () => {
         this.showcase = null;
         if (!this.disposed) btn.focus();
-      });
+      }, this.options?.playUnlockSound);
     }
   }
 

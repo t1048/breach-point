@@ -920,6 +920,7 @@ class App {
       onBackToTitle,
       mode,
       textures: this.textures,
+      playUnlockSound: (first) => this.audio.playUnlockJingle(first),
     });
 
     this.unsubSettings = subscribeSettings((s, prev) => {
