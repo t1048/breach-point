@@ -1,6 +1,7 @@
 /** 突入前交渉フェーズの汎用 UI（モード別のシナリオは modes/PreAssaultNegotiation.ts）。 */
 import { t } from '../core/i18n';
 import type { NegotiationCardId, NegotiationDeltaPreview, NegotiationStat, StatDeltaPreview } from '../core/types';
+import { THEME } from './theme';
 
 export interface NegotiationMeter {
   label: string;
@@ -233,8 +234,8 @@ const CSS = `
 .ngp-reason{font:bold 13px sans-serif;color:#c58a5a}
 .ngp-footer{flex:none;margin-top:14px;padding-top:12px;border-top:1px solid #263649;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .ngp-help{font-size:13px;color:#8399b0}
-.ngp-finish{padding:13px 30px;font:bold 18px sans-serif;color:#0a121a;background:#f2c14e;border:none;border-radius:8px;cursor:pointer}
-.ngp-finish:hover{background:#ffd36b}
+.ngp-finish{padding:13px 30px;font:bold 18px sans-serif;color:${THEME.ctaText};background:${THEME.ctaBg};box-shadow:${THEME.ctaGlow};border:none;border-radius:8px;cursor:pointer}
+.ngp-finish:hover{filter:brightness(1.08)}
 .ngp-actions{display:flex;gap:10px;flex-wrap:wrap}
 .ngp-auto{padding:13px 22px;font:bold 18px sans-serif;color:#e6eef8;background:#2a4562;border:2px solid #5d8dbd;border-radius:8px;cursor:pointer}
 .ngp-auto:hover{background:#34587d}
@@ -255,8 +256,8 @@ const CSS = `
 .ngp-pop-good{background:rgba(92,214,125,.13);color:#9af2b2;border-left:3px solid #5cd67d}
 .ngp-pop-bad{background:rgba(255,110,110,.12);color:#ffaaaa;border-left:3px solid #ff6e6e}
 .ngp-pop-none{font:14px sans-serif;color:#7d8fa3;margin-bottom:5px}
-.ngp-pop-go{margin-top:16px;width:100%;padding:14px;font:bold 19px sans-serif;color:#0a121a;background:#f2c14e;border:none;border-radius:8px;cursor:pointer}
-.ngp-pop-go:hover{background:#ffd36b}
+.ngp-pop-go{margin-top:16px;width:100%;padding:14px;font:bold 19px sans-serif;color:${THEME.ctaText};background:${THEME.ctaBg};box-shadow:${THEME.ctaGlow};border:none;border-radius:8px;cursor:pointer}
+.ngp-pop-go:hover{filter:brightness(1.08)}
 @keyframes ngp-fade{from{opacity:0}to{opacity:1}}
 @keyframes ngp-rise{from{transform:translateY(16px) scale(.97);opacity:0}to{transform:none;opacity:1}}
 @keyframes ngp-in{from{transform:translateX(-8px);opacity:0}to{transform:none;opacity:1}}

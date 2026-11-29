@@ -28,6 +28,7 @@ import {
   type SwatPrimaryWeaponId,
   type SwatVestTier,
 } from '../rules/Progression';
+import { THEME } from './theme';
 
 const PLAN_WIDTH = 560;
 const PLAN_HEIGHT = 420;
@@ -70,8 +71,7 @@ const CSS = `
 .bfs-lo-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:6px}
 .bfs-lo-btn{text-align:left;padding:8px 10px;border-radius:6px;background:#192534;border:1.5px solid #34495f;color:#dce6f2;cursor:pointer;font:12px/1.35 sans-serif;display:flex;flex-direction:column;gap:2px;transition:background .12s,border-color .12s}
 .bfs-lo-btn:not(.active):not(:disabled):hover{background:#22344a;border-color:#7fb4ec}
-.bfs-lo-btn.active{border-color:#56c8d8;background:rgba(86,200,216,.16);color:#f4f8fc}
-.bfs-lo-btn.active.suspect{border-color:#ff7b7b;background:rgba(255,123,123,.16)}
+.bfs-lo-btn.active{border-color:${THEME.select};background:${THEME.selectTint};color:#f4f8fc}
 .bfs-lo-btn:disabled{opacity:.52;filter:grayscale(.45);cursor:default;border-style:dashed;border-color:#344456;background:#121923}
 .bfs-lo-name{font:bold 13px sans-serif;display:flex;align-items:center;justify-content:space-between;gap:4px}
 .bfs-lo-sub{font-size:11px;color:#93a8be}
@@ -97,12 +97,13 @@ const CSS = `
 .bfs-seed input{width:110px;padding:6px 8px;font:13px monospace;color:#e6eef8;background:#0b1118;border:1px solid #354a63;border-radius:5px}
 .bfs-seed button{padding:6px 10px;font:13px sans-serif;color:#d6e4f0;background:#192534;border:1px solid #354a63;border-radius:5px;cursor:pointer}
 .bfs-seed button:hover{background:#24364d;border-color:#6ea3db}
-.bfs-start{padding:15px 36px;font:bold 19px sans-serif;color:#0a121a;border:none;border-radius:8px;cursor:pointer;letter-spacing:.04em}
+.bfs-start{padding:15px 36px;font:bold 19px sans-serif;color:${THEME.ctaText};background:${THEME.ctaBg};box-shadow:${THEME.ctaGlow};border:none;border-radius:8px;cursor:pointer;letter-spacing:.04em}
+.bfs-start:hover{filter:brightness(1.08)}
 .bfs-toggle{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:10px 12px;border-radius:8px;background:#192534;border:2px solid #34495f;color:#dce6f2;cursor:pointer;font:14px/1.4 sans-serif;transition:background .12s,border-color .12s}
-.bfs-toggle:hover,.bfs-toggle:focus-visible{background:#213248;border-color:#ff9d9d;outline:none}
-.bfs-toggle[aria-pressed="true"]{border-color:#ff7b7b;background:#ff7b7b22;box-shadow:0 0 0 1px #ff7b7b55 inset}
+.bfs-toggle:hover,.bfs-toggle:focus-visible{background:#213248;border-color:#7fb4ec;outline:none}
+.bfs-toggle[aria-pressed="true"]{border-color:${THEME.select};background:${THEME.selectTint};box-shadow:0 0 0 1px ${THEME.select}55 inset}
 .bfs-toggle-badge{white-space:nowrap;font:bold 12px monospace;padding:2px 8px;border-radius:999px;background:#263649;color:#9fb2c6}
-.bfs-toggle[aria-pressed="true"] .bfs-toggle-badge{background:#ff7b7b;color:#0a121a}
+.bfs-toggle[aria-pressed="true"] .bfs-toggle-badge{background:${THEME.select};color:#0a121a}
 @media (max-width:760px){.bfs-setup{grid-template-columns:1fr}.bfs-card{padding:16px}.bfs-check{font-size:0;padding:2px 6px}.bfs-check::first-letter{font-size:12px}}
 `;
 
@@ -320,7 +321,7 @@ export class BriefingScreen {
         tabBtns.forEach((b, idx) => {
           const active = floorLevels[idx] === selectedFloor;
           b.style.cssText = active
-            ? 'padding:5px 14px;font:bold 14px monospace;color:#0a121a;background:#56c8d8;border:1px solid #56c8d8;border-radius:5px;cursor:default'
+            ? `padding:5px 14px;font:bold 14px monospace;color:#0a121a;background:${THEME.select};border:1px solid ${THEME.select};border-radius:5px;cursor:default`
             : 'padding:5px 14px;font:14px monospace;color:#cfe0f0;background:#192534;border:1px solid #354a63;border-radius:5px;cursor:pointer';
         });
       };
@@ -475,7 +476,6 @@ export class BriefingScreen {
     this.startBtn.type = 'button';
     this.startBtn.className = 'bfs-start';
     this.startBtn.textContent = t('交渉フェーズへ (Enter)', 'Proceed to Negotiation (Enter)');
-    this.startBtn.style.background = suspectMode ? '#ff7b7b' : '#56c8d8';
     footer.appendChild(footLeft);
     this.startBtn.addEventListener('click', this.handleStart);
     footer.appendChild(this.startBtn);
@@ -522,7 +522,7 @@ export class BriefingScreen {
     const fill = document.createElement('div');
     fill.className = 'bfs-prog-fill';
     fill.style.width = `${Math.round(xpInfo.ratio * 100)}%`;
-    fill.style.background = accent;
+    fill.style.background = THEME.xpBar;
     track.appendChild(fill);
     const xpTxt = document.createElement('div');
     xpTxt.className = 'bfs-prog-xptxt';
@@ -599,13 +599,12 @@ export class BriefingScreen {
       active: boolean;
       locked: boolean;
       lockLabel: string;
-      suspectStyle?: boolean;
       onClick: () => void;
     },
   ): HTMLButtonElement {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = `bfs-lo-btn${opts.active ? (opts.suspectStyle ? ' active suspect' : ' active') : ''}`;
+    b.className = `bfs-lo-btn${opts.active ? ' active' : ''}`;
     b.disabled = opts.locked;
     const head = document.createElement('div');
     head.className = 'bfs-lo-name';
@@ -615,7 +614,7 @@ export class BriefingScreen {
     if (opts.active && !opts.locked) {
       const ck = document.createElement('span');
       ck.textContent = '✓';
-      ck.style.color = opts.suspectStyle ? '#ff9a9a' : '#7ce2f0';
+      ck.style.color = THEME.select;
       head.appendChild(ck);
     }
     b.appendChild(head);
@@ -861,7 +860,6 @@ export class BriefingScreen {
           active: lo.primaryWeapon === w.id,
           locked: !u.weapons[w.id],
           lockLabel: t(`容疑者 Lv.${w.reqLv} で解放`, `Suspect Lv.${w.reqLv}`),
-          suspectStyle: true,
           onClick: () => updateSuspectLoadout({ primaryWeapon: w.id }),
         }),
       );
@@ -891,7 +889,6 @@ export class BriefingScreen {
           active: lo.vest === v.id,
           locked: !u.vests[v.id],
           lockLabel: t(`容疑者 Lv.${v.reqLv} で解放`, `Suspect Lv.${v.reqLv}`),
-          suspectStyle: true,
           onClick: () => updateSuspectLoadout({ vest: v.id }),
         }),
       );
@@ -921,7 +918,6 @@ export class BriefingScreen {
           active: lo.allyPolicy === p.id,
           locked: p.reqLv > 1 && !u.allyPolicyCustom,
           lockLabel: t(`容疑者 Lv.${p.reqLv} で解放`, `Suspect Lv.${p.reqLv}`),
-          suspectStyle: true,
           onClick: () => updateSuspectLoadout({ allyPolicy: p.id }),
         }),
       );
@@ -981,7 +977,7 @@ export class BriefingScreen {
     grid.className = 'bfs-choices';
     const cols = stages.length === 4 ? 2 : Math.min(stages.length, 3);
     grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
-    const color = '#f2c14e';
+    const color = THEME.select;
     const modeLabelJa = this.mode === 'suspect' ? '容疑者' : 'SWAT';
     const modeLabelEn = this.mode === 'suspect' ? 'Suspect' : 'SWAT';
     for (const stage of stages) {
@@ -1041,8 +1037,8 @@ export class BriefingScreen {
     const grid = document.createElement('div');
     grid.className = 'bfs-choices';
     const items: [GameMode, string, string, string][] = [
-      ['swat', t('🛡 SWAT（突入側）', '🛡 SWAT (Assaulter)'), t('隊長として部隊を指揮。人質を救出し容疑者を制圧する', 'Lead your squad, rescue hostages, and neutralize threats'), '#56c8d8'],
-      ['suspect', t('🔒 容疑者（籠城側）', '🔒 Suspect (Defender)'), t('立てこもり犯として突入してくる SWAT をしのぐ', 'Hold out against an incoming SWAT tactical raid'), '#ff7b7b'],
+      ['swat', t('🛡 SWAT（突入側）', '🛡 SWAT (Assaulter)'), t('隊長として部隊を指揮。人質を救出し容疑者を制圧する', 'Lead your squad, rescue hostages, and neutralize threats'), THEME.select],
+      ['suspect', t('🔒 容疑者（籠城側）', '🔒 Suspect (Defender)'), t('立てこもり犯として突入してくる SWAT をしのぐ', 'Hold out against an incoming SWAT tactical raid'), THEME.select],
     ];
     const suspectUnlocked = isSuspectModeUnlocked();
     for (const [m, name, descText, color] of items) {

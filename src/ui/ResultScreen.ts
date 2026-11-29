@@ -14,19 +14,14 @@ import { UnlockShowcase } from './UnlockShowcase';
 import { buildSeedShareUrl, copyToClipboard, KOFI_URL, type SeedShareInfo } from './shareLinks';
 import { createFavoriteButton } from './favoriteButton';
 import type { FirstClearMemorial } from '../rules/SeedFavorites';
+import { THEME } from './theme';
 
-/**
- * 色の役割（画面内で意味を混ぜない）:
- * - モード色: 主ボタン・モードタグ・選択中の広さ・成功タイトル（ブリーフィングの開始ボタンと同じ）
- * - 金: 報酬のみ（RANK・LEVEL UP・解放・初クリア記念）
- * - 赤 / 緑: 失敗・減点 / 加点・XP
- * - それ以外は中立（濃紺 + 枠）
- */
+/** 色の役割は全画面共通（src/ui/theme.ts）。主ボタン・選択中は黄、モード色はタグのみ */
 const ROLE = {
-  mode: { swat: '#56c8d8', suspect: '#ff7b7b' } as Record<GameMode, string>,
-  reward: '#ffd24d',
-  bad: '#ff6b6b',
-  good: '#8fe38f',
+  mode: THEME.modeTag as Record<GameMode, string>,
+  reward: THEME.reward,
+  bad: THEME.bad,
+  good: THEME.good,
 } as const;
 
 const STYLE_ID = 'result-screen-style';
@@ -53,21 +48,20 @@ const CSS = `
 .rs-details summary{cursor:pointer;font:bold 13.5px sans-serif;color:#9fb2c6;padding:2px 0}
 .rs-details summary:hover{color:#dce6f2}
 .rs-entry{display:flex;justify-content:space-between;gap:16px;font-size:13px;padding:1px 0}
-.rs-primary{--accent:${ROLE.mode.swat};width:100%;display:flex;align-items:center;justify-content:center;gap:10px;padding:13px;border:none;border-radius:10px;cursor:pointer;font:900 18px sans-serif;letter-spacing:.05em;color:#0a121a;background:var(--accent);box-shadow:0 0 18px color-mix(in srgb,var(--accent) 35%,transparent);transition:filter .12s}
+.rs-primary{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;padding:13px;border:none;border-radius:10px;cursor:pointer;font:900 18px sans-serif;letter-spacing:.05em;color:${THEME.ctaText};background:${THEME.ctaBg};box-shadow:${THEME.ctaGlow};transition:filter .12s}
 .rs-primary:hover{filter:brightness(1.08)}
 .rs-primary:focus-visible{outline:2px solid #fff;outline-offset:2px}
-.rs-primary.neutral{background:#22344a;color:#f4f8fc;border:2px solid #7fb4ec;box-shadow:none;padding:11px}
 .rs-primary .rs-dest{font:bold 13px sans-serif;opacity:.75}
 .rs-row{display:flex;gap:8px}
 .rs-btn{flex:1;min-width:0;white-space:nowrap;display:flex;align-items:center;justify-content:center;gap:8px;padding:9px 10px;border-radius:8px;cursor:pointer;font:bold 13.5px sans-serif;color:#dce6f2;background:rgba(25,37,52,.9);border:1px solid #3c526b;transition:background .12s,border-color .12s}
 .rs-btn:hover{background:#213248;border-color:#7fb4ec}
 .rs-btn:focus-visible,.rs-chip:focus-visible,.rs-mini:focus-visible{outline:2px solid #7fb4ec;outline-offset:2px}
 .rs-kbd{font:bold 10.5px monospace;letter-spacing:.08em;padding:1px 6px;border-radius:4px;border:1px solid rgba(10,18,26,.4);background:rgba(10,18,26,.16)}
-.rs-btn .rs-kbd,.rs-primary.neutral .rs-kbd{border-color:rgba(255,255,255,.2);background:rgba(255,255,255,.06);color:#9fb2c6}
+.rs-btn .rs-kbd{border-color:rgba(255,255,255,.2);background:rgba(255,255,255,.06);color:#9fb2c6}
 .rs-sizes{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:#9fb2c6}
-.rs-chip{--accent:${ROLE.mode.swat};padding:3px 11px;border-radius:999px;cursor:pointer;font:bold 12px sans-serif;color:#cfe0f0;background:rgba(25,37,52,.9);border:1px solid #3c526b}
+.rs-chip{padding:3px 11px;border-radius:999px;cursor:pointer;font:bold 12px sans-serif;color:#cfe0f0;background:rgba(25,37,52,.9);border:1px solid #3c526b}
 .rs-chip:hover{border-color:#7fb4ec}
-.rs-chip[aria-pressed="true"]{color:#0a121a;background:var(--accent);border-color:var(--accent)}
+.rs-chip[aria-pressed="true"]{color:#0a121a;background:${THEME.select};border-color:${THEME.select}}
 .rs-chip:disabled{opacity:.5;border-style:dashed;cursor:not-allowed}
 .rs-utils{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .rs-mini{padding:4px 9px;border-radius:6px;cursor:pointer;font:12px sans-serif;color:#cfe2f5;background:rgba(25,37,52,.7);border:1px solid #34495f;text-decoration:none}
@@ -216,7 +210,6 @@ export class ResultScreen {
       document.head.appendChild(style);
     }
     const mode = this.options?.mode ?? 'swat';
-    const accent = ROLE.mode[mode];
     const b = this.roe.board;
 
     const overlay = el('div', 'rs-overlay');
@@ -228,7 +221,7 @@ export class ResultScreen {
 
     // ---- 結果 ----
     const title = el('div', 'rs-title', report ? report.title : failed ? 'MISSION FAILED' : 'MISSION COMPLETE');
-    title.style.color = failed ? ROLE.bad : accent;
+    title.style.color = failed ? ROLE.bad : '#f4f8fc';
     body.appendChild(title);
 
     const subText = report
@@ -355,11 +348,9 @@ export class ResultScreen {
       row.appendChild(mkBtn('rs-btn', t('同じ現場をリトライ', 'Retry Same Map'), ['R'], this.retry, 'retry'));
     } else {
       this.primaryAction = this.retry;
-      // 失敗時の主ボタンは中立色（「失敗＝赤」とモード色の主ボタンが並んで紛らわしくならないように）
-      primary = mkBtn(failed ? 'rs-primary neutral' : 'rs-primary', t('リトライ', 'Retry'), ['ENTER', 'R'], this.retry, 'retry');
+      primary = mkBtn('rs-primary', t('リトライ', 'Retry'), ['ENTER', 'R'], this.retry, 'retry');
       if (onNextMap) row.appendChild(mkBtn('rs-btn', t('▶ 別の現場へ', '▶ Another Scene'), ['N'], goNext, 'next-map', true));
     }
-    primary.style.setProperty('--accent', accent);
     footer.appendChild(primary);
     const onBackToTitle = this.options?.onBackToTitle;
     if (onBackToTitle) row.appendChild(mkBtn('rs-btn', t('タイトルへ', 'Title'), [], onBackToTitle, 'title'));
@@ -381,7 +372,6 @@ export class ResultScreen {
         chip.type = 'button';
         chip.dataset.stageId = st.id;
         chip.disabled = locked;
-        chip.style.setProperty('--accent', accent);
         chip.title = locked
           ? t(`${mode === 'suspect' ? '容疑者' : 'SWAT'} Lv.${getStageUnlockLevel(st.id, mode)} で解放`, `Unlocks at ${mode === 'suspect' ? 'Suspect' : 'SWAT'} Lv.${getStageUnlockLevel(st.id, mode)}`)
           : tStageDesc(st.id, st.description ?? st.name);
@@ -497,7 +487,7 @@ export class ResultScreen {
     const track = el('div');
     track.style.cssText = 'height:8px;background:rgba(255,255,255,.1);border-radius:4px;overflow:hidden';
     const fill = el('div');
-    fill.style.cssText = `height:100%;width:0%;background:${accent};border-radius:4px`;
+    fill.style.cssText = `height:100%;width:0%;background:${THEME.xpBar};border-radius:4px`;
     track.appendChild(fill);
     box.appendChild(track);
 
