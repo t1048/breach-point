@@ -247,7 +247,6 @@ class App {
   /** SWAT モード: 突入と同時に停電させる（交渉の突入プラン） */
   private breachBlackout = false;
   /** 容疑者モード: SWAT が突入と同時に電源を落とす確率（交渉で決まる） */
-  private swatBlackoutChance = 0.3;
   /** スローフォンの盗聴器を仕掛けた部屋（SWAT モード） */
   private bugRoom: RoomDef | null = null;
   private readonly rooms: readonly RoomDef[];
@@ -654,11 +653,7 @@ class App {
         this.interaction,
         (report, failed) => this.endMission(failed, report),
         // 突入開始の瞬間に、仲間の容疑者へ消耗による士気ペナルティを 1 回だけ適用する
-        // （SWAT が交渉の状況しだいで突入と同時に電源を落とす）
-        () => {
-          this.applySiegeMorale();
-          this.maybeSwatBreachBlackout();
-        },
+        () => this.applySiegeMorale(),
       );
       const sm = this.suspectMission;
       this.allyDirector = new SuspectAllyDirector({
@@ -725,6 +720,12 @@ class App {
       this.swatTeam.attachBarricades(this.fortify);
       this.fortify.attachReceiver(this.swatTeam);
       const team = this.swatTeam;
+      // 交渉が始まる時点で、SWAT が建物の電気をすでに止めているかを一度だけ決める
+      // （言語切替で交渉画面を作り直しても引き直さない。突入の瞬間に隠れて止めることはしない）
+      if (Math.random() < this.siegeCfg.powerPreCutChance) {
+        this.power.setUtility(false, 'negotiation');
+        this.siegeFatigue = Math.min(100, this.siegeFatigue + this.siegeCfg.powerCutFatigue);
+      }
       this.makeNegotiation = () => new NegotiationPhase(
         document.body,
         buildSuspectNegotiation({
@@ -754,11 +755,9 @@ class App {
           siegeHour: () => this.siegeCfg.startHour,
           fatigueTier: () => fatigueTier(this.siegeFatigue, this.siegeCfg.player.tiers),
           markScouted: () => team.setScouted(true),
+          powerCutFatigue: () => this.siegeCfg.powerCutFatigue,
           unlockedCards: getSuspectUnlocks().negotiationCards,
           power: this.negotiationPower(),
-          setBreachBlackoutChance: (p) => {
-            this.swatBlackoutChance = p;
-          },
         }),
         () => this.startMission(),
       );
@@ -839,6 +838,7 @@ class App {
       const kit = this.medkit;
       this.hud.medkitProvider = () => kit.count;
     }
+    if (suspect) this.wireFatigueSymptoms();
     // 停電・暗視装置・ライトの状態（上部中央。プレイ中だけ表示）
     this.powerChip.style.cssText =
       `position:fixed;top:${suspect ? 98 : 12}px;left:50%;transform:translateX(-50%);z-index:5;pointer-events:none;display:none;` +
@@ -1033,6 +1033,52 @@ class App {
         s.applyFatigueMorale(ai.moraleDelta);
       }
     }
+  }
+
+  /**
+   * 容疑者モード: 消耗の症状を HUD・音・字幕につなぐ。
+   * 字幕は症状ごとに最初の 1 回だけ説明し、以降は音（息づかい・弾倉の音）だけで知らせる。
+   */
+  private wireFatigueSymptoms(): void {
+    const tiers = this.siegeCfg.player.tiers;
+    this.hud.fatigueProvider = () => ({
+      value: this.siegeFatigue,
+      tier: fatigueTier(this.siegeFatigue, tiers),
+      winded: this.player.isWinded,
+      breath: this.player.breathLevel,
+    });
+    const explained = new Set<string>();
+    const explainOnce = (key: string, ja: string, en: string): void => {
+      if (explained.has(key)) return;
+      explained.add(key);
+      this.subtitle.show(t(ja, en), 2.6);
+    };
+    this.player.onFatigueCue = (cue, strength) => {
+      if (cue === 'breath') {
+        this.audio.playBreath(strength);
+      } else if (cue === 'winded') {
+        this.audio.playBreath(1);
+        explainOnce(
+          'winded',
+          '息が切れた……。息が整うまで走れない（消耗が高いほど早く切れる）',
+          "You're out of breath... You can't run until you catch it (the more worn out, the sooner it happens).",
+        );
+      } else {
+        explainOnce(
+          'tremor',
+          '手が震えて照準がずれた。消耗が高いほど頻繁に起きる',
+          'Your hands shook and your aim drifted. Happens more the more worn out you are.',
+        );
+      }
+    };
+    this.weapons.onReloadFumble = () => {
+      this.audio.playReload('fumble');
+      explainOnce(
+        'fumble',
+        '手が震えて弾倉を取り落としかけた。装填が遅れる',
+        'Your shaking hands nearly dropped the magazine. The reload takes longer.',
+      );
+    };
   }
 
   /** 容疑者モードの突入開始の瞬間: 仲間の容疑者へ消耗による士気ペナルティ（1 体 1 回） */
@@ -1507,11 +1553,6 @@ class App {
     this.powerChip.textContent = text;
     this.powerChip.style.display = text ? 'block' : 'none';
     this.powerChip.style.color = dark ? '#ffd24d' : '#c7d6e6';
-  }
-
-  /** 容疑者モードの突入開始: 交渉で決まった確率で、SWAT が突入と同時に電源を落とす */
-  private maybeSwatBreachBlackout(): void {
-    if (this.power.utility && Math.random() < this.swatBlackoutChance) this.power.setUtility(false, 'breach');
   }
 
   /**

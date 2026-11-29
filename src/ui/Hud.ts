@@ -48,6 +48,9 @@ const STYLE = `
 .cqb-hud .ally-stat{color:#a8c0d8;font-size:11px;margin-left:auto;white-space:nowrap}
 .cqb-hud .player-bar{display:flex;align-items:center;gap:12px;padding:7px 11px;background:rgba(10,16,24,.76);border:1px solid rgba(110,145,180,.38);border-radius:5px;font-family:monospace}
 .cqb-hud .hp-wrap{display:flex;align-items:center;gap:7px}
+.cqb-hud .fatigue-chip{font-weight:bold;white-space:nowrap}
+.cqb-hud .fatigue-chip.winded{animation:cqb-fatigue-pulse .75s ease-in-out infinite}
+@keyframes cqb-fatigue-pulse{50%{opacity:.45}}
 .cqb-hud .hp-track{width:96px;height:8px;background:#1d2732;border-radius:3px;overflow:hidden}
 .cqb-hud .hp-fill{height:100%;background:#5cd67d;transition:width 0.08s}
 .cqb-hud .radio{position:absolute;right:16px;bottom:84px;max-width:340px;display:flex;flex-direction:column;align-items:flex-end;gap:4px}
@@ -227,6 +230,10 @@ export class Hud {
   toolLabel: (() => string | null) | null = null;
   /** 救急キットの所持数（容疑者モードだけ main が設定） */
   medkitProvider: (() => number) | null = null;
+  /** 籠城の消耗（容疑者モードだけ main が設定。未設定なら表示しない） */
+  fatigueProvider: (() => { value: number; tier: 0 | 1 | 2; winded: boolean; breath: number }) | null = null;
+  private readonly fatigueEl = document.createElement('span');
+  private lastFatigueText = '';
   /** 容疑者の警戒度（SWAT モードのみ）。value 0〜100、tier 0〜4、threat=人質処刑の脅迫中 */
   alertProvider: (() => { value: number; tier: number; threat: boolean } | null) | null = null;
   /** 進行度による装備/機能ロック状態（SWAT モードのみ） */
@@ -266,6 +273,12 @@ export class Hud {
   private displaySpreadDeg = 0;
   private lastAmmoText = '';
   private lastStatusText = '';
+  /** 消耗の段階ごとのアイコン・名前・色 */
+  private static readonly FATIGUE_TIERS = [
+    { icon: '💧', ja: '軽い消耗', en: 'WORN', color: '#5cd67d' },
+    { icon: '😓', ja: '疲労', en: 'TIRED', color: '#f2c14e' },
+    { icon: '🥵', ja: '限界', en: 'EXHAUSTED', color: '#ff5555' },
+  ] as const;
   private lastHp = '';
   private lastInteractKey = '';
   private lastMissionKey = '';
@@ -359,7 +372,9 @@ export class Hud {
     hpTrack.appendChild(this.hpFillEl);
     this.hpTextEl.style.fontWeight = 'bold';
     hpWrap.append(this.hpTextEl, hpTrack);
-    playerBar.append(hpWrap, this.stanceEl);
+    this.fatigueEl.className = 'fatigue-chip';
+    this.fatigueEl.style.display = 'none';
+    playerBar.append(hpWrap, this.stanceEl, this.fatigueEl);
     bottomLeft.append(this.rosterEl, playerBar);
 
     this.topRightSlot.className = 'top-right';
@@ -640,6 +655,7 @@ export class Hud {
       this.lastStatusText = statusText;
       this.stanceEl.textContent = statusText;
     }
+    this.updateFatigueChip();
 
     // 分隊ロスター（永続 DOM 行をインプレース更新）
     if (this.squad) {
@@ -1008,6 +1024,26 @@ export class Hud {
       this.lastObjSubHint = subHint;
       if (subHint) this.objSubHintEl.textContent = subHint;
     }
+  }
+
+  /** 消耗のチップ: 段階のアイコンと名前・値。息が減っていれば残り、息切れ中は点滅 */
+  private updateFatigueChip(): void {
+    const f = this.fatigueProvider?.() ?? null;
+    let text = '';
+    if (f) {
+      const tier = Hud.FATIGUE_TIERS[f.tier];
+      text = `${tier.icon} ${t(tier.ja, tier.en)} ${Math.round(f.value)}`;
+      if (f.winded) text += t(' ・ 息切れ', ' · WINDED');
+      else if (f.breath < 0.99) text += t(` ・ 息 ${Math.round(f.breath * 100)}%`, ` · BREATH ${Math.round(f.breath * 100)}%`);
+      if (text !== this.lastFatigueText) {
+        this.fatigueEl.style.color = tier.color;
+        this.fatigueEl.classList.toggle('winded', f.winded);
+      }
+    }
+    if (text === this.lastFatigueText) return;
+    this.lastFatigueText = text;
+    this.fatigueEl.textContent = text;
+    this.fatigueEl.style.display = text ? '' : 'none';
   }
 
   dispose(): void {

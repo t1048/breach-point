@@ -59,6 +59,19 @@ export class PlayerController {
   private swayPhase = 0;
   /** 籠城の消耗の効果（容疑者モードだけ main が設定。SWAT モードは常に既定＝効果なし） */
   private fatigue: PlayerFatigueEffects = { ...NO_PLAYER_FATIGUE };
+  /** 息（0..1）。消耗があると走るほど減り、尽きると息が整うまで走れない */
+  private breath = 1;
+  private winded = false;
+  private breathCueTimer = 0;
+  /** 手の震えの残り時間（秒）とずれる向き */
+  private tremorLeft = 0;
+  private tremorDirX = 0;
+  private tremorDirY = 0;
+  /**
+   * 消耗の症状が出たときの合図（main が音・字幕を出す）。
+   * tremor = 手の震え、winded = 息が切れた、breath = 荒い息づかい（strength 0..1）
+   */
+  onFatigueCue: ((cue: 'tremor' | 'winded' | 'breath', strength: number) => void) | null = null;
   /** 直近の被弾が頭部だったか（HUD/テスト用） */
   lastHitHead = false;
 
@@ -185,6 +198,24 @@ export class PlayerController {
   /** 消耗による装填時間の倍率 */
   get reloadTimeMul(): number {
     return this.fatigue.reloadMul;
+  }
+
+  /** 消耗で装填にもたつく確率と、延びる秒数 */
+  get reloadFumbleChance(): number {
+    return this.fatigue.fumbleChance;
+  }
+  get reloadFumbleAddSec(): number {
+    return this.fatigue.fumbleAddSec;
+  }
+
+  /** 息切れして走れない */
+  get isWinded(): boolean {
+    return this.winded;
+  }
+
+  /** 息の残り（0..1） */
+  get breathLevel(): number {
+    return this.breath;
   }
 
   /** 現在の肩代わり率。耐久残量に比例して absorb → minAbsorb へ劣化する */
@@ -327,6 +358,8 @@ export class PlayerController {
     const len = Math.hypot(fwd, right);
     // 外部要因で移動不可（ドア下ワンド展開中など）のときは歩行扱いにせず足音も出さない
     this.moving = len > 0 && this.externalMoveScale > 0;
+    this.updateFatigueSymptoms(dt, this.moving && this.mode === 'run');
+    if (this.winded && this.mode === 'run') this.mode = 'quiet';
     if (this.moving) {
       const speed = cfg.speeds[this.mode] * this.speedMultiplier * this.externalMoveScale * this.woundSpeedMul * armorWeight.speedMul * this.fatigue.speedMul;
       const sin = Math.sin(this.yaw);
@@ -606,11 +639,65 @@ export class PlayerController {
     }
   }
 
+  /**
+   * 消耗の症状（容疑者モードだけ。効果が既定値なら何も起きない）。
+   * - 息: 走ると減り、尽きると息が整う（breathResumeAt）まで走れない。その間は荒い息づかいが聞こえる
+   * - 手の震え: ときどき照準そのものが勝手にずれる（撃つ向きも変わるので、手で戻す必要がある）
+   */
+  private updateFatigueSymptoms(dt: number, running: boolean): void {
+    const f = this.fatigue;
+    if (running && f.breathDrainPerSec > 0) {
+      this.breath = Math.max(0, this.breath - f.breathDrainPerSec * dt);
+      if (this.breath <= 0 && !this.winded) {
+        this.winded = true;
+        this.breathCueTimer = 0.75;
+        this.onFatigueCue?.('winded', 1);
+      }
+    } else {
+      this.breath = Math.min(1, this.breath + f.breathRecoverPerSec * dt);
+      if (this.winded && this.breath >= f.breathResumeAt) this.winded = false;
+    }
+    // 息切れ中か、息が残り少ないまま走っている間は息づかいが聞こえる
+    if (this.winded || (running && f.breathDrainPerSec > 0 && this.breath < 0.35)) {
+      this.breathCueTimer -= dt;
+      if (this.breathCueTimer <= 0) {
+        this.breathCueTimer = this.winded ? 0.75 : 1.0;
+        this.onFatigueCue?.('breath', this.winded ? 1 : 0.6);
+      }
+    } else {
+      this.breathCueTimer = 0;
+    }
+
+    if (this.tremorLeft > 0) {
+      // 正弦の山の速さでずらし、震え 1 回で合計 tremorDeg ずれる
+      const T = f.tremorSec;
+      const step = Math.min(dt, this.tremorLeft);
+      const tMid = T - this.tremorLeft + step / 2;
+      const d = f.tremorDeg * DEG2RAD * (Math.PI / (2 * T)) * Math.sin((Math.PI * tMid) / T) * step;
+      if (!this.lookSink) {
+        const maxPitch = this.config.maxPitchDeg * DEG2RAD;
+        this.yaw += this.tremorDirX * d;
+        this.pitch = Math.max(-maxPitch, Math.min(maxPitch, this.pitch + this.tremorDirY * d));
+      }
+      this.tremorLeft -= step;
+    } else if (f.tremorPerSec > 0 && f.tremorSec > 0 && Math.random() < f.tremorPerSec * dt) {
+      const a = Math.random() * Math.PI * 2;
+      this.tremorDirX = Math.cos(a);
+      this.tremorDirY = Math.sin(a) * 0.6;
+      this.tremorLeft = f.tremorSec;
+      this.onFatigueCue?.('tremor', 1);
+    }
+  }
+
   private applyCamera(): void {
     this.camera.position.copy(this.getEyePosition(this.eyeWorld));
     const roll = -this.leanAmount * this.config.lean.maxRollDeg * DEG2RAD; // 右リーンで右へ傾く
     const lv = this.woundLevel;
-    const ampDeg = (lv > 0 ? this.config.wounds.swayDeg[lv - 1]! : 0) + this.fatigue.swayDeg;
+    const ampDeg =
+      (lv > 0 ? this.config.wounds.swayDeg[lv - 1]! : 0) +
+      this.fatigue.swayDeg +
+      (this.tremorLeft > 0 ? this.fatigue.tremorDeg * 0.12 : 0) +
+      (this.winded ? 0.25 : 0);
     if (ampDeg > 0) {
       // 負傷・消耗中は視点が呼吸・脈動でふらつく（視点そのものは変えず、カメラのみ揺らす）
       const amp = ampDeg * DEG2RAD;

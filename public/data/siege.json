@@ -2,12 +2,18 @@
   "startFatigue": 55,
   "supplyFatigue": 15,
   "startHour": 6,
+  "powerPreCutChance": 0.35,
+  "powerCutFatigue": 10,
   "player": {
     "tiers": [50, 75],
-    "swayDeg": [0.10, 0.22],
-    "spreadAddDeg": [0.4, 0.9],
-    "reloadMul": [1.15, 1.3],
-    "speedMul": [1.0, 0.92]
+    "swayDegAt100": 0.3,
+    "spreadAddDegAt100": 1.2,
+    "reloadMulAt100": 1.35,
+    "speedMulAt100": 0.88,
+    "symptomStartAt": 30,
+    "tremor": { "perSecAt100": 0.15, "deg": 1.8, "sec": 0.8 },
+    "breath": { "runSecAt100": 7, "recoverSec": 5, "resumeAt": 0.6 },
+    "fumble": { "chanceAt100": 0.45, "addSec": 0.9 }
   },
   "ai": {
     "spreadMulPerNorm": 0.3,

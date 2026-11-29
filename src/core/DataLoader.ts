@@ -1474,12 +1474,18 @@ export const DEFAULT_SIEGE: SiegeConfig = {
   startFatigue: 55,
   supplyFatigue: 15,
   startHour: 6,
+  powerPreCutChance: 0.35,
+  powerCutFatigue: 10,
   player: {
     tiers: [50, 75],
-    swayDeg: [0.1, 0.22],
-    spreadAddDeg: [0.4, 0.9],
-    reloadMul: [1.15, 1.3],
-    speedMul: [1.0, 0.92],
+    swayDegAt100: 0.3,
+    spreadAddDegAt100: 1.2,
+    reloadMulAt100: 1.35,
+    speedMulAt100: 0.88,
+    symptomStartAt: 30,
+    tremor: { perSecAt100: 0.15, deg: 1.8, sec: 0.8 },
+    breath: { runSecAt100: 7, recoverSec: 5, resumeAt: 0.6 },
+    fumble: { chanceAt100: 0.45, addSec: 0.9 },
   },
   ai: { spreadMulPerNorm: 0.3, reactionAddSecAt100: 0.27, moralePenaltyAt100: 20 },
 };
@@ -1494,15 +1500,37 @@ export function validateSiege(raw: unknown, source = 'siege'): SiegeConfig {
   if (supplyFatigue > startFatigue) r.fail('supplyFatigue', 'supplyFatigue は startFatigue 以下である必要があります');
   const startHour = r.numOr(o, 'startHour', '', d.startHour, 1, 72);
   if (!Number.isInteger(startHour)) r.fail('startHour', '整数が必要です');
+  const powerPreCutChance = r.numOr(o, 'powerPreCutChance', '', d.powerPreCutChance, 0, 1);
+  const powerCutFatigue = r.numOr(o, 'powerCutFatigue', '', d.powerCutFatigue, 0, 100);
   const po = o.player === undefined ? {} : r.obj(o.player, 'player');
   const tiers = r.tupleOr(po, 'tiers', 'player', d.player.tiers, 0, 100);
   if (tiers[0] > tiers[1]) r.fail('player.tiers', 'tiers[0] は tiers[1] 以下である必要があります');
+  const dp = d.player;
+  const sub = (key: string): Record<string, unknown> => (po[key] === undefined ? {} : r.obj(po[key], `player.${key}`));
+  const tr = sub('tremor');
+  const br = sub('breath');
+  const fu = sub('fumble');
   const player: SiegePlayerFatigue = {
     tiers,
-    swayDeg: r.tupleOr(po, 'swayDeg', 'player', d.player.swayDeg, 0, 5),
-    spreadAddDeg: r.tupleOr(po, 'spreadAddDeg', 'player', d.player.spreadAddDeg, 0, 10),
-    reloadMul: r.tupleOr(po, 'reloadMul', 'player', d.player.reloadMul, 1, 3),
-    speedMul: r.tupleOr(po, 'speedMul', 'player', d.player.speedMul, 0.3, 1),
+    swayDegAt100: r.numOr(po, 'swayDegAt100', 'player', dp.swayDegAt100, 0, 5),
+    spreadAddDegAt100: r.numOr(po, 'spreadAddDegAt100', 'player', dp.spreadAddDegAt100, 0, 10),
+    reloadMulAt100: r.numOr(po, 'reloadMulAt100', 'player', dp.reloadMulAt100, 1, 3),
+    speedMulAt100: r.numOr(po, 'speedMulAt100', 'player', dp.speedMulAt100, 0.3, 1),
+    symptomStartAt: r.numOr(po, 'symptomStartAt', 'player', dp.symptomStartAt, 0, 99),
+    tremor: {
+      perSecAt100: r.numOr(tr, 'perSecAt100', 'player.tremor', dp.tremor.perSecAt100, 0, 5),
+      deg: r.numOr(tr, 'deg', 'player.tremor', dp.tremor.deg, 0, 15),
+      sec: r.numOr(tr, 'sec', 'player.tremor', dp.tremor.sec, 0.05, 5),
+    },
+    breath: {
+      runSecAt100: r.numOr(br, 'runSecAt100', 'player.breath', dp.breath.runSecAt100, 0.5, 120),
+      recoverSec: r.numOr(br, 'recoverSec', 'player.breath', dp.breath.recoverSec, 0.5, 60),
+      resumeAt: r.numOr(br, 'resumeAt', 'player.breath', dp.breath.resumeAt, 0.05, 1),
+    },
+    fumble: {
+      chanceAt100: r.numOr(fu, 'chanceAt100', 'player.fumble', dp.fumble.chanceAt100, 0, 1),
+      addSec: r.numOr(fu, 'addSec', 'player.fumble', dp.fumble.addSec, 0, 5),
+    },
   };
   const ao = o.ai === undefined ? {} : r.obj(o.ai, 'ai');
   const ai: SiegeAiFatigue = {
@@ -1510,7 +1538,7 @@ export function validateSiege(raw: unknown, source = 'siege'): SiegeConfig {
     reactionAddSecAt100: r.numOr(ao, 'reactionAddSecAt100', 'ai', d.ai.reactionAddSecAt100, 0, 2),
     moralePenaltyAt100: r.numOr(ao, 'moralePenaltyAt100', 'ai', d.ai.moralePenaltyAt100, 0, 100),
   };
-  return { startFatigue, supplyFatigue, startHour, player, ai };
+  return { startFatigue, supplyFatigue, startHour, powerPreCutChance, powerCutFatigue, player, ai };
 }
 
 function readCombat(r: Reader, e: Record<string, unknown>, p: string, required: boolean): CombatParams | undefined {
