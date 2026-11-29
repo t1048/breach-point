@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { createGameEventBus } from '../../src/core/events';
-import { TearGas, computeGasDensityAt, GAS_CLOUD_DURATION } from '../../src/weapons/TearGas';
+import { TearGas, computeGasDensityAt, gasViewScaleForNvg, GAS_CLOUD_DURATION } from '../../src/weapons/TearGas';
 import { TearGasEffect } from '../../src/player/TearGasEffect';
 import { PepperEffect } from '../../src/player/PepperEffect';
 import { WeaponSystem } from '../../src/weapons/WeaponSystem';
@@ -434,5 +434,32 @@ describe('F10 — Tear Gas (CS Gas) & Anti-Camping', () => {
     }
     expect(throwFrom).not.toHaveBeenCalled();
     team.dispose();
+  });
+});
+
+describe('gasViewScaleForNvg（暗視越しのガス雲）', () => {
+  it('暗視を外しているときは素の見え方', () => {
+    expect(gasViewScaleForNvg(0, 14, 0.45, 0.45)).toEqual({ color: 1, opacity: 1 });
+  });
+
+  it('暗闇の高ゲインでは増幅後も白飛びしない明るさまで色を絞り、不透明度も下げる', () => {
+    const v = gasViewScaleForNvg(1, 14, 0.45, 0.45);
+    // 増幅管の飽和式を通した後の明るさが haze 程度に収まる
+    const x = 0.44 * v.color * 14;
+    expect(x / (1 + 0.9 * x)).toBeCloseTo(0.45, 2);
+    expect(v.color).toBeLessThan(0.2);
+    expect(v.opacity).toBeCloseTo(0.45, 5);
+  });
+
+  it('明るい場所の低ゲインではほぼ素の色のまま', () => {
+    expect(gasViewScaleForNvg(1, 1.3, 0.6, 0.6).color).toBeGreaterThan(0.9);
+  });
+
+  it('装着の上げ下げ中は補間される', () => {
+    const half = gasViewScaleForNvg(0.5, 14, 0.45, 0.45);
+    const full = gasViewScaleForNvg(1, 14, 0.45, 0.45);
+    expect(half.color).toBeGreaterThan(full.color);
+    expect(half.color).toBeLessThan(1);
+    expect(half.opacity).toBeCloseTo(0.725, 5);
   });
 });
