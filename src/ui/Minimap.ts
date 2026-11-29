@@ -3,6 +3,7 @@ import type { BoxDef, MapData } from '../core/types';
 import type { PlayerController } from '../player/PlayerController';
 import type { DoorStage, DoorSystem } from '../world/Door';
 import { getLocale, t, tRoomName } from '../core/i18n';
+import { detectMapArchOpenings, type ArchDef } from '../world/archOpenings';
 
 const DEG2RAD = Math.PI / 180;
 const MAX_DT = 0.05;
@@ -310,6 +311,22 @@ function computeFullScaleTransform(map: MapData, scale: number, pad: number): Pl
   };
 }
 
+/** アーチ開口の真上にある垂れ壁（まぐさ）か。間取り図では開口を塞いで見えるので描かない */
+function isArchLintel(wall: BoxDef, arches: readonly ArchDef[]): boolean {
+  if (arches.length === 0) return false;
+  const rad = (wall.yaw ?? 0) * DEG2RAD;
+  const c = Math.abs(Math.cos(rad));
+  const sn = Math.abs(Math.sin(rad));
+  const hx = (wall.width * c + wall.depth * sn) / 2;
+  const hz = (wall.width * sn + wall.depth * c) / 2;
+  const base = wall.y ?? 0;
+  for (const a of arches) {
+    if (base < (a.y ?? 0) + 1.5) continue;
+    if (Math.abs(a.x - wall.x) <= hx + 0.05 && Math.abs(a.z - wall.z) <= hz + 0.05) return true;
+  }
+  return false;
+}
+
 function drawRotatedBox(
   ctx: CanvasRenderingContext2D,
   box: BoxDef,
@@ -386,6 +403,27 @@ function drawStaticFloorPlan(
   ctx.stroke();
   ctx.restore();
 
+  // ドアなしのアーチ開口（壁・部屋枠を描かず点線だけでつなぐ）
+  const arches = detectMapArchOpenings(map).filter(
+    (a) => options.floorY === undefined || Math.abs((a.y ?? 0) - options.floorY) <= 1.4,
+  );
+  /** アーチ開口部を除いた領域へクリップする（部屋枠線が開口を横切らないように） */
+  const clipOutArches = (): void => {
+    if (arches.length === 0) return;
+    ctx.beginPath();
+    ctx.rect(0, 0, cw, ch);
+    for (const a of arches) {
+      const along = (a.width * scale) / 2;
+      const across = Math.max(3, scale * 0.3);
+      const cx = toX(a.x);
+      const cy = toY(a.z);
+      // yaw 0 = 開口が X 方向、90 = Z 方向
+      if (Math.abs(Math.sin(a.yaw * DEG2RAD)) < 0.5) ctx.rect(cx - along, cy - across, along * 2, across * 2);
+      else ctx.rect(cx - across, cy - along, across * 2, along * 2);
+    }
+    ctx.clip('evenodd');
+  };
+
   // 部屋（屋内外を明確に区別）
   map.rooms.forEach((room, idx) => {
     if (options.floorY !== undefined && Math.abs((room.floorY ?? 0) - options.floorY) > 1.3) return;
@@ -396,6 +434,7 @@ function drawStaticFloorPlan(
     ctx.fillStyle = room.outdoor ? 'rgba(42, 66, 56, 0.20)' : (ROOM_TINTS[idx % ROOM_TINTS.length] ?? ROOM_TINTS[0]);
     ctx.fillRect(rx, ry, rw, rh);
     ctx.save();
+    clipOutArches();
     if (room.outdoor) ctx.setLineDash([3, 3]);
     ctx.strokeStyle = room.outdoor ? 'rgba(110, 165, 130, 0.22)' : 'rgba(130, 165, 200, 0.16)';
     ctx.lineWidth = 1;
@@ -446,7 +485,28 @@ function drawStaticFloorPlan(
   // 壁
   for (const wall of map.walls) {
     if (!boxNearFloor(wall, options.floorY)) continue;
+    if (isArchLintel(wall, arches)) continue;
     drawRotatedBox(ctx, wall, toX, toY, scale, '#9db2c8');
+  }
+
+  if (arches.length > 0) {
+    ctx.save();
+    ctx.strokeStyle = '#e8f0fa';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = compact ? 1.4 : 2;
+    const dash = Math.max(1, scale * 0.06);
+    const gap = Math.max(3, scale * 0.22);
+    ctx.setLineDash([dash, gap]);
+    for (const a of arches) {
+      const yawRad = a.yaw * DEG2RAD;
+      const ux = Math.cos(yawRad);
+      const uz = -Math.sin(yawRad);
+      ctx.beginPath();
+      ctx.moveTo(toX(a.x - (ux * a.width) / 2), toY(a.z - (uz * a.width) / 2));
+      ctx.lineTo(toX(a.x + (ux * a.width) / 2), toY(a.z + (uz * a.width) / 2));
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   // 部屋名ラベル（壁や遮蔽の上から読みやすく描画。階層一致のみ）
