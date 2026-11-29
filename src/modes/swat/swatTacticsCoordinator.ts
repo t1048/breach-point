@@ -555,8 +555,9 @@ export class SwatTacticsCoordinator {
     const [downJa, downEn] = manDownLine(h.callsign);
     this.host.radio(speaker, downJa, downEn, true);
     // 組のリーダーが倒れたら次の序列の隊員が自動的にリーダーを引き継ぐ（leader ゲッター）。相方が全滅すれば単独行動
-    const p = this.host.d.player.position;
-    this.alertTeam({ x: p.x, y: p.y, z: p.z }, true);
+    // 撃たれた方向（被弾で知識に入っている）へ。罠などで倒れ手がかりが無ければ、倒れた場所へ
+    const est = this.host.intel.estimate();
+    this.alertTeam(est ? est.pos : { x: h.body.px, y: h.body.footY, z: h.body.pz }, true);
   }
 
   onBreach(by: SwatHunter, door: Door): void {

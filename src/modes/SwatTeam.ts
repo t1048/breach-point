@@ -763,6 +763,8 @@ export class SwatTeam implements SwatTeamHost {
       const room = this.coverage.indoorRoomAt(p.x, p.z, p.y);
       if (room) {
         this._breachIntel = { roomId: room.id, x: room.x, y: room.floorY ?? p.y, z: room.z, name: room.name };
+        // 差し入れで突入の瞬間にいた部屋が割れた: 隊の知識にも入る（その部屋への突入では閃光・ガスを使う）
+        this.intel.reportThreat({ x: room.x, y: room.floorY ?? p.y, z: room.z }, 'seen', room.id);
         const speaker = this.hunters.find((h) => h.alive);
         this.radio(
           speaker,
