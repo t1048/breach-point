@@ -365,6 +365,19 @@ export class BriefingScreen {
       item.append(dot, lbl);
       legend.appendChild(item);
     }
+    {
+      // ドアなしアーチ開口（間取り図では点線）
+      const item = document.createElement('span');
+      item.style.cssText = 'display:inline-flex;align-items:center;gap:5px';
+      const swatch = document.createElement('span');
+      swatch.style.cssText = 'display:inline-block;width:14px;height:0;border-top:2px dotted #e8f0fa';
+      const lbl = document.createElement('span');
+      lbl.textContent = suspectMode
+        ? t('ドアなし開口（板でバリケード可）', 'Doorless Archway (Can Be Barricaded)')
+        : t('ドアなし開口', 'Doorless Archway');
+      item.append(swatch, lbl);
+      legend.appendChild(item);
+    }
     mapCol.append(mapHeader, canvasWrap, legend);
 
     // 右カラム: インテル＆操作
