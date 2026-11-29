@@ -233,6 +233,36 @@ describe('cqbEntry.planEntry', () => {
       expect(segClear(l1.waypoints[i - 1]!, l1.waypoints[i]!)).toBe(true);
     }
     for (const w of l1.waypoints) expect(toPortalFrame(portal, w).u * l1.side).toBeGreaterThan(-0.05);
+    // 経由点は設計 PoD（rank1: v=1.7）より奥に入らず、実際の PoD より奥でもない
+    for (const w of l1.waypoints) {
+      expect(toPortalFrame(portal, w).v).toBeLessThanOrEqual(1.7 + 1e-9);
+      expect(toPortalFrame(portal, w).v).toBeLessThanOrEqual(pod.v + 1e-9);
+    }
+  });
+
+  it('does not detour deeper than the PoD when the door leaf reaches past it', () => {
+    // 扉板が設計 PoD（rank1: v=1.7）より奥まで塞ぐ: 回り込むには PoD より奥へ入る必要がある
+    const leafBlocks = (p: XZ): boolean => p.x > -0.8 && p.x < -0.1 && p.z < 1.9;
+    const segClear = (a: XZ, b: XZ): boolean => {
+      for (let i = 0; i <= 40; i++) {
+        const t = i / 40;
+        if (leafBlocks({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t })) return false;
+      }
+      return true;
+    };
+    const plans = planEntry(portal, room, slots4, {
+      isStandable: (p) => inRoom(p) && !leafBlocks(p),
+      reachable: segClear,
+      fallbackPods: [{ x: 0.5, y: 0, z: 1.0 }, { x: 1, y: 0, z: 2 }],
+    });
+    for (const p of plans) {
+      const designV = p.rank === 0 ? 0.9 : p.rank === 1 ? 1.7 : 1.0 + 0.6 * p.rank;
+      for (const w of p.waypoints) {
+        expect(toPortalFrame(portal, w).u * p.side).toBeGreaterThan(-0.05);
+        // 縮退時の v+0.2 許容を除き、設計 PoD より奥の経由点・PoD を作らない
+        expect(toPortalFrame(portal, w).v).toBeLessThanOrEqual(designV + 0.2 + 1e-9);
+      }
+    }
   });
 
   it('narrow room (halfL < 0.5) skips the wall waypoint for rank0', () => {
