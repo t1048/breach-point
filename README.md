@@ -2,6 +2,23 @@
 
 SWAT 4 テイストのブラウザ完結型 3D CQB タクティカル FPS（Three.js + TypeScript + Vite）。
 
+**▶ [インストール不要・ブラウザですぐ遊ぶ](https://t1048.github.io/cqb-fps/)**
+
+[![ドア脇にスタックした隊員の 1 人がしゃがんでオプティワンドをドア下に差し込み、室内の敵を映像で捉えている](docs/screenshots/stack-optiwand.webp)](https://t1048.github.io/cqb-fps/)
+
+<p align="center"><sub>ドア脇にスタックした分隊。1 人がしゃがんでオプティワンドをドア下に差し込み、室内の敵を見つける。踏み込む前に、中を見る。</sub></p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/gameplay.webp" alt="人質を盾に立てこもる武装容疑者の部屋へ踏み込む SWAT 隊員の一人称視点"></td>
+    <td width="50%"><img src="docs/screenshots/night-vision.webp" alt="停電させた建物内を暗視装置で進み、暗闇の中の容疑者を捉える"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>武装した容疑者と人質が同じ部屋に</b><br>撃つか、警告して投降させるか — 判断は交戦規定（RoE）で評価</sub></td>
+    <td align="center"><sub><b>電気を止めて暗視装置で突入</b><br>暗闇は味方にも敵にもなる</sub></td>
+  </tr>
+</table>
+
 室内クリアリング、左右リーン、段階的なドア開閉・ブリーチング、フラッシュバン、警告コール（コンプライアンス）、非致死性装備、突入前の人質交渉、部隊指示（Squad）、現行犯逮捕、そして交戦規定（RoE）に基づく評価をブラウザ上で軽量に体験できます。
 
 ---
