@@ -6,7 +6,7 @@ SWAT 4 テイストのブラウザ完結型 3D CQB タクティカル FPS（Thre
 
 [![人質を盾に立てこもる武装容疑者の部屋へ踏み込む SWAT 隊員の一人称視点](docs/screenshots/gameplay.webp)](https://t1048.github.io/cqb-fps/)
 
-<p align="center"><sub>籠城 6 時間目。武装した容疑者と人質が同じ部屋に。撃つか、警告して投降させるか — 交戦規定（RoE）が一発ごとに評価される。</sub></p>
+<p align="center"><sub>籠城 6 時間目。武装した容疑者と人質が同じ部屋に。撃つか、警告して投降させるか — その判断は交戦規定（RoE）で評価される。</sub></p>
 
 <table>
   <tr>
