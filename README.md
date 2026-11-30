@@ -4,18 +4,18 @@ SWAT 4 テイストのブラウザ完結型 3D CQB タクティカル FPS（Thre
 
 **▶ [インストール不要・ブラウザですぐ遊ぶ](https://t1048.github.io/cqb-fps/)**
 
-[![人質を盾に立てこもる武装容疑者の部屋へ踏み込む SWAT 隊員の一人称視点](docs/screenshots/gameplay.webp)](https://t1048.github.io/cqb-fps/)
+[![ドア脇にスタックした隊員の 1 人がしゃがんでオプティワンドをドア下に差し込み、室内の敵を映像で捉えている](docs/screenshots/stack-optiwand.webp)](https://t1048.github.io/cqb-fps/)
 
-<p align="center"><sub>籠城 6 時間目。武装した容疑者と人質が同じ部屋に。撃つか、警告して投降させるか — その判断は交戦規定（RoE）で評価される。</sub></p>
+<p align="center"><sub>ドア脇にスタックした分隊。1 人がしゃがんでオプティワンドをドア下に差し込み、室内の敵を見つける。踏み込む前に、中を見る。</sub></p>
 
 <table>
   <tr>
+    <td width="50%"><img src="docs/screenshots/gameplay.webp" alt="人質を盾に立てこもる武装容疑者の部屋へ踏み込む SWAT 隊員の一人称視点"></td>
     <td width="50%"><img src="docs/screenshots/night-vision.webp" alt="停電させた建物内を暗視装置で進み、暗闇の中の容疑者を捉える"></td>
-    <td width="50%"><img src="docs/screenshots/negotiation.webp" alt="突入前交渉画面。犯人の緊張・室内の消耗・信頼の段階を見ながらカードを選ぶ"></td>
   </tr>
   <tr>
+    <td align="center"><sub><b>武装した容疑者と人質が同じ部屋に</b><br>撃つか、警告して投降させるか — 判断は交戦規定（RoE）で評価</sub></td>
     <td align="center"><sub><b>電気を止めて暗視装置で突入</b><br>暗闇は味方にも敵にもなる</sub></td>
-    <td align="center"><sub><b>突入前交渉</b><br>電気・食料・医療品を材料に人質を 1 人でも多く</sub></td>
   </tr>
 </table>
 
