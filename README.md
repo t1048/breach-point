@@ -2,6 +2,23 @@
 
 SWAT 4 テイストのブラウザ完結型 3D CQB タクティカル FPS（Three.js + TypeScript + Vite）。
 
+**▶ [インストール不要・ブラウザですぐ遊ぶ](https://t1048.github.io/cqb-fps/)**
+
+[![人質を盾に立てこもる武装容疑者の部屋へ踏み込む SWAT 隊員の一人称視点](docs/screenshots/gameplay.webp)](https://t1048.github.io/cqb-fps/)
+
+<p align="center"><sub>籠城 6 時間目。武装した容疑者と人質が同じ部屋に。撃つか、警告して投降させるか — 交戦規定（RoE）が一発ごとに評価される。</sub></p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/night-vision.webp" alt="停電させた建物内を暗視装置で進み、暗闇の中の容疑者を捉える"></td>
+    <td width="50%"><img src="docs/screenshots/negotiation.webp" alt="突入前交渉画面。犯人の緊張・室内の消耗・信頼の段階を見ながらカードを選ぶ"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>電気を止めて暗視装置で突入</b><br>暗闇は味方にも敵にもなる</sub></td>
+    <td align="center"><sub><b>突入前交渉</b><br>電気・食料・医療品を材料に人質を 1 人でも多く</sub></td>
+  </tr>
+</table>
+
 室内クリアリング、左右リーン、段階的なドア開閉・ブリーチング、フラッシュバン、警告コール（コンプライアンス）、非致死性装備、突入前の人質交渉、部隊指示（Squad）、現行犯逮捕、そして交戦規定（RoE）に基づく評価をブラウザ上で軽量に体験できます。
 
 ---
