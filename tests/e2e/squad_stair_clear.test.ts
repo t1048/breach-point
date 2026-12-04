@@ -29,27 +29,41 @@ function findHouseWithStair(): { map: MapData; stair: StairMark } {
 
 function setup(allyCount = 3) {
   const { map, stair } = findHouseWithStair();
-  // 階段の手前（進入点の 2m 手前）に隊員とプレイヤーを置き、階段の中ほどを見る
+  // 階段の手前の踊り場に隊員とプレイヤーを置き、階段の中ほどを見る。階段室の寸法は実寸（幅 1m 前後・踊り場 2m 前後）なので、
+  // 段の手前の中心線 → 横の通路側の順に、壁にめり込まない位置を選ぶ
   const dx = stair.highX - stair.lowX;
   const dz = stair.highZ - stair.lowZ;
   const len = Math.hypot(dx, dz);
   const ux = dx / len;
   const uz = dz / len;
-  // 隊員は階段の手前に縦に、プレイヤーはその横（階段室の壁の内側）に置く
-  const base = { x: stair.approachLow.x - ux * 0.9, z: stair.approachLow.z - uz * 0.9 };
+  const probe = createSquadHarness({ map, allies: [], entities: [] });
+  const spots: { x: number; z: number }[] = [];
+  // 先頭はプレイヤー（段の正面・中心線の後方から階段を見る）、残りを隊員に割り当てる
+  for (const [back, sides] of [[1.6, [0]], [0.9, [0, 0.7, -0.7, 1.4, -1.4]], [1.6, [0.7, -0.7, 1.4, -1.4]]] as const) {
+    for (const side of sides) {
+      const x = stair.approachLow.x - ux * back - uz * side;
+      const z = stair.approachLow.z - uz * back + ux * side;
+      if (blockedAt(probe.colliders, x, z, 0.35, 0)) continue;
+      if (spots.some((p) => Math.hypot(p.x - x, p.z - z) < 0.7)) continue;
+      spots.push({ x, z });
+    }
+  }
+  probe.dispose();
+  if (spots.length < allyCount + 1) throw new Error(`階段の手前に ${allyCount + 1} 人分の立ち位置がありません`);
   const allies = Array.from({ length: allyCount }, (_, i) => ({
     id: `ally_${i + 1}`,
     name: ['Miller', 'Vance', 'Cole', 'Reeves'][i]!,
-    x: base.x - ux * 0.6 * i,
+    x: spots[i + 1]!.x,
     y: 0,
-    z: base.z - uz * 0.6 * i,
+    z: spots[i + 1]!.z,
     yaw: 0,
   }));
+  const pp = spots[0]!;
   const h = createSquadHarness({
     map,
     allies,
     entities: [],
-    playerPos: { x: stair.approachLow.x - ux * 2.2 - uz * 1.0, y: 0, z: stair.approachLow.z - uz * 2.2 + ux * 1.0 },
+    playerPos: { x: pp.x, y: 0, z: pp.z },
   });
   active.push(h);
   const stairOnWorld = h.world.stairs.find((s) => s.id === stair.id)!;
