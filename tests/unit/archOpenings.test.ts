@@ -34,8 +34,10 @@ describe('アーチ開口の分布', () => {
           if (o.style === 'exterior_door') continue;
           total++;
           if (o.style !== 'arch') continue;
-          arches++;
           const core = meta.roomMeta[o.roomA]?.coreId !== undefined || meta.roomMeta[o.roomB]?.coreId !== undefined;
+          // 階段室↔廊下のアーチは「階段を上がったら廊下」という仕様なので少数派の集計から除く
+          if (core) total--;
+          else arches++;
           if (!core) expect(o.kind, `${id} seed ${seed}: 閉路 ${o.id} がアーチ`).not.toBe('loop');
           for (const r of [o.roomA, o.roomB]) {
             if (cat.get(r) === 'corridor' || meta.roomMeta[r]?.coreId !== undefined) continue;
