@@ -1,0 +1,64 @@
+[
+  {
+    "label": "小規模・民家（固定シード）",
+    "stageId": "random_small",
+    "generatorId": "house_compact",
+    "motifId": "residence",
+    "seed": 1001
+  },
+  {
+    "label": "小規模・和風民家（固定シード）",
+    "stageId": "random_small",
+    "generatorId": "house_compact",
+    "motifId": "japanese_house",
+    "seed": 2024
+  },
+  {
+    "label": "小規模・店舗/クラブハウス（固定シード）",
+    "stageId": "random_small",
+    "generatorId": "house_compact",
+    "motifId": "clubhouse",
+    "seed": 3077
+  },
+  {
+    "label": "中規模・邸宅（固定シード）",
+    "stageId": "random_house",
+    "generatorId": "house",
+    "motifId": "residence",
+    "seed": 4102
+  },
+  {
+    "label": "中規模・銀行支店（固定シード）",
+    "stageId": "random_house",
+    "generatorId": "house",
+    "motifId": "bank",
+    "seed": 5219
+  },
+  {
+    "label": "中規模・病院（固定シード）",
+    "stageId": "random_house",
+    "generatorId": "house",
+    "motifId": "hospital",
+    "seed": 6331
+  },
+  {
+    "label": "大規模・大使館（固定シード）",
+    "stageId": "random_embassy",
+    "generatorId": "embassy",
+    "motifId": "embassy",
+    "seed": 7442
+  },
+  {
+    "label": "大規模・オフィス複合（固定シード）",
+    "stageId": "random_embassy",
+    "generatorId": "embassy",
+    "motifId": "office",
+    "seed": 8553
+  },
+  {
+    "label": "大規模・大統領専用機（固定シード）",
+    "stageId": "random_embassy",
+    "generatorId": "air_force_one",
+    "seed": 9664
+  }
+]

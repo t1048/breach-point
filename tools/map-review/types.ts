@@ -1,0 +1,61 @@
+import type { MapData, MotifId } from '../../src/core/types';
+
+export interface MapReviewIssue {
+  severity: 'warning' | 'error';
+  code: string;
+  message: string;
+  roomId?: string;
+  floorY?: number;
+}
+
+export interface MapReviewStats {
+  floorCount: number;
+  floorLevels: number[];
+  roomCount: number;
+  outdoorRoomCount: number;
+  totalRoomArea: number;
+  footprintWidth: number;
+  footprintDepth: number;
+  doorCount: number;
+  lockedDoorCount: number;
+  doubleDoorCount: number;
+  windowCount: number;
+  stairCount: number;
+  coverCount: number;
+  suspectCount: number;
+  civilianCount: number;
+  allyCount: number;
+  itemCount: number;
+}
+
+export interface MapReviewRecord {
+  id: string;
+  kind: 'fixed' | 'random';
+  label: string;
+  stageId: string;
+  stageName: string;
+  generatorId: string;
+  motifId?: MotifId | string;
+  seed: number;
+  status: 'ok' | 'warning' | 'error';
+  durationMs: number;
+  map?: MapData;
+  stats?: MapReviewStats;
+  issues: MapReviewIssue[];
+  errorMessage?: string;
+  errorStack?: string;
+}
+
+export interface MapReviewBundle {
+  version: 1;
+  generatedAt: string;
+  records: MapReviewRecord[];
+}
+
+export interface FixedSeedPreset {
+  label: string;
+  stageId: string;
+  generatorId?: string;
+  motifId?: MotifId;
+  seed: number;
+}

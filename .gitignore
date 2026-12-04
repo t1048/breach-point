@@ -3,3 +3,4 @@ dist/
 .DS_Store
 .render-check/
 *.png
+reports/
