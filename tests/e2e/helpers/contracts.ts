@@ -9,9 +9,9 @@ import type { GameEventBus, GameEvents } from '../../../src/core/events';
 import type { Vec3 } from '../../../src/core/types';
 import type { Collider } from '../../../src/world/WorldBuilder';
 import type { Door } from '../../../src/world/Door';
-import type { Fortify } from '../../../src/modes/Fortify';
-import type { SwatTeam, SwatTeamDeps } from '../../../src/modes/SwatTeam';
-import type { HumanoidBody } from '../../../src/ai/HumanoidBody';
+import type { Fortify } from '../../../src/modes/suspect_mode/Fortify';
+import type { SwatTeam, SwatTeamDeps } from '../../../src/modes/suspect_mode/SwatTeam';
+import type { HumanoidBody } from '../../../src/ai/shared/HumanoidBody';
 import type { BriefingScreenOptions } from '../../../src/ui/BriefingScreen';
 import type { FlashOverlay } from '../../../src/ui/FlashOverlay';
 

@@ -8,9 +8,9 @@ import type { WeaponSystem } from '../../src/weapons/WeaponSystem';
 import { Door, DoorSystem } from '../../src/world/Door';
 import type { Collider } from '../../src/world/WorldBuilder';
 import type { TextureLibrary } from '../../src/world/Materials';
-import { EntityManager } from '../../src/ai/EntityManager';
-import { SquadSystem } from '../../src/ai/Squad';
-import type { EntryPlan } from '../../src/ai/cqbEntry';
+import { SwatModeEntities } from '../../src/modes/swat_mode/SwatModeEntities';
+import { SquadSystem } from '../../src/modes/swat_mode/Squad';
+import type { EntryPlan } from '../../src/modes/swat_mode/SwatSquadEntry';
 
 function installMinimalDom() {
   const g = globalThis as unknown as Record<string, unknown>;
@@ -254,7 +254,7 @@ function createTwoRoomHarness(
     { id: 'hall', name: 'Hall', x: 0, z: 4, width: 10, depth: 8, floorY: 0 },
     { id: 'target', name: 'Target', x: 0, z: -4, width: 10, depth: 8, floorY: 0 },
   ];
-  const entities = new EntityManager(
+  const entities = new SwatModeEntities(
     [],
     [EMPTY_PROFILE],
     weapons,

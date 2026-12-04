@@ -8,8 +8,8 @@ import type { WeaponSystem } from '../../src/weapons/WeaponSystem';
 import type { DoorSystem } from '../../src/world/Door';
 import type { Collider } from '../../src/world/WorldBuilder';
 import type { TextureLibrary } from '../../src/world/Materials';
-import { EntityManager } from '../../src/ai/EntityManager';
-import { SquadSystem } from '../../src/ai/Squad';
+import { SwatModeEntities } from '../../src/modes/swat_mode/SwatModeEntities';
+import { SquadSystem } from '../../src/modes/swat_mode/Squad';
 import { CommandMenu, type AreaClearTarget } from '../../src/ui/CommandMenu';
 import { hasLineOfSight } from '../../src/weapons/Flashbang';
 
@@ -263,7 +263,7 @@ function createThreeOpenRoomsHarness(opts?: {
     removeTarget() {},
   } as unknown as WeaponSystem;
   const textures = { get: () => undefined } as unknown as TextureLibrary;
-  const entities = new EntityManager(
+  const entities = new SwatModeEntities(
     opts?.suspects ?? [],
     [SUSPECT_PROFILE],
     weapons,

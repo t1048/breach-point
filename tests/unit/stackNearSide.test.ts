@@ -7,8 +7,8 @@ import {
   planEntry,
   toPortalFrame,
   type XZ,
-} from '../../src/ai/cqbEntry';
-import { layoutStackSlots, type StackSlotPortal } from '../../src/ai/stackSlots';
+} from '../../src/modes/swat_mode/SwatSquadEntry';
+import { layoutStackSlots, type StackSlotPortal } from '../../src/modes/swat_mode/SwatSquadEntry';
 import type { Vec3 } from '../../src/core/types';
 
 // 南壁 (z=0) 中央の開口（扉なしアーチ想定）。屋内は +z、axis=+x。部屋は x∈[-3,3], z∈[0,6]

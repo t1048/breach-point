@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MapData } from '../../src/core/types';
 import type { StairMark } from '../../src/world/Walk';
-import { stairExitFloorY, stairTravelDir } from '../../src/ai/squad/squadStairs';
-import { blockedAt } from '../../src/ai/EngageBehavior';
+import { stairExitFloorY, stairTravelDir } from '../../src/modes/swat_mode/squad/squadStairs';
+import { blockedAt } from '../../src/ai/shared/SquadRoute';
 import { createSquadHarness, generateRealMap, type SquadHarness } from './helpers/squadSimDriver';
 
 /**

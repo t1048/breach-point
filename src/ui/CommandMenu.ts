@@ -7,8 +7,8 @@ import type { Collider } from '../world/WorldBuilder';
 import type { StairMark } from '../world/Walk';
 import { raycastColliders, someColliderAlongSegment } from '../world/ColliderIndex';
 import { hasLineOfSight } from '../weapons/Flashbang';
-import { blockedAt } from '../ai/EngageBehavior';
-import type { EntityManager } from '../ai/EntityManager';
+import { blockedAt } from '../ai/shared/SquadRoute';
+import type { SwatModeEntities } from '../modes/swat_mode/SwatModeEntities';
 import { SuspectState } from '../core/events';
 import { getLocale, t, tElementLabel, tRoomName } from '../core/i18n';
 import { unlockLevel } from '../rules/Progression';
@@ -226,7 +226,7 @@ export class CommandMenu {
     private readonly player: PlayerController,
     private readonly doors: DoorSystem,
     private readonly colliders: readonly Collider[],
-    private readonly entities: EntityManager,
+    private readonly entities: SwatModeEntities,
     private readonly rooms: readonly RoomDef[],
     private readonly stairs: readonly StairMark[] = [],
   ) {

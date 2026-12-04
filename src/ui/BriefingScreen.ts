@@ -1,6 +1,6 @@
 import type { BriefingRange, MapData, StageEntry } from '../core/types';
 import { motifById } from '../world/Motif';
-import type { GameMode } from '../modes/SuspectMode';
+import type { GameMode } from '../modes/gameMode';
 import { collectFloorLevels, drawFloorPlan, floorLabelAt, resolveActiveFloor } from './Minimap';
 import { getLocale, isEn, setLocale, t, tMotifLabel, tMotifSummary, tStageDesc, tStageName, tStageSize, tStageTagline } from '../core/i18n';
 import { buildSeedShareUrl, copyToClipboard, type SeedShareInfo } from './shareLinks';

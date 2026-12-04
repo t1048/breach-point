@@ -1,0 +1,752 @@
+/**
+ * 容疑者モード・敵 SWAT 用の CQB 突入計画＆スタック枠配置（純関数）。
+ * three.js には依存しない。
+ */
+import type { RoomDef, Vec3 } from '../../../core/types';
+
+// ---------- スタック枠配置 (stackSlots) ----------
+
+export interface StackSlotPortal {
+  centerX: number;
+  centerZ: number;
+  intoX: number;
+  intoZ: number;
+  axisX: number;
+  axisZ: number;
+  width: number;
+}
+
+export interface StackSlot {
+  x: number;
+  z: number;
+}
+
+/**
+ * 扉の手前に count 人ぶんのスタック位置を返す。
+ * 1 人は扉の左（立てなければ右、それも無理なら正面）。
+ * 2 人は左右（片側しか立てなければその側の縦列）。
+ * 3 人以上は同じ左右を崩さず、後方へ縦列を足す。同じ座標は返さない。
+ * onlySide を指定すると（扉の無いアーチ・開いた扉など射線が通る開口で、反対側へ横切らせないため）
+ * その側だけに縦列で並べる。その側に立てない場合は通常配置に戻す。
+ */
+export function layoutStackSlots(
+  portal: StackSlotPortal,
+  count: number,
+  stackOffset: number,
+  personalSpace: number,
+  standable: (x: number, z: number) => boolean,
+  reachable?: (from: StackSlot, to: StackSlot) => boolean,
+  onlySide?: -1 | 1,
+): StackSlot[] {
+  const off = portal.width / 2 + stackOffset;
+  const pt = (along: number, back: number): StackSlot => ({
+    x: portal.centerX + portal.axisX * along - portal.intoX * back,
+    z: portal.centerZ + portal.axisZ * along - portal.intoZ * back,
+  });
+  const anchor = (() => {
+    for (const c of [pt(0, 0.55), pt(0, 0.8), pt(0, 0.4), pt(0, 1.1)]) {
+      if (standable(c.x, c.z)) return c;
+    }
+    return pt(0, 0.55);
+  })();
+  const canReach = (p: StackSlot, back: number): boolean => {
+    if (!reachable) return true;
+    if (reachable(anchor, p)) return true;
+    const mid = pt(0, back);
+    return standable(mid.x, mid.z) && reachable(anchor, mid) && reachable(mid, p);
+  };
+  const ok = (p: StackSlot, back?: number): boolean => {
+    if (!standable(p.x, p.z)) return false;
+    if (!reachable) return true;
+    const b = back ?? -(p.x - portal.centerX) * portal.intoX - (p.z - portal.centerZ) * portal.intoZ;
+    return canReach(p, b);
+  };
+  const pickFallback = (cands: readonly StackSlot[], lastResort: StackSlot): StackSlot => {
+    for (const c of cands) {
+      if (ok(c)) return c;
+    }
+    return lastResort;
+  };
+
+  const left1Cand = pt(-off, 0.5);
+  const left1 = ok(left1Cand, 0.5) ? left1Cand : pt(-off, 0.62);
+  const right1Cand = pt(off, 0.5);
+  const right1 = ok(right1Cand, 0.5) ? right1Cand : pt(off, 0.62);
+  let leftOk = ok(left1);
+  let rightOk = ok(right1);
+  // 片側限定: その側に立てるときだけ反対側を候補から外す（中央 = 開口正面への退避も最後にする）
+  const sideLocked = onlySide === -1 ? leftOk : onlySide === 1 ? rightOk : false;
+  if (sideLocked) {
+    if (onlySide === -1) rightOk = false;
+    else leftOk = false;
+  }
+  const center1 = pickFallback([pt(0, 0.9), pt(0, 0.65), pt(0, 1.25), pt(0, 0.45)], pt(0, 0.65));
+
+  const n = Math.max(1, Math.floor(count));
+  if (n <= 1) {
+    if (leftOk) return [left1];
+    if (rightOk) return [right1];
+    return [center1];
+  }
+
+  const chosen: StackSlot[] = [];
+  if (leftOk && rightOk) {
+    chosen.push(left1, right1);
+  } else if (leftOk) {
+    chosen.push(left1, pickFallback([pt(-off - 0.88, 0.62), pt(-off, 1.38), pt(-off * 0.4, 1.25), center1], left1));
+  } else if (rightOk) {
+    chosen.push(right1, pickFallback([pt(off + 0.88, 0.62), pt(off, 1.38), pt(off * 0.4, 1.25), center1], right1));
+  } else {
+    chosen.push(center1, pickFallback([pt(0, 1.65), pt(0, 1.3), center1], center1));
+  }
+
+  // 固定位置フェーズの分離閾値は FIXED_OVERLAP (0.42m)。壁際にコンパクトに詰めつつ重なりを防ぐ間隔。
+  const gap = Math.max(personalSpace + 0.2, 0.88);
+  const minSep = Math.max(personalSpace, 0.68);
+  const separated = (p: StackSlot, min: number): boolean =>
+    chosen.every((c) => Math.hypot(p.x - c.x, p.z - c.z) >= min - 1e-3);
+
+  if (chosen.length >= 2 && Math.hypot(chosen[0]!.x - chosen[1]!.x, chosen[0]!.z - chosen[1]!.z) < minSep - 1e-3) {
+    chosen.pop();
+  }
+  if (chosen.length > n) return chosen.slice(0, n);
+
+  const sideOrder = (index: number): Array<-1 | 1 | 0> => {
+    if (leftOk && rightOk) {
+      const primary: -1 | 1 = index % 2 === 0 ? -1 : 1;
+      return [primary, primary === -1 ? 1 : -1, 0];
+    }
+    if (leftOk) return sideLocked ? [-1, 0] : [-1, 0, 1];
+    if (rightOk) return sideLocked ? [1, 0] : [1, 0, -1];
+    return [0, -1, 1];
+  };
+
+  const maxStep = Math.ceil((n * gap) / 0.25) + 4;
+  while (chosen.length < n) {
+    const cands: StackSlot[] = [];
+    for (const sign of sideOrder(chosen.length)) {
+      if (sign !== 0) {
+        for (let step = 1; step <= 4; step++) {
+          const back = 0.64 + step * 0.08;
+          const cand = pt(sign * (off + step * 0.45), back);
+          if (reachable && !canReach(cand, back)) break;
+          cands.push(cand);
+        }
+      }
+      for (let step = 1; step <= maxStep; step++) {
+        const back = 0.62 + step * 0.25;
+        cands.push(pt(sign * off, back));
+      }
+      if (sign !== 0) {
+        for (let step = 1; step <= maxStep; step++) {
+          const back = 0.62 + step * 0.25;
+          cands.push(pt(sign * off * 0.5, back));
+        }
+      }
+    }
+    const pick = (min: number, mustStand: boolean): StackSlot | null => {
+      for (const c of cands) {
+        if (mustStand) {
+          if (!ok(c)) continue;
+        } else if (reachable && !canReach(c, -(c.x - portal.centerX) * portal.intoX - (c.z - portal.centerZ) * portal.intoZ)) {
+          continue;
+        }
+        if (separated(c, min)) return c;
+      }
+      return null;
+    };
+    let next = pick(gap, true) ?? pick(minSep, true) ?? pick(minSep, false);
+    if (!next) {
+      for (let step = 1; step <= n + 6; step++) {
+        const p = pt((chosen.length % 2 === 0 ? -1 : 1) * Math.max(off * 0.35, 0.45), 0.62 + step * gap);
+        if (separated(p, minSep)) {
+          next = p;
+          break;
+        }
+      }
+    }
+    chosen.push(next ?? pt(0, 0.62 + (chosen.length + 1) * gap));
+  }
+  return chosen;
+}
+
+// ---------- CQB 突入計画 (cqbEntry) ----------
+
+export interface XZ {
+  x: number;
+  z: number;
+}
+
+export interface CqbPortal {
+  /** ドア中心。y は敷居（床）高さ */
+  center: Vec3;
+  /** 屋外→屋内の単位ベクトル */
+  into: XZ;
+  /** ドア開口に沿った単位ベクトル（スタック枠の lateral 符号の基準） */
+  axis: XZ;
+  width: number;
+}
+
+/** 部屋矩形（XZ 軸平行）。RoomDef から cqbRoomFromRoomDef() で変換する */
+export interface CqbRoom {
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+}
+
+/** 突入スタイル: dynamic = 強行突入、stealth = 慎重（半開き・パイ切り・静音進入） */
+export type EntryMode = 'dynamic' | 'stealth';
+
+/** ステルス突入が未解放のときは常に 'dynamic' に制限する。 */
+export function resolveEntryMode(requested: EntryMode, stealthUnlocked: boolean): EntryMode {
+  if (!stealthUnlocked && requested === 'stealth') return 'dynamic';
+  return requested;
+}
+
+export interface EntryPlan {
+  /** axis 方向の符号。スタック枠の lateral 符号と同じ（0 は左 = -1 扱い） */
+  side: -1 | 1;
+  /** サイド内の順位 (0=先頭) */
+  rank: number;
+  /** 全体の突入順 (0..n-1) */
+  order: number;
+  /** [敷居点, (先頭のみ)壁沿い点, PoD] */
+  waypoints: Vec3[];
+  pod: Vec3;
+  /** PoD で保持する視線点 */
+  look: Vec3;
+  /** 敷居直後の自サイドハードコーナー視線点（ボタンフック中のコーナーチェック用） */
+  hardCornerLook: Vec3;
+}
+
+export interface PlanEntryOptions {
+  /** 点に立てるか（床・障害物の判定は呼び出し側） */
+  isStandable(p: Vec3): boolean;
+  /** a→b を歩いて到達できるか（直線 or 経路探索は呼び出し側） */
+  reachable(a: Vec3, b: Vec3): boolean;
+  /** 縮退が全滅したときに使う PoD 候補 */
+  fallbackPods?: readonly Vec3[];
+  /** 視線点の高さ（敷居高さからのオフセット）。既定 1.38 */
+  lookHeight?: number;
+  /** PoD 同士の最小間隔。既定 0.6 */
+  minPodSeparation?: number;
+}
+
+export interface EntrySlotRank {
+  side: -1 | 1;
+  rank: number;
+  order: number;
+}
+
+/** RoomDef → CqbRoom */
+export function cqbRoomFromRoomDef(room: Pick<RoomDef, 'x' | 'z' | 'width' | 'depth'>): CqbRoom {
+  return { x: room.x, z: room.z, width: room.width, depth: room.depth };
+}
+
+/**
+ * layoutStackSlots() 用の StackSlotPortal → CqbPortal。
+ */
+export function cqbPortalFromStackSlotPortal(p: StackSlotPortal, y = 0): CqbPortal {
+  const il = Math.hypot(p.intoX, p.intoZ) || 1;
+  const al = Math.hypot(p.axisX, p.axisZ) || 1;
+  return {
+    center: { x: p.centerX, y, z: p.centerZ },
+    into: { x: p.intoX / il, z: p.intoZ / il },
+    axis: { x: p.axisX / al, z: p.axisZ / al },
+    width: p.width,
+  };
+}
+
+/** ワールド XZ → 部屋座標 (u, v) */
+export function toPortalFrame(portal: CqbPortal, p: XZ): { u: number; v: number } {
+  const dx = p.x - portal.center.x;
+  const dz = p.z - portal.center.z;
+  return {
+    u: dx * portal.axis.x + dz * portal.axis.z,
+    v: dx * portal.into.x + dz * portal.into.z,
+  };
+}
+
+/** 部屋座標 (u, v) → ワールド（y は指定が無ければ敷居高さ） */
+export function fromPortalFrame(portal: CqbPortal, u: number, v: number, y = portal.center.y): Vec3 {
+  return {
+    x: portal.center.x + portal.axis.x * u + portal.into.x * v,
+    y,
+    z: portal.center.z + portal.axis.z * u + portal.into.z * v,
+  };
+}
+
+const segIntersects = (a: XZ, b: XZ, c: XZ, d: XZ): boolean => {
+  const cross = (o: XZ, p: XZ, q: XZ): number => (p.x - o.x) * (q.z - o.z) - (p.z - o.z) * (q.x - o.x);
+  const d1 = cross(c, d, a);
+  const d2 = cross(c, d, b);
+  const d3 = cross(a, b, c);
+  const d4 = cross(a, b, d);
+  return ((d1 > 1e-9 && d2 < -1e-9) || (d1 < -1e-9 && d2 > 1e-9)) && ((d3 > 1e-9 && d4 < -1e-9) || (d3 < -1e-9 && d4 > 1e-9));
+};
+
+/** 部屋座標の線分 (u0,v0)-(u1,v1) が矩形 [uMin,uMax]×[vMin,vMax] を通るか（Liang–Barsky） */
+const segHitsRect = (
+  u0: number, v0: number, u1: number, v1: number,
+  uMin: number, uMax: number, vMin: number, vMax: number,
+): boolean => {
+  let t0 = 0;
+  let t1 = 1;
+  const du = u1 - u0;
+  const dv = v1 - v0;
+  const clip = (p: number, q: number): boolean => {
+    if (Math.abs(p) < 1e-12) return q >= 0;
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return false;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return false;
+      if (r < t1) t1 = r;
+    }
+    return true;
+  };
+  return (
+    clip(-du, u0 - uMin) && clip(du, uMax - u0) && clip(-dv, v0 - vMin) && clip(dv, vMax - v0) && t0 <= t1
+  );
+};
+
+export const DOOR_CROSS_PENALTY = 4;
+export const PATH_CROSS_PENALTY = 4;
+
+/**
+ * 隊員の現在位置 → スタック枠の割当。返り値は members[i] → slot index（枠が足りない隊員は -1）。
+ */
+export function assignStackSlots(
+  positions: readonly XZ[],
+  slots: readonly StackSlot[],
+  portal?: CqbPortal,
+): number[] {
+  const n = positions.length;
+  const m = slots.length;
+  const out = new Array<number>(n).fill(-1);
+  if (n === 0 || m === 0) return out;
+
+  const cost: number[][] = positions.map((p) =>
+    slots.map((s) => {
+      let c = (p.x - s.x) ** 2 + (p.z - s.z) ** 2;
+      if (portal) {
+        const a = toPortalFrame(portal, p);
+        const b = toPortalFrame(portal, s);
+        const hw = portal.width / 2;
+        if (segHitsRect(a.u, a.v, b.u, b.v, -hw + 1e-3, hw - 1e-3, -0.3, 0)) c += DOOR_CROSS_PENALTY;
+      }
+      return c;
+    }),
+  );
+
+  const k = Math.min(n, m);
+  if (n > 7 || m > 9) {
+    const pairs: { i: number; j: number; c: number }[] = [];
+    for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) pairs.push({ i, j, c: cost[i]![j]! });
+    pairs.sort((a, b) => a.c - b.c || a.i - b.i || a.j - b.j);
+    const usedS = new Set<number>();
+    let assigned = 0;
+    for (const { i, j } of pairs) {
+      if (assigned >= k) break;
+      if (out[i] !== -1 || usedS.has(j)) continue;
+      out[i] = j;
+      usedS.add(j);
+      assigned++;
+    }
+    return out;
+  }
+
+  let best = Infinity;
+  let bestAssign: number[] = out.slice();
+  const cur = new Array<number>(n).fill(-1);
+  const used = new Array<boolean>(m).fill(false);
+  const crossPenalty = (i: number, j: number): number => {
+    let pen = 0;
+    for (let q = 0; q < i; q++) {
+      const sj = cur[q]!;
+      if (sj < 0) continue;
+      if (segIntersects(positions[q]!, slots[sj]!, positions[i]!, slots[j]!)) pen += PATH_CROSS_PENALTY;
+    }
+    return pen;
+  };
+  const dfs = (i: number, acc: number, assigned: number): void => {
+    if (acc >= best - 1e-9) return;
+    if (i === n) {
+      if (assigned < k) return;
+      best = acc;
+      bestAssign = cur.slice();
+      return;
+    }
+    for (let j = 0; j < m; j++) {
+      if (used[j]) continue;
+      used[j] = true;
+      cur[i] = j;
+      dfs(i + 1, acc + cost[i]![j]! + crossPenalty(i, j), assigned + 1);
+      cur[i] = -1;
+      used[j] = false;
+    }
+    if (n - i - 1 >= k - assigned) dfs(i + 1, acc, assigned);
+  };
+  dfs(0, 0, 0);
+  return bestAssign;
+}
+
+export function nearStackSide(portal: CqbPortal, positions: readonly XZ[]): -1 | 1 | undefined {
+  const hw = portal.width / 2;
+  let left = 0;
+  let right = 0;
+  for (const p of positions) {
+    const { u, v } = toPortalFrame(portal, p);
+    if (v > 0.05) continue;
+    if (u < -hw) left++;
+    else if (u > hw) right++;
+  }
+  if (left > 0 && right > 0) return undefined;
+  if (right > 0) return 1;
+  return -1;
+}
+
+/**
+ * 各スタック枠の side / rank / order（slot index 順）。
+ */
+export function computeEntryOrder(portal: CqbPortal, slots: readonly StackSlot[]): EntrySlotRank[] {
+  const info = slots.map((s, index) => {
+    const { u, v } = toPortalFrame(portal, s);
+    const side: -1 | 1 = u > 1e-3 ? 1 : -1;
+    return { index, side, back: -v, rank: 0, order: 0 };
+  });
+  for (const side of [-1, 1] as const) {
+    const same = info.filter((s) => s.side === side).sort((a, b) => a.back - b.back || a.index - b.index);
+    same.forEach((s, r) => {
+      s.rank = r;
+    });
+  }
+  const sorted = info.slice().sort((a, b) => a.rank - b.rank || a.side - b.side || a.index - b.index);
+  sorted.forEach((s, o) => {
+    s.order = o;
+  });
+  return info.map(({ side, rank, order }) => ({ side, rank, order }));
+}
+
+const rayExit = (room: CqbRoom, cx: number, cz: number, dx: number, dz: number): number => {
+  let t = Infinity;
+  const hx = room.width / 2;
+  const hz = room.depth / 2;
+  if (Math.abs(dx) > 1e-6) t = Math.min(t, ((dx > 0 ? room.x + hx : room.x - hx) - cx) / dx);
+  if (Math.abs(dz) > 1e-6) t = Math.min(t, ((dz > 0 ? room.z + hz : room.z - hz) - cz) / dz);
+  return Number.isFinite(t) ? Math.max(0, t) : 0;
+};
+
+const insideRoom = (room: CqbRoom, p: XZ, margin: number): boolean =>
+  Math.abs(p.x - room.x) <= room.width / 2 - margin && Math.abs(p.z - room.z) <= room.depth / 2 - margin;
+
+export function entryHalfWidth(portal: CqbPortal, room: CqbRoom, side: -1 | 1): number {
+  const ox = portal.center.x + portal.into.x * 0.05;
+  const oz = portal.center.z + portal.into.z * 0.05;
+  const d = rayExit(room, ox, oz, portal.axis.x * side, portal.axis.z * side);
+  return Math.max(0, Math.min(4.0, d - 0.65));
+}
+
+export function entryRoomDepth(portal: CqbPortal, room: CqbRoom): number {
+  return rayExit(room, portal.center.x, portal.center.z, portal.into.x, portal.into.z);
+}
+
+const SIDE_TOLERANCE = 0.05;
+
+export function planEntry(
+  portal: CqbPortal,
+  room: CqbRoom,
+  slots: readonly StackSlot[],
+  opts: PlanEntryOptions,
+): EntryPlan[] {
+  const y = portal.center.y;
+  const lookY = y + (opts.lookHeight ?? 1.38);
+  const minSep = opts.minPodSeparation ?? 0.6;
+  const ranks = computeEntryOrder(portal, slots);
+  const depth = entryRoomDepth(portal, room);
+  const halfBySide = { [-1]: entryHalfWidth(portal, room, -1), [1]: entryHalfWidth(portal, room, 1) } as Record<
+    -1 | 1,
+    number
+  >;
+  const fallbacks = (opts.fallbackPods ?? []).slice();
+  const fallbackUsed = new Array<boolean>(fallbacks.length).fill(false);
+  const pods: Vec3[] = [];
+  const doorCenter = fromPortalFrame(portal, 0, 0);
+
+  const valid = (p: Vec3, prev: Vec3, isPod: boolean, inRoomCheck: boolean): boolean => {
+    if (inRoomCheck && !insideRoom(room, p, 0.3)) return false;
+    if (isPod && pods.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < minSep)) return false;
+    if (!opts.isStandable(p)) return false;
+    return opts.reachable(prev, p);
+  };
+
+  const resolve = (u: number, v: number, prev: Vec3, isPod: boolean, minV: number): Vec3 | null => {
+    for (let k = 0; k <= 6; k++) {
+      const uk = u * 0.8 ** k;
+      const dvs = k === 0 ? [0] : [0, -0.2, 0.2];
+      for (const dv of dvs) {
+        const vk = Math.max(minV, v + dv);
+        const p = fromPortalFrame(portal, uk, vk);
+        if (valid(p, prev, isPod, vk > 0.3)) return p;
+      }
+    }
+    return null;
+  };
+
+  const resolveNoDeeper = (u: number, v: number, prev: Vec3, minV: number): Vec3 | null => {
+    for (let k = 0; k <= 6; k++) {
+      const uk = u * 0.8 ** k;
+      for (const dv of k === 0 ? [0] : [0, -0.2]) {
+        const vk = Math.max(minV, v + dv);
+        const p = fromPortalFrame(portal, uk, vk);
+        if (valid(p, prev, true, vk > 0.3)) return p;
+      }
+    }
+    return null;
+  };
+
+  const byOrder = ranks.map((r, index) => ({ ...r, index })).sort((a, b) => a.order - b.order);
+  const plans = new Array<EntryPlan>(slots.length);
+  const singleSide = ranks.length >= 2 && ranks.every((r) => r.side === ranks[0]!.side);
+  for (const { side: stackSide, rank: stackRank, order, index } of byOrder) {
+    const side: -1 | 1 = singleSide && stackRank === 0 ? (stackSide === -1 ? 1 : -1) : stackSide;
+    const rank = singleSide && stackRank === 1 ? 0 : stackRank;
+    const halfL = halfBySide[side];
+    const halfOpp = halfBySide[(side === -1 ? 1 : -1) as -1 | 1];
+    const waypoints: Vec3[] = [];
+
+    const tu = side * Math.min(0.18, portal.width * 0.2);
+    const thresh = resolve(tu, 0.55, doorCenter, false, 0.35) ?? fromPortalFrame(portal, 0, 0.55);
+    waypoints.push(thresh);
+    let prev = thresh;
+
+    let podU: number;
+    let podV: number;
+    let look: Vec3;
+    if (rank === 0) {
+      if (halfL >= 0.5) {
+        const wall = resolve(side * Math.min(halfL * 0.6, 1.4), 0.75, prev, false, 0.55);
+        if (wall) {
+          waypoints.push(wall);
+          prev = wall;
+        }
+      }
+      podU = side * halfL;
+      podV = 0.9;
+      look = fromPortalFrame(portal, -side * halfOpp * 0.6, Math.max(podV + 0.5, depth - 0.6), lookY);
+    } else if (rank === 1) {
+      podU = side * Math.min(halfL * 0.5, 1.2);
+      podV = 1.7;
+      look = fromPortalFrame(portal, side * halfL * 0.5, Math.max(podV + 0.5, depth - 0.5), lookY);
+    } else {
+      podU = side * 0.6;
+      podV = 1.0 + 0.6 * rank;
+      look = fromPortalFrame(portal, 0, Math.max(podV + 0.5, depth - 0.5), lookY);
+    }
+
+    let pod = resolve(podU, podV, prev, true, 0.6);
+    if (!pod && prev !== thresh) pod = resolve(podU, podV, thresh, true, 0.6);
+    if (!pod) {
+      const threshV = toPortalFrame(portal, thresh).v;
+      const threshU = toPortalFrame(portal, thresh).u;
+      for (const mv of [podV - 0.6, podV - 0.3, podV]) {
+        if (mv < 0.6 || mv <= threshV + 0.1 || mv > depth - 0.4) continue;
+        const mid = fromPortalFrame(portal, threshU, mv);
+        if (!insideRoom(room, mid, 0.3) || !opts.isStandable(mid) || !opts.reachable(thresh, mid)) continue;
+        const viaPod = resolveNoDeeper(podU, podV, mid, mv);
+        if (viaPod) {
+          waypoints.length = 1;
+          waypoints.push(mid);
+          pod = viaPod;
+          break;
+        }
+      }
+    }
+    if (!pod && fallbacks.length) {
+      const want = fromPortalFrame(portal, podU, podV);
+      let bi = -1;
+      let bd = Infinity;
+      fallbacks.forEach((f, i) => {
+        if (fallbackUsed[i]) return;
+        if (toPortalFrame(portal, f).u * side < -SIDE_TOLERANCE) return;
+        const d = Math.hypot(f.x - want.x, f.z - want.z);
+        if (d < bd) {
+          bd = d;
+          bi = i;
+        }
+      });
+      if (bi >= 0) {
+        fallbackUsed[bi] = true;
+        const f = fallbacks[bi]!;
+        pod = { x: f.x, y: f.y ?? y, z: f.z };
+      }
+    }
+    if (!pod) {
+      pod = fromPortalFrame(portal, podU * 0.8 ** 6, Math.max(0.6, Math.min(podV, depth - 0.4)));
+    }
+    pods.push(pod);
+    waypoints.push(pod);
+    const hardCornerLook =
+      rank === 0
+        ? fromPortalFrame(portal, side * Math.max(halfL + 0.35, 1.2), 0.75, lookY)
+        : look;
+    plans[index] = { side: stackSide, rank: stackRank, order, waypoints, pod, look, hardCornerLook };
+  }
+  return plans;
+}
+
+export interface FriendlyPos {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export function shouldUseLowReady(
+  pos: FriendlyPos,
+  yawRad: number,
+  friendlies: readonly FriendlyPos[],
+  wallClose = false,
+  maxDist = 2.6,
+  halfWidth = 0.52,
+): boolean {
+  if (wallClose) return true;
+  const fx = -Math.sin(yawRad);
+  const fz = -Math.cos(yawRad);
+  const rx = Math.cos(yawRad);
+  const rz = -Math.sin(yawRad);
+  for (const f of friendlies) {
+    if (Math.abs(f.y - pos.y) > 0.75) continue;
+    const dx = f.x - pos.x;
+    const dz = f.z - pos.z;
+    const fwd = dx * fx + dz * fz;
+    if (fwd <= 0.15 || fwd > maxDist) continue;
+    const lat = Math.abs(dx * rx + dz * rz);
+    if (lat < halfWidth) return true;
+  }
+  return false;
+}
+
+export function computeStackLookPoint(
+  portal: CqbPortal,
+  _order: number,
+  _groupSize: number,
+  rank: number,
+  side: -1 | 1,
+  lookHeight = 1.38,
+): Vec3 {
+  const y = portal.center.y + lookHeight;
+  if (rank === 0) {
+    return fromPortalFrame(portal, 0, 0.25, y);
+  }
+  return fromPortalFrame(portal, -side * Math.max(0.55, portal.width * 0.45), 0.15, y);
+}
+
+export interface PieStep {
+  pos: Vec3;
+  look: Vec3;
+  portalLeanAxis: -1 | 0 | 1;
+}
+
+export interface PlanDoorPieOptions {
+  isStandable(p: Vec3): boolean;
+  steps?: number;
+  radius?: number;
+  lookHeight?: number;
+}
+
+export function planDoorPieArc(
+  portal: CqbPortal,
+  room: CqbRoom,
+  side: -1 | 1,
+  opts: PlanDoorPieOptions,
+): PieStep[] {
+  const steps = Math.max(2, opts.steps ?? 4);
+  const baseRadius = opts.radius ?? 1.35;
+  const lookY = portal.center.y + (opts.lookHeight ?? 1.38);
+  const depth = Math.max(1.6, entryRoomDepth(portal, room));
+  const lookDist = Math.min(4.6, Math.max(1.8, depth - 0.45));
+
+  const startDeg = side * 62;
+  const endDeg = -side * 12;
+  const out: PieStep[] = [];
+  const radii = [baseRadius, Math.max(0.9, baseRadius - 0.35), Math.max(0.75, baseRadius - 0.55)];
+
+  for (let i = 0; i < steps; i++) {
+    const t = steps === 1 ? 0.5 : i / (steps - 1);
+    const deg = startDeg + (endDeg - startDeg) * t;
+    const rad = (deg * Math.PI) / 180;
+    const sinA = Math.sin(rad);
+    const cosA = Math.cos(rad);
+    let chosen: Vec3 | null = null;
+    for (const r of radii) {
+      const cand = fromPortalFrame(portal, r * sinA, -r * cosA);
+      if (opts.isStandable(cand)) {
+        chosen = cand;
+        break;
+      }
+    }
+    if (!chosen) continue;
+    const dx = portal.center.x - chosen.x;
+    const dz = portal.center.z - chosen.z;
+    const dLen = Math.hypot(dx, dz) || 1;
+    const look: Vec3 = {
+      x: portal.center.x + (dx / dLen) * lookDist,
+      y: lookY,
+      z: portal.center.z + (dz / dLen) * lookDist,
+    };
+    const uPos = toPortalFrame(portal, chosen).u;
+    const portalLeanAxis: -1 | 0 | 1 = Math.abs(uPos) > 0.18 ? (uPos > 0 ? -1 : 1) : 0;
+    out.push({ pos: chosen, look, portalLeanAxis });
+  }
+  return out;
+}
+
+export function portalLeanToBodyLean(portal: CqbPortal, yawRad: number, portalLeanAxis: -1 | 0 | 1): number {
+  if (portalLeanAxis === 0) return 0;
+  const rx = Math.cos(yawRad);
+  const rz = -Math.sin(yawRad);
+  const dot = portal.axis.x * portalLeanAxis * rx + portal.axis.z * portalLeanAxis * rz;
+  return dot >= 0 ? 0.85 : -0.85;
+}
+
+export function computeStepOutPoint(
+  pos: Vec3,
+  target: Vec3,
+  isStandable: (p: Vec3) => boolean,
+  isClear: (p: Vec3) => boolean,
+  offset = 0.78,
+): Vec3 | null {
+  const dx = target.x - pos.x;
+  const dz = target.z - pos.z;
+  const len = Math.hypot(dx, dz);
+  if (len < 0.3) return null;
+  const px = -dz / len;
+  const pz = dx / len;
+  for (const dist of [offset, offset * 1.35]) {
+    for (const sign of [1, -1] as const) {
+      const cand: Vec3 = { x: pos.x + px * dist * sign, y: pos.y, z: pos.z + pz * dist * sign };
+      if (isStandable(cand) && isClear(cand)) return cand;
+    }
+  }
+  return null;
+}
+
+export function computeCornerLean(
+  pos: Vec3,
+  yawRad: number,
+  isBlocked: (x: number, z: number) => boolean,
+  probeDist = 0.52,
+): number {
+  const rx = Math.cos(yawRad);
+  const rz = -Math.sin(yawRad);
+  const fx = -Math.sin(yawRad);
+  const fz = -Math.cos(yawRad);
+  const leftBlocked = isBlocked(pos.x - rx * probeDist, pos.z - rz * probeDist);
+  const rightBlocked = isBlocked(pos.x + rx * probeDist, pos.z + rz * probeDist);
+  if (leftBlocked === rightBlocked) return 0;
+  const dir = leftBlocked ? 1 : -1;
+  const openFwdBlocked = isBlocked(pos.x + rx * probeDist * dir + fx * 0.45, pos.z + rz * probeDist * dir + fz * 0.45);
+  return openFwdBlocked ? 0 : dir * 0.8;
+}

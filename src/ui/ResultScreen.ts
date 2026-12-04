@@ -1,7 +1,8 @@
 import type { StageEntry } from '../core/types';
 import type { RoE } from '../rules/RoE';
 import type { ScoreEntry } from '../rules/ScoreBoard';
-import type { GameMode, ResultReport } from '../modes/SuspectMode';
+import type { GameMode } from '../modes/gameMode';
+import type { ResultReport } from '../modes/suspect_mode/SuspectMode';
 import {
   getStageUnlockLevel,
   isStageUnlocked,
@@ -187,7 +188,7 @@ export class ResultScreen {
 
   constructor(
     private readonly parent: HTMLElement,
-    private readonly roe: RoE,
+    private readonly roe: RoE | null,
     private readonly onRetry: () => void,
     private readonly options?: ResultScreenOptions,
   ) {}
@@ -210,7 +211,7 @@ export class ResultScreen {
       document.head.appendChild(style);
     }
     const mode = this.options?.mode ?? 'swat';
-    const b = this.roe.board;
+    const b = this.roe?.board;
 
     const overlay = el('div', 'rs-overlay');
     const panel = el('div', 'rs-panel');
@@ -247,11 +248,11 @@ export class ResultScreen {
       'rs-score',
       report
         ? report.scoreText
-        : b.maxPossibleScore > 0
+        : b && b.maxPossibleScore > 0
           ? t(`総合スコア ${b.total} / ${b.maxPossibleScore}`, `Total Score ${b.total} / ${b.maxPossibleScore}`)
-          : t(`総合スコア ${b.total}`, `Total Score ${b.total}`),
+          : t(`総合スコア ${b?.total ?? 0}`, `Total Score ${b?.total ?? 0}`),
     );
-    const rank = el('div', 'rs-rank', report ? report.rankText : failed ? 'FAILED' : `RANK ${b.rank}`);
+    const rank = el('div', 'rs-rank', report ? report.rankText : failed ? 'FAILED' : `RANK ${b?.rank ?? 'D'}`);
     rank.style.color = failed ? ROLE.bad : ROLE.reward;
     summary.append(score, rank);
     body.appendChild(summary);
@@ -269,20 +270,24 @@ export class ResultScreen {
     }
 
     // ---- 統計 ----
-    const stats: [string, string][] = report?.stats ?? [
-      [t('クリアタイム', 'Clear Time'), fmtTime(this.roe.elapsed)],
-      [t('逮捕', 'Arrests'), String(b.count('arrest'))],
-      [t('証拠回収', 'Evidence Collected'), String(b.count('evidence'))],
-      [t('無力化(正当防衛)', 'Neutralized (Authorized)'), String(b.count('neutralize'))],
-      [t('民間人保護', 'Civilians Secured'), String(b.count('civilianSecured'))],
-      [t('RoE違反', 'RoE Violations'), String(b.violations)],
-    ];
+    const stats: [string, string][] =
+      report?.stats ??
+      (this.roe && b
+        ? [
+            [t('クリアタイム', 'Clear Time'), fmtTime(this.roe.elapsed)],
+            [t('逮捕', 'Arrests'), String(b.count('arrest'))],
+            [t('証拠回収', 'Evidence Collected'), String(b.count('evidence'))],
+            [t('無力化(正当防衛)', 'Neutralized (Authorized)'), String(b.count('neutralize'))],
+            [t('民間人保護', 'Civilians Secured'), String(b.count('civilianSecured'))],
+            [t('RoE違反', 'RoE Violations'), String(b.violations)],
+          ]
+        : []);
     const statGrid = el('div', 'rs-stats');
     for (const [k, v] of stats) statGrid.append(el('span', undefined, k), el('span', undefined, v));
     body.appendChild(statGrid);
 
     // ---- 評価内訳（折りたたみ） ----
-    const entries: { time: number; label: string; points: number; targetId?: string; kind?: string }[] = report?.entries ?? b.entries;
+    const entries: { time: number; label: string; points: number; targetId?: string; kind?: string }[] = report?.entries ?? b?.entries ?? [];
     const details = el('details', 'rs-details');
     const minus = entries.filter((e) => e.points < 0).length;
     const sum = el('summary');
@@ -418,7 +423,7 @@ export class ResultScreen {
     }
     const highRank =
       !failed &&
-      ((!report && (b.rank === 'S' || b.rank === 'A')) || (report?.subtitleGood === true && /S|A/.test(report.rankText)));
+      ((!report && b != null && (b.rank === 'S' || b.rank === 'A')) || (report?.subtitleGood === true && /S|A/.test(report.rankText)));
     const kofi = el('a', highRank ? 'rs-mini kofi hi' : 'rs-mini kofi');
     kofi.href = KOFI_URL;
     kofi.target = '_blank';

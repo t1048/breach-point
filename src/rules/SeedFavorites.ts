@@ -1,4 +1,4 @@
-import type { GameMode } from '../modes/SuspectMode';
+import type { GameMode } from '../modes/gameMode';
 
 /**
  * マップシードのお気に入りと「初クリア記念」の保存（ブラウザごと / localStorage）。

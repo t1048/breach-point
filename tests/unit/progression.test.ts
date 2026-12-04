@@ -493,7 +493,7 @@ describe('SuspectScore calculation and rank thresholds', () => {
 
 describe('Weapon filtering for slot-1 progression safety', () => {
   it('restricts primary weapons to only the selected weapon ID', async () => {
-    const { swatWeapons, suspectWeapons } = await import('../../src/modes/SuspectMode');
+    const { swatWeapons, suspectWeapons } = await import('../../src/modes/suspect_mode/SuspectMode');
     const mockDefs = [
       { id: 'rifle', name: 'カービン', category: 'primary', slot: 1, faction: 'swat' },
       { id: 'smg', name: 'SMG', category: 'primary', slot: 1, faction: 'swat' },

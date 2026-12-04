@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { HumanoidBody } from '../ai/HumanoidBody';
+import { HumanoidBody } from '../ai/shared/HumanoidBody';
 import type { AudioEngine } from '../core/Audio';
 import type { StageEntry, Vec3 } from '../core/types';
 import { getLocale, setLocale, onLocaleChange, t, tMotifLabel, tStageName, tStageSize, tStageTagline } from '../core/i18n';
@@ -15,7 +15,7 @@ import { buildSeedShareUrl, copyToClipboard } from './shareLinks';
 import { getSettings, subscribeSettings, updateSettings } from '../core/Settings';
 import { TitleAudio } from './TitleAudio';
 import { PauseMenu } from './PauseMenu';
-import type { GameMode } from '../modes/SuspectMode';
+import type { GameMode } from '../modes/gameMode';
 import { disposeObject } from '../core/dispose';
 import {
   getStageUnlockLevel,

@@ -9,10 +9,10 @@ import {
   type CqbPortal,
   type CqbRoom,
   type XZ,
-} from '../../src/ai/cqbEntry';
-import { layoutStackSlots, type StackSlotPortal } from '../../src/ai/stackSlots';
-import { blockedAtFiltered, pathSegmentClear } from '../../src/ai/SquadRoute';
-import { HumanoidBody } from '../../src/ai/HumanoidBody';
+} from '../../src/modes/swat_mode/SwatSquadEntry';
+import { layoutStackSlots, type StackSlotPortal } from '../../src/modes/swat_mode/SwatSquadEntry';
+import { blockedAtFiltered, pathSegmentClear } from '../../src/ai/shared/SquadRoute';
+import { HumanoidBody } from '../../src/ai/shared/HumanoidBody';
 import type { Vec3 } from '../../src/core/types';
 import type { Collider } from '../../src/world/WorldBuilder';
 

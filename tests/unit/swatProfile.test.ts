@@ -39,13 +39,15 @@ import {
   cloneCombatProfile,
   cloneMobilityProfile,
   isShieldRole,
-} from '../../src/ai/SwatProfile';
-import * as SwatTactics from '../../src/ai/SwatTactics';
-import { LASER_MAX_DIST, TacticalOptics } from '../../src/ai/TacticalOptics';
-import * as SwatTeamModule from '../../src/modes/SwatTeam';
+} from '../../src/modes/swat_mode/SwatSquadProfile';
+import * as SwatSquadTactics from '../../src/modes/swat_mode/SwatSquadTactics';
+import * as EnemySwatTactics from '../../src/modes/suspect_mode/swat/EnemySwatTactics';
+import * as EnemySwatProfile from '../../src/modes/suspect_mode/swat/EnemySwatProfile';
+import { LASER_MAX_DIST, TacticalOptics } from '../../src/ai/shared/TacticalOptics';
+import * as SwatTeamModule from '../../src/modes/suspect_mode/SwatTeam';
 import type { Collider } from '../../src/world/WorldBuilder';
 
-describe('SwatProfile immutable base templates & cloning', () => {
+describe('SwatSquadProfile (SWAT mode) immutable base templates & cloning', () => {
   it('freezes all base combat and mobility templates at runtime', () => {
     expect(Object.isFrozen(BASE_SWAT_COMBAT)).toBe(true);
     expect(Object.isFrozen(BASE_SWAT_MOBILITY)).toBe(true);
@@ -207,6 +209,67 @@ describe('SwatProfile immutable base templates & cloning', () => {
     expect(SWAT_FOOTSTEP_STRIDE_FAST).toBe(0.85);
     expect(SWAT_FOOTSTEP_STRIDE_NORMAL).toBe(1.05);
   });
+
+  it('SwatSquadTactics exports ballistic, flash, pincer, and C2 tactical planners', () => {
+    const v = SwatSquadTactics.computeBallisticVelocity({ x: 0, y: 1.4, z: 6 }, { x: 0, y: 0.2, z: 0 }, 14, 9, 0.2, 0.95);
+    expect(Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z)).toBe(true);
+    const coneCos = Math.cos((SWAT_C2_BLAST_HALF_ANGLE_DEG * Math.PI) / 180);
+    const blast = SwatSquadTactics.evaluateC2BlastCone(
+      { x: 0, y: 1, z: 4 },
+      { x: 0, y: 0, z: -1 },
+      { x: 0, y: 1, z: 2.5 },
+      SWAT_C2_BLAST_RADIUS,
+      coneCos,
+      SWAT_C2_MAX_DAMAGE,
+    );
+    expect(blast.inCone).toBe(true);
+    expect(blast.damage).toBeGreaterThan(0);
+    expect(SwatSquadTactics.shouldUseC2Breach(0.5, 2)).toBe(true);
+  });
+});
+
+describe('EnemySwatProfile & EnemySwatTactics (Suspect mode) independent templates & tactics', () => {
+  it('freezes all EnemySwatProfile base templates and returns isolated copies', () => {
+    expect(Object.isFrozen(EnemySwatProfile.BASE_SWAT_COMBAT)).toBe(true);
+    expect(Object.isFrozen(EnemySwatProfile.BASE_SWAT_MOBILITY)).toBe(true);
+    expect(Object.isFrozen(EnemySwatProfile.BASE_SHIELD_COMBAT)).toBe(true);
+    expect(Object.isFrozen(EnemySwatProfile.BASE_SHIELD_MOBILITY)).toBe(true);
+
+    const combatCopy = EnemySwatProfile.cloneCombatProfile(EnemySwatProfile.BASE_SWAT_COMBAT);
+    expect(combatCopy).toEqual(EnemySwatProfile.BASE_SWAT_COMBAT);
+    expect(combatCopy).not.toBe(EnemySwatProfile.BASE_SWAT_COMBAT);
+    combatCopy.moveSpeed = 4.2;
+    expect(EnemySwatProfile.BASE_SWAT_COMBAT.moveSpeed).toBe(2.35);
+
+    const mobCopy = EnemySwatProfile.cloneMobilityProfile(EnemySwatProfile.BASE_SWAT_MOBILITY);
+    expect(mobCopy).toEqual(EnemySwatProfile.BASE_SWAT_MOBILITY);
+    expect(mobCopy).not.toBe(EnemySwatProfile.BASE_SWAT_MOBILITY);
+    mobCopy.flankChance = 0.9;
+    expect(EnemySwatProfile.BASE_SWAT_MOBILITY.flankChance).toBe(0.5);
+  });
+
+  it('defines Suspect-mode SWAT condition, shield role, gear, and tactical planners', () => {
+    expect(EnemySwatProfile.SWAT_HP).toBe(100);
+    expect(EnemySwatProfile.SWAT_UNIFORM_COLOR).toBe(0x2b3440);
+    expect(EnemySwatProfile.SWAT_READY_POSE).toBe('high');
+    expect(EnemySwatProfile.SWAT_DEFAULT_GEAR).toEqual({ flashbang: 4, gas: 3 });
+    expect(EnemySwatProfile.isShieldRole(0, 4)).toBe(true);
+    expect(EnemySwatProfile.isShieldRole(1, 4)).toBe(false);
+    expect(EnemySwatProfile.isShieldRole(0, 1)).toBe(false);
+
+    const coneCos = Math.cos((EnemySwatProfile.SWAT_C2_BLAST_HALF_ANGLE_DEG * Math.PI) / 180);
+    const blast = EnemySwatTactics.evaluateC2BlastCone(
+      { x: 0, y: 1, z: 4 },
+      { x: 0, y: 0, z: -1 },
+      { x: 0, y: 1, z: 2.5 },
+      EnemySwatProfile.SWAT_C2_BLAST_RADIUS,
+      coneCos,
+      EnemySwatProfile.SWAT_C2_MAX_DAMAGE,
+    );
+    expect(blast.inCone).toBe(true);
+    expect(blast.damage).toBeGreaterThan(0);
+    expect(EnemySwatTactics.shouldUseC2Breach(0.5, 2)).toBe(true);
+  });
 });
 
 describe('TacticalOptics zero-dynamic-light invariant & behavior', () => {
@@ -275,34 +338,34 @@ describe('TacticalOptics zero-dynamic-light invariant & behavior', () => {
 
 describe('SwatTeam backwards-compatible re-exports', () => {
   it('re-exports every extracted tactical planner and constant by identity', () => {
-    expect(SwatTeamModule.isIndoorPoint).toBe(SwatTactics.isIndoorPoint);
-    expect(SwatTeamModule.listExteriorEntries).toBe(SwatTactics.listExteriorEntries);
-    expect(SwatTeamModule.entryRouteDest).toBe(SwatTactics.entryRouteDest);
-    expect(SwatTeamModule.computeBallisticVelocity).toBe(SwatTactics.computeBallisticVelocity);
-    expect(SwatTeamModule.planDoorwayFlashThrow).toBe(SwatTactics.planDoorwayFlashThrow);
-    expect(SwatTeamModule.planWindowFlashThrow).toBe(SwatTactics.planWindowFlashThrow);
-    expect(SwatTeamModule.raycastWallXZ).toBe(SwatTactics.raycastWallXZ);
-    expect(SwatTeamModule.planWallBankFlashThrow).toBe(SwatTactics.planWallBankFlashThrow);
-    expect(SwatTeamModule.planFlashThrow).toBe(SwatTactics.planFlashThrow);
-    expect(SwatTeamModule.filterReachableExteriorEntries).toBe(SwatTactics.filterReachableExteriorEntries);
-    expect(SwatTeamModule.assignCellPortals).toBe(SwatTactics.assignCellPortals);
-    expect(SwatTeamModule.buildStackSlotPortal).toBe(SwatTactics.buildStackSlotPortal);
-    expect(SwatTeamModule.selectPinningCell).toBe(SwatTactics.selectPinningCell);
-    expect(SwatTeamModule.findRoomDoors).toBe(SwatTactics.findRoomDoors);
-    expect(SwatTeamModule.planPincerFlankGoal).toBe(SwatTactics.planPincerFlankGoal);
-    expect(SwatTeamModule.C2_PRESSURE_THRESHOLD).toBe(SwatTactics.C2_PRESSURE_THRESHOLD);
-    expect(SwatTeamModule.C2_MIN_LOCKED_DOORS).toBe(SwatTactics.C2_MIN_LOCKED_DOORS);
-    expect(SwatTeamModule.C2_BLAST_RADIUS).toBe(SwatTactics.C2_BLAST_RADIUS);
-    expect(SwatTeamModule.shouldUseC2Breach).toBe(SwatTactics.shouldUseC2Breach);
-    expect(SwatTeamModule.computeC2Standoff).toBe(SwatTactics.computeC2Standoff);
-    expect(SwatTeamModule.evaluateC2BlastCone).toBe(SwatTactics.evaluateC2BlastCone);
-    expect(SwatTeamModule.RADIO_STAGGER_SEC).toBe(SWAT_RADIO_STAGGER_SEC);
+    expect(SwatTeamModule.isIndoorPoint).toBe(EnemySwatTactics.isIndoorPoint);
+    expect(SwatTeamModule.listExteriorEntries).toBe(EnemySwatTactics.listExteriorEntries);
+    expect(SwatTeamModule.entryRouteDest).toBe(EnemySwatTactics.entryRouteDest);
+    expect(SwatTeamModule.computeBallisticVelocity).toBe(EnemySwatTactics.computeBallisticVelocity);
+    expect(SwatTeamModule.planDoorwayFlashThrow).toBe(EnemySwatTactics.planDoorwayFlashThrow);
+    expect(SwatTeamModule.planWindowFlashThrow).toBe(EnemySwatTactics.planWindowFlashThrow);
+    expect(SwatTeamModule.raycastWallXZ).toBe(EnemySwatTactics.raycastWallXZ);
+    expect(SwatTeamModule.planWallBankFlashThrow).toBe(EnemySwatTactics.planWallBankFlashThrow);
+    expect(SwatTeamModule.planFlashThrow).toBe(EnemySwatTactics.planFlashThrow);
+    expect(SwatTeamModule.filterReachableExteriorEntries).toBe(EnemySwatTactics.filterReachableExteriorEntries);
+    expect(SwatTeamModule.assignCellPortals).toBe(EnemySwatTactics.assignCellPortals);
+    expect(SwatTeamModule.buildStackSlotPortal).toBe(EnemySwatTactics.buildStackSlotPortal);
+    expect(SwatTeamModule.selectPinningCell).toBe(EnemySwatTactics.selectPinningCell);
+    expect(SwatTeamModule.findRoomDoors).toBe(EnemySwatTactics.findRoomDoors);
+    expect(SwatTeamModule.planPincerFlankGoal).toBe(EnemySwatTactics.planPincerFlankGoal);
+    expect(SwatTeamModule.C2_PRESSURE_THRESHOLD).toBe(EnemySwatTactics.C2_PRESSURE_THRESHOLD);
+    expect(SwatTeamModule.C2_MIN_LOCKED_DOORS).toBe(EnemySwatTactics.C2_MIN_LOCKED_DOORS);
+    expect(SwatTeamModule.C2_BLAST_RADIUS).toBe(EnemySwatTactics.C2_BLAST_RADIUS);
+    expect(SwatTeamModule.shouldUseC2Breach).toBe(EnemySwatTactics.shouldUseC2Breach);
+    expect(SwatTeamModule.computeC2Standoff).toBe(EnemySwatTactics.computeC2Standoff);
+    expect(SwatTeamModule.evaluateC2BlastCone).toBe(EnemySwatTactics.evaluateC2BlastCone);
+    expect(SwatTeamModule.RADIO_STAGGER_SEC).toBe(EnemySwatProfile.SWAT_RADIO_STAGGER_SEC);
   });
 
-  it('initializes SWAT_COMBAT and SHIELD_COMBAT from base templates without aliasing BASE_*', () => {
-    expect(SwatTeamModule.SWAT_COMBAT).toEqual(BASE_SWAT_COMBAT);
-    expect(SwatTeamModule.SWAT_COMBAT).not.toBe(BASE_SWAT_COMBAT);
-    expect(SwatTeamModule.SHIELD_COMBAT).toEqual(BASE_SHIELD_COMBAT);
-    expect(SwatTeamModule.SHIELD_COMBAT).not.toBe(BASE_SHIELD_COMBAT);
+  it('initializes SWAT_COMBAT and SHIELD_COMBAT from EnemySwatProfile base templates without aliasing BASE_*', () => {
+    expect(SwatTeamModule.SWAT_COMBAT).toEqual(EnemySwatProfile.BASE_SWAT_COMBAT);
+    expect(SwatTeamModule.SWAT_COMBAT).not.toBe(EnemySwatProfile.BASE_SWAT_COMBAT);
+    expect(SwatTeamModule.SHIELD_COMBAT).toEqual(EnemySwatProfile.BASE_SHIELD_COMBAT);
+    expect(SwatTeamModule.SHIELD_COMBAT).not.toBe(EnemySwatProfile.BASE_SHIELD_COMBAT);
   });
 });

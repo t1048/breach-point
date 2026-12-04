@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createGameEventBus } from '../../src/core/events';
-import { listExteriorEntries } from '../../src/modes/SwatTeam';
+import { listExteriorEntries } from '../../src/modes/suspect_mode/SwatTeam';
 import { Door } from '../../src/world/Door';
 import {
   loadDoorConfig,

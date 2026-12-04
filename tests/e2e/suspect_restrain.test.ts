@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { RestrainTarget } from '../../src/ai/restrain';
-import { CUFF_SEC } from '../../src/ai/restrain';
+import type { RestrainTarget } from '../../src/modes/suspect_mode/swat/restrain';
+import { CUFF_SEC } from '../../src/modes/suspect_mode/swat/restrain';
 import { makeSingleRoomMap } from './helpers/headlessWorld';
 import { createSwatHarness, type SwatHarness } from './helpers/simDriver';
 

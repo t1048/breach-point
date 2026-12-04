@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createGameEventBus } from '../../src/core/events';
-import { cellSizes, listExteriorEntries } from '../../src/modes/SwatTeam';
+import { cellSizes, listExteriorEntries } from '../../src/modes/suspect_mode/SwatTeam';
 import { Door } from '../../src/world/Door';
-import { Fortify } from '../../src/modes/Fortify';
+import { Fortify } from '../../src/modes/suspect_mode/Fortify';
 import { Interaction } from '../../src/player/Interaction';
 import { hasLineOfSight } from '../../src/weapons/Flashbang';
 import type { PlayerController } from '../../src/player/PlayerController';

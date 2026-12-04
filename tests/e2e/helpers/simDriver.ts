@@ -7,7 +7,7 @@ import type { HitTarget, WeaponSystem } from '../../../src/weapons/WeaponSystem'
 import { Flashbang } from '../../../src/weapons/Flashbang';
 import { FlashOverlay } from '../../../src/ui/FlashOverlay';
 import { Subtitle } from '../../../src/ui/Subtitle';
-import { SwatTeam, type SwatSpawn, type SwatTeamDeps } from '../../../src/modes/SwatTeam';
+import { SwatTeam, type SwatSpawn, type SwatTeamDeps } from '../../../src/modes/suspect_mode/SwatTeam';
 import type { AABB, Collider } from '../../../src/world/WorldBuilder';
 import { installDomShim, restoreDomShim, type DomShimHandle } from './domShim';
 import { buildHeadlessWorld, loadWeaponsData, type HeadlessWorld } from './headlessWorld';

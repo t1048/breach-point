@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { onHit, isAllyHeadHit } from '../../src/ai/squad/squadCombat';
-import type { AllyUnit, SquadContext } from '../../src/ai/squad/squadTypes';
+import { onHit, isAllyHeadHit } from '../../src/modes/swat_mode/squad/squadCombat';
+import type { AllyUnit, SquadContext } from '../../src/modes/swat_mode/squad/squadTypes';
 import {
   DEFAULT_AMBUSH,
   validateAIProfiles,

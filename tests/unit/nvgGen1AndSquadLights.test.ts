@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_NIGHT_VISION, validatePlayerConfig } from '../../src/core/DataLoader';
 import type { PostFX } from '../../src/core/PostFX';
-import type { HumanoidBody } from '../../src/ai/HumanoidBody';
+import type { HumanoidBody } from '../../src/ai/shared/HumanoidBody';
 import { NightVision, nvgGenerationFor, selfLightBounce, stepWhiteout } from '../../src/player/NightVision';
 import { allyDarkModeFor, FlashlightSystem, type FlashlightAlly } from '../../src/world/Flashlights';
 

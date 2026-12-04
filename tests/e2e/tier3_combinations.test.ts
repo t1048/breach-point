@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createGameEventBus } from '../../src/core/events';
 import type { AIProfile, CombatParams } from '../../src/core/types';
-import { Suspect } from '../../src/ai/Suspect';
+import { EnemySuspect } from '../../src/modes/swat_mode/EnemySuspect';
 import {
   PRESSURE_RAMP_SEC,
   SHIELD_COMBAT,
@@ -9,7 +9,7 @@ import {
   computeBallisticVelocity,
   planDoorwayFlashThrow,
   type FlashDoorSample,
-} from '../../src/modes/SwatTeam';
+} from '../../src/modes/suspect_mode/SwatTeam';
 import * as ColliderIndex from '../../src/world/ColliderIndex';
 import { AudioBridge, type AudioBridgeSink } from '../../src/core/AudioBridge';
 import { PepperEffect } from '../../src/player/PepperEffect';
@@ -124,9 +124,9 @@ describe('Tier 3 — Cross-Feature Pairwise Combinations (F1–F13)', () => {
     const baseSpeed = SWAT_COMBAT.moveSpeed;
     const baseFlinch = SWAT_COMBAT.flinchSec;
     h.step(PRESSURE_RAMP_SEC + 2, 0.05);
-    expect(SWAT_COMBAT.moveSpeed).toBeGreaterThan(baseSpeed);
-    expect(SWAT_COMBAT.flinchSec).toBeLessThan(baseFlinch);
-    expect(SHIELD_COMBAT.flinchSec).toBeLessThanOrEqual(0.06);
+    expect(h.team.combatProfile.moveSpeed).toBeGreaterThan(baseSpeed);
+    expect(h.team.combatProfile.flinchSec).toBeLessThan(baseFlinch);
+    expect(h.team.shieldCombatProfile.flinchSec).toBeLessThanOrEqual(0.06);
   });
 
   it('C4 (F3 + F1): Reload noise triggers rush while shielded/rifleman units maintain fire on approach', () => {
@@ -210,7 +210,7 @@ describe('Tier 3 — Cross-Feature Pairwise Combinations (F1–F13)', () => {
       },
       combat,
     };
-    const suspect = new Suspect({ id: 'susp_norm', type: 'suspect', x: 0, z: 0, yaw: 180 }, profile, bus, { player, colliders });
+    const suspect = new EnemySuspect({ id: 'susp_norm', type: 'suspect', x: 0, z: 0, yaw: 180 }, profile, bus, { player, colliders });
     suspect.onSpotted({ x: 0, y: 0, z: -5 });
     let enteredEngage = false;
     for (let i = 0; i < 80; i++) {

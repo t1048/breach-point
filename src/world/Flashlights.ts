@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import { SuspectState } from '../core/events';
 import type { Vec3 } from '../core/types';
-import type { DarknessView } from '../ai/Perception';
-import type { Suspect } from '../ai/Suspect';
-import type { HumanoidBody } from '../ai/HumanoidBody';
+import type { DarknessView } from '../ai/shared/DarknessView';
+import type { HumanoidBody } from '../ai/shared/HumanoidBody';
 import { hasLineOfSight } from '../weapons/Flashbang';
 import { raycastColliders } from './ColliderIndex';
 import type { Collider } from './WorldBuilder';
@@ -65,7 +64,7 @@ export interface FlashlightOptions {
   scene: THREE.Object3D;
   camera: THREE.PerspectiveCamera;
   colliders: readonly Collider[];
-  suspects: () => Iterable<Suspect>;
+  suspects: () => Iterable<{ readonly id: string; readonly body: HumanoidBody; readonly alive: boolean; readonly state: SuspectState }>;
   /** プレイヤーもライトを持つか（容疑者モード） */
   playerLight: boolean;
   /** 分隊の隊員（SWAT モード） */
@@ -204,7 +203,7 @@ export class FlashlightSystem implements DarknessView {
     return n;
   }
 
-  private ensure(s: Suspect): NpcLight {
+  private ensure(s: { readonly id: string; readonly body: HumanoidBody }): NpcLight {
     let l = this.lights.get(s.id);
     if (l) return l;
     l = this.makeLight(s.body, 0.5 + Math.random() * 0.9);

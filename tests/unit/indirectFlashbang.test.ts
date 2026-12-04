@@ -8,7 +8,7 @@ import {
   planWindowFlashThrow,
   raycastWallXZ,
   type FlashDoorSample,
-} from '../../src/modes/SwatTeam';
+} from '../../src/modes/suspect_mode/SwatTeam';
 import type { Collider } from '../../src/world/WorldBuilder';
 
 function wall(minX: number, maxX: number, minZ: number, maxZ: number, minY = 0, maxY = 3): Collider {

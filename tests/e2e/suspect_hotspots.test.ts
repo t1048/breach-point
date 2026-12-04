@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { prepareSuspectMode } from '../../src/modes/SuspectMode';
+import { prepareSuspectMode } from '../../src/modes/suspect_mode/SuspectMode';
 import { generateRealMap, makeSingleRoomMap, makeTwoDoorHouseMap } from './helpers/headlessWorld';
 import { createSwatHarness, type SwatHarness } from './helpers/simDriver';
 import { seedRandom } from './helpers/seededRandom';

@@ -9,7 +9,7 @@ import type { PlayerController } from '../../src/player/PlayerController';
 import type { FlashOverlay } from '../../src/ui/FlashOverlay';
 import { Flashbang } from '../../src/weapons/Flashbang';
 import type { WeaponSystem } from '../../src/weapons/WeaponSystem';
-import { suspectWeapons, swatWeapons } from '../../src/modes/SuspectMode';
+import { suspectWeapons, swatWeapons } from '../../src/modes/suspect_mode/SuspectMode';
 import type { Collider } from '../../src/world/WorldBuilder';
 
 const weaponsJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../public/data/weapons.json'), 'utf-8'));

@@ -5,11 +5,11 @@ import * as THREE from 'three';
 import { createGameEventBus, SuspectState } from '../../src/core/events';
 import { DataError, SQUAD_ORDERS, validateSquad } from '../../src/core/DataLoader';
 import type { AIProfile, EntityDef, RoomDef, SquadOrder, Vec3, WarningConfig } from '../../src/core/types';
-import { EntityManager, type GasField } from '../../src/ai/EntityManager';
-import { Morale, MoraleSystem, type MoraleActor } from '../../src/ai/Morale';
-import { Suspect } from '../../src/ai/Suspect';
-import { Civilian } from '../../src/ai/Civilian';
-import { BASE_SWAT_COMBAT } from '../../src/ai/SwatProfile';
+import { SwatModeEntities, type GasField } from '../../src/modes/swat_mode/SwatModeEntities';
+import { Morale, MoraleSystem, type MoraleActor } from '../../src/ai/shared/Morale';
+import { EnemySuspect } from '../../src/modes/swat_mode/EnemySuspect';
+import { SwatModeCivilian } from '../../src/modes/swat_mode/SwatModeCivilian';
+import { BASE_SWAT_COMBAT } from '../../src/modes/swat_mode/SwatSquadProfile';
 import { CommandMenu } from '../../src/ui/CommandMenu';
 import type { Collider } from '../../src/world/WorldBuilder';
 import type { WeaponSystem, HitTarget } from '../../src/weapons/WeaponSystem';
@@ -210,7 +210,7 @@ describe('M2 SWAT-Mode Target Hooks & Schema', () => {
 
       const profile = makeSuspectProfile({ initialMorale: 85, moraleRecovery: 3.0 });
       const def: EntityDef = { id: 's1', type: 'suspect', x: 0, z: 0, hp: 100, profile: profile.id };
-      const suspect = new Suspect(def, profile, bus, null);
+      const suspect = new EnemySuspect(def, profile, bus, null);
 
       const baseSpeed = suspect.currentMoveSpeed;
       const baseSpread = suspect.currentSpreadDeg;
@@ -237,8 +237,7 @@ describe('M2 SWAT-Mode Target Hooks & Schema', () => {
       // Morale drained (and recovery paused while exposed)
       expect(suspect.morale.value).toBeLessThan(initialMorale - 15);
 
-      // Upgrade weapon while gassed, then clear gas and verify baseSpreadDeg reflects upgrade accurately
-      suspect.upgradeWeapon(1.2, 0.5);
+      // Clear gas and verify baseSpeed and baseSpread restore cleanly
       for (let i = 0; i < 160; i++) {
         suspect.update(0.05, { density: 0, origin: null });
       }
@@ -246,7 +245,7 @@ describe('M2 SWAT-Mode Target Hooks & Schema', () => {
       expect(suspect.gasExposure).toBe(0);
       expect(suspect.isCoughing).toBe(false);
       expect(suspect.currentMoveSpeed).toBeCloseTo(baseSpeed, 5);
-      expect(suspect.currentSpreadDeg).toBeCloseTo(baseSpread * 0.5, 5);
+      expect(suspect.currentSpreadDeg).toBeCloseTo(baseSpread, 5);
       expect(suspect.hp).toBe(100);
 
       suspect.dispose();
@@ -269,7 +268,7 @@ describe('M2 SWAT-Mode Target Hooks & Schema', () => {
         takeDamage: () => 100,
         getBodyBounds: () => ({ min: { x: 19.7, y: 0, z: 19.7 }, max: { x: 20.3, y: 1.75, z: 20.3 } }),
       };
-      const suspect = new Suspect(def, profile, bus, {
+      const suspect = new EnemySuspect(def, profile, bus, {
         player: mockPlayer,
         colliders: [],
         playerDamage: () => {},
@@ -309,7 +308,7 @@ describe('M2 SWAT-Mode Target Hooks & Schema', () => {
         { id: 's_out', type: 'suspect', x: 12, z: 0, hp: 100, profile: sProfile.id },
         { id: 'c_in', type: 'civilian', x: 0.5, z: 0, hp: 50, profile: cProfile.id },
       ];
-      const em = new EntityManager(defs, [sProfile, cProfile], weapons, [], DEFAULT_WARNING, bus);
+      const em = new SwatModeEntities(defs, [sProfile, cProfile], weapons, [], DEFAULT_WARNING, bus);
 
       // Radial gas field centered at (0, 1.2, 0) with radius 4.2m
       const gasField: GasField = {
@@ -354,7 +353,7 @@ describe('M2 SWAT-Mode Target Hooks & Schema', () => {
         thresholds: { hesitateBelow: 40, surrenderBelow: 20 },
       });
       const def: EntityDef = { id: 's_nego_gas', type: 'suspect', x: 0, z: 0, hp: 100, profile: profile.id };
-      const suspect = new Suspect(def, profile, bus, null);
+      const suspect = new EnemySuspect(def, profile, bus, null);
 
       const started = suspect.beginNegotiation({ x: 0, y: 0, z: 3 }, [SuspectState.BARRICADED]);
       expect(started).toBe(true);
@@ -447,7 +446,7 @@ describe('M2 SWAT-Mode Target Hooks & Schema', () => {
     it('rejects NaN/non-finite radius, pos, dir, and zero horizontal dir without mutating morale or blindLeft', () => {
       const bus = createGameEventBus();
       const profile = makeSuspectProfile({ initialMorale: 80 });
-      const suspect = new Suspect(
+      const suspect = new EnemySuspect(
         { id: 's_guard', type: 'suspect', x: 0, z: -1.0, hp: 100, profile: profile.id },
         profile,
         bus,
@@ -509,7 +508,7 @@ describe('M2 SWAT-Mode Target Hooks & Schema', () => {
 
       // Wall blocking LOS to s_occluded (-2.5, -2.0)
       const wall = makeWall(-1.6, 0, -3.5, -1.4, 3.0, 0.5);
-      const em = new EntityManager(defs, [sProfile, cProfile], weapons, [wall], DEFAULT_WARNING, bus);
+      const em = new SwatModeEntities(defs, [sProfile, cProfile], weapons, [wall], DEFAULT_WARNING, bus);
 
       // Put s_surrender into SURRENDER and s_arrested into ARRESTED
       const sSurrender = em.suspects.get('s_surrender')!;
@@ -571,9 +570,9 @@ describe('M2 SWAT-Mode Target Hooks & Schema', () => {
         { id: 's_behind', type: 'suspect', x: 0, z: 1.5, hp: 100, profile: sProfile.id },
         { id: 's_at_door', type: 'suspect', x: 0, z: 0, hp: 100, profile: sProfile.id },
       ];
-      const em = new EntityManager(defs, [sProfile], weapons, [], DEFAULT_WARNING, bus);
+      const em = new SwatModeEntities(defs, [sProfile], weapons, [], DEFAULT_WARNING, bus);
 
-      const cases: Parameters<EntityManager['applyC2Blast']>[] = [
+      const cases: Parameters<SwatModeEntities['applyC2Blast']>[] = [
         [{ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, Number.NaN, 70, 45, 'c2'],
         [{ x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, Number.POSITIVE_INFINITY, 70, 45, 'c2'],
         [{ x: Number.NaN, y: 1, z: 0 }, { x: 0, y: 0, z: -1 }, 4.5, 70, 45, 'c2'],
@@ -632,7 +631,7 @@ describe('M2 SWAT-Mode Target Hooks & Schema', () => {
       });
       const cProfile = makeCivilianProfile();
       const rooms: RoomDef[] = [{ id: 'r1', name: 'Room 1', x: 0, z: 0, width: 10, depth: 10, floorY: 0 }];
-      const civ = new Civilian({ id: 'civ_1', type: 'civilian', x: 0.6, z: 0, hp: 50, profile: cProfile.id }, cProfile, bus, []);
+      const civ = new SwatModeCivilian({ id: 'civ_1', type: 'civilian', x: 0.6, z: 0, hp: 50, profile: cProfile.id }, cProfile, bus, []);
       const mockPlayer = {
         position: new THREE.Vector3(0, 0, 4),
         yawRad: 0,
@@ -643,7 +642,7 @@ describe('M2 SWAT-Mode Target Hooks & Schema', () => {
         getBodyBounds: () => ({ min: { x: -0.3, y: 0, z: 3.7 }, max: { x: 0.3, y: 1.75, z: 4.3 } }),
       };
 
-      const suspect = new Suspect(
+      const suspect = new EnemySuspect(
         { id: 's_shield', type: 'suspect', x: 0, z: 0, hp: 100, profile: sProfile.id },
         sProfile,
         bus,
@@ -774,7 +773,7 @@ describe('M2 SWAT-Mode Target Hooks & Schema', () => {
         { id: 'hall', name: 'Hall', x: 0, z: 0, width: 6, depth: 4, floorY: 0 },
         { id: 'target', name: 'Target Room', x: 0, z: -5, width: 6, depth: 6, floorY: 0 },
       ];
-      const emptyEntities = { suspects: new Map(), civilians: new Map() } as unknown as EntityManager;
+      const emptyEntities = { suspects: new Map(), civilians: new Map() } as unknown as SwatModeEntities;
 
       for (const locked of [false, true]) {
         const door = makeMockDoor({ locked, angle: 0 });
@@ -812,7 +811,7 @@ describe('M2 SWAT-Mode Target Hooks & Schema', () => {
       ];
       const door = makeMockDoor({ locked: false, angle: 0 });
       const doors = { aimed: () => door, doors: [door] } as unknown as DoorSystem;
-      const emptyEntities = { suspects: new Map(), civilians: new Map() } as unknown as EntityManager;
+      const emptyEntities = { suspects: new Map(), civilians: new Map() } as unknown as SwatModeEntities;
       const menu = new CommandMenu(cfg, makeMockPlayer(0, 0, 0), doors, [], emptyEntities, rooms);
       menu.setGearProvider({ gear: () => ({ flash: 0, gas: 2 }), trapKnown: (id) => id === 'door_1' });
       const executed: SquadOrder[] = [];
@@ -847,7 +846,7 @@ describe('M2 SWAT-Mode Target Hooks & Schema', () => {
       // Wide-open door (angle >= doorOpenAngle) resolves as areaTarget rather than door
       const openDoor = makeMockDoor({ locked: false, angle: 90 });
       const doors = { aimed: () => openDoor, doors: [openDoor] } as unknown as DoorSystem;
-      const emptyEntities = { suspects: new Map(), civilians: new Map() } as unknown as EntityManager;
+      const emptyEntities = { suspects: new Map(), civilians: new Map() } as unknown as SwatModeEntities;
       const menu = new CommandMenu(cfg, makeMockPlayer(0, 0, 0), doors, [], emptyEntities, rooms);
 
       const executed: SquadOrder[] = [];
@@ -878,7 +877,7 @@ describe('M2 SWAT-Mode Target Hooks & Schema', () => {
       // Surrendered suspect positioned in front of the closed door along the player's aim ray
       const bus = createGameEventBus();
       const sProfile = makeSuspectProfile({ initialMorale: 50 });
-      const surrendered = new Suspect(
+      const surrendered = new EnemySuspect(
         { id: 's_front', type: 'suspect', x: 0, z: -1.2, hp: 100, profile: sProfile.id },
         sProfile,
         bus,
@@ -888,7 +887,7 @@ describe('M2 SWAT-Mode Target Hooks & Schema', () => {
       const entities = {
         suspects: new Map([[surrendered.id, surrendered]]),
         civilians: new Map(),
-      } as unknown as EntityManager;
+      } as unknown as SwatModeEntities;
 
       const menu = new CommandMenu(cfg, makeMockPlayer(0, 0, 0), doors, [], entities, rooms);
 

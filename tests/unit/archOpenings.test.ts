@@ -62,7 +62,7 @@ describe('段を横切らない平面経路（solidStairs）', () => {
   const colliders = [floor, ...steps] as never;
 
   it('既定では低い段は段差として越えられるが、solidStairs では段の上を床として扱わない', async () => {
-    const { blockedAtFiltered } = await import('../../src/ai/SquadRoute');
+    const { blockedAtFiltered } = await import('../../src/ai/shared/SquadRoute');
     // 1 段目（上面 -3.02）の真上
     expect(blockedAtFiltered(colliders, 0, 0.15, 0.3, -3.2)).toBe(false);
     expect(blockedAtFiltered(colliders, 0, 0.15, 0.3, -3.2, undefined, { solidStairs: true })).toBe(true);

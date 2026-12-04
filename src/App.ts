@@ -6,7 +6,8 @@ import { InputManager } from './core/InputManager';
 import { disposeObject } from './core/dispose';
 import type { AIProfile, AimSettleParams, DoorConfig, MapData, PerceptionConfig, PlayerConfig, RoeConfig, RoomDef, NightVisionConfig, NvgGeneration, SiegeConfig, SquadConfig, StageEntry, StageThreat, SuspectAlertConfig, Vec3, WeaponDef } from './core/types';
 import { CivilianState, SuspectState, createGameEventBus, type GameEventBus } from './core/events';
-import type { Civilian } from './ai/Civilian';
+import type { SwatModeCivilian } from './modes/swat_mode/SwatModeCivilian';
+import type { EnemySuspect } from './modes/swat_mode/EnemySuspect';
 import type { AudioEngine } from './core/Audio';
 import { acquireSharedAudio, acquireSharedRenderer, acquireSharedTextures } from './core/sharedResources';
 import { AudioBridge } from './core/AudioBridge';
@@ -20,7 +21,7 @@ import { Subtitle } from './ui/Subtitle';
 import { Arrest } from './player/Arrest';
 import { PlayerDoorWork } from './player/PlayerDoorWork';
 import { WarningCall } from './player/WarningCall';
-import { EntityManager } from './ai/EntityManager';
+import { SwatModeEntities } from './modes/swat_mode/SwatModeEntities';
 import { Hud } from './ui/Hud';
 import { Minimap } from './ui/Minimap';
 import { BriefingScreen } from './ui/BriefingScreen';
@@ -29,10 +30,12 @@ import { SquadTour } from './ui/SquadTour';
 import { isFirstRun, markSeen } from './ui/firstRun';
 import { buildSuspectNegotiation, buildSwatNegotiation } from './modes/PreAssaultNegotiation';
 import { applyNegotiationOutcome as applyOutcomeToWorld, type NegotiationWorld } from './modes/NegotiationOutcome';
-import { SuspectSelfAid } from './ai/SuspectSelfAid';
+import { SuspectSelfAid } from './modes/swat_mode/SuspectSelfAid';
 import type { NegotiationOutcome } from './core/types';
-import { HostageGrab } from './modes/HostageGrab';
-import { Fortify } from './modes/Fortify';
+import { HostageGrab } from './modes/suspect_mode/HostageGrab';
+import { Fortify } from './modes/suspect_mode/Fortify';
+import { SuspectModeEntities } from './modes/suspect_mode/SuspectModeEntities';
+import type { SuspectModeHostage } from './modes/suspect_mode/SuspectModeHostage';
 import { PepperEffect } from './player/PepperEffect';
 import { TearGasEffect } from './player/TearGasEffect';
 import { ResultScreen, ScoreHud } from './ui/ResultScreen';
@@ -46,13 +49,13 @@ import { motifById } from './world/Motif';
 import { ViewModel, type InteractAnimKind } from './player/ViewModel';
 import { Optiwand } from './player/Optiwand';
 import { MedkitUse } from './player/Medkit';
-import { ScoutIntel } from './ai/ScoutIntel';
-import { SuspectAlert, type NegotiationAlertInfo } from './ai/SuspectAlert';
-import { HostageThreat } from './ai/HostageThreat';
+import { ScoutIntel } from './modes/swat_mode/ScoutIntel';
+import { SuspectAlert, type NegotiationAlertInfo } from './modes/swat_mode/SuspectAlert';
+import { HostageThreat } from './modes/swat_mode/HostageThreat';
 import { stageThreatOf } from './core/DataLoader';
 import { DoorTrapSystem, rigCount, type BlastVictim } from './world/DoorTraps';
-import { SquadSystem, scaleInventory, type Cell } from './ai/Squad';
-import { SwatTeam } from './modes/SwatTeam';
+import { SquadSystem, scaleInventory, type Cell } from './modes/swat_mode/Squad';
+import { SwatTeam } from './modes/suspect_mode/SwatTeam';
 import { applyMissionRoster, indoorFloorArea } from './rules/MissionRoster';
 import {
   getEffectiveSuspectLoadout,
@@ -74,16 +77,16 @@ import { PauseMenu } from './ui/PauseMenu';
 import type { SeedShareInfo } from './ui/shareLinks';
 import { getQualityProfile, getSettings, subscribeSettings } from './core/Settings';
 import { t, tRoomName } from './core/i18n';
+import { type GameMode } from './modes/gameMode';
 import {
   SuspectMission,
   prepareSuspectMode,
   suspectWeapons,
   swatWeapons,
-  type GameMode,
   type ResultReport,
-} from './modes/SuspectMode';
-import { SuspectAllyDirector } from './modes/SuspectAllies';
-import { suspectLoadout, type SuspectLoadout } from './modes/SuspectLoadout';
+} from './modes/suspect_mode/SuspectMode';
+import { SuspectAllyDirector } from './modes/suspect_mode/SuspectAllies';
+import { suspectLoadout, type SuspectLoadout } from './modes/suspect_mode/SuspectLoadout';
 
 type AppPhase = 'briefing' | 'negotiation' | 'playing' | 'paused' | 'ended';
 
@@ -133,7 +136,8 @@ export class App {
   private readonly warningCall: WarningCall | null = null;
   private readonly arrest: Arrest | null = null;
   private readonly doorWork: PlayerDoorWork | null = null;
-  private readonly entities: EntityManager;
+  private readonly swatEntities: SwatModeEntities | null = null;
+  private readonly suspectEntities: SuspectModeEntities | null = null;
   private readonly hud: Hud;
   private readonly minimap: Minimap;
   private briefingScreen: BriefingScreen;
@@ -154,7 +158,7 @@ export class App {
   private readonly pepper: PepperEffect | null = null;
   private readonly tearGas: TearGas;
   private readonly tearGasEffect: TearGasEffect | null = null;
-  private readonly roe: RoE;
+  private readonly roe: RoE | null = null;
   private readonly mission: Mission | null = null;
   private readonly scoreHud: ScoreHud | null = null;
   private readonly swatTeam: SwatTeam | null = null;
@@ -167,10 +171,10 @@ export class App {
   private readonly textures: TextureLibrary;
   private readonly envTex: THREE.Texture;
   private readonly viewModel: ViewModel;
-  private readonly squad: SquadSystem;
+  private readonly squad: SquadSystem | null = null;
   /** オプティワンド（SWAT モードのみ）。偵察情報は隊と共有する */
   private readonly optiwand: Optiwand | null = null;
-  private readonly scoutIntel = new ScoutIntel();
+  private readonly scoutIntel: ScoutIntel | null = null;
   /** SWAT モード: ドアのブービートラップ / 容疑者の警戒度 / 人質処刑の脅迫 */
   private readonly doorTraps: DoorTrapSystem | null = null;
   private readonly suspectAlert: SuspectAlert | null = null;
@@ -354,28 +358,44 @@ export class App {
       this.bus,
       activePrimaryId,
     );
-    this.roe = new RoE(roeCfg, this.bus); // EntityManager より先に entityHit を購読する
     this.flashOverlay = new FlashOverlay(document.body);
     this.tearGas = new TearGas(this.world.colliders, this.bus, map.ceilingHeight, map.rooms);
     this.scene.add(this.tearGas.root);
     this.flashbang = new Flashbang(this.player, this.input, this.world.colliders, weaponDefs, this.bus, this.weapons, this.flashOverlay, map.ceilingHeight, this.tearGas);
     this.scene.add(this.flashbang.root);
-    this.entities = new EntityManager(
-      map.entities,
-      aiProfiles,
-      this.weapons,
-      this.world.colliders,
-      playerCfg.warning,
-      this.bus,
-      map.rooms,
-      { cfg: perceptionCfg, player: this.player },
-      this.textures,
-      { doors: this.doors, bounds: map.floor, stairs: this.world.stairs },
-      suspect,
-      this.tearGas,
-    );
-    this.roe.attach(this.entities);
-    this.scene.add(this.entities.root);
+    if (suspect) {
+      this.suspectEntities = new SuspectModeEntities(
+        map.entities,
+        aiProfiles,
+        this.weapons,
+        this.world.colliders,
+        playerCfg.warning,
+        this.bus,
+        map.rooms,
+        { cfg: perceptionCfg, player: this.player },
+        this.textures,
+        { doors: this.doors, bounds: map.floor, stairs: this.world.stairs },
+        this.tearGas,
+      );
+      this.scene.add(this.suspectEntities.root);
+    } else {
+      this.roe = new RoE(roeCfg, this.bus); // SwatModeEntities より先に entityHit を購読する
+      this.swatEntities = new SwatModeEntities(
+        map.entities,
+        aiProfiles,
+        this.weapons,
+        this.world.colliders,
+        playerCfg.warning,
+        this.bus,
+        map.rooms,
+        { cfg: perceptionCfg, player: this.player },
+        this.textures,
+        { doors: this.doors, bounds: map.floor, stairs: this.world.stairs },
+        this.tearGas,
+      );
+      this.roe.attach(this.swatEntities);
+      this.scene.add(this.swatEntities.root);
+    }
     this.rooms = map.rooms;
     // 配電盤（屋内の 1 階の壁）。容疑者も SWAT も F 長押しでメインブレーカーを落とす / 上げる
     const placement = findPanelPlacement(
@@ -406,16 +426,20 @@ export class App {
       scene: this.scene,
       camera: this.camera,
       colliders: this.world.colliders,
-      suspects: () => this.entities.suspects.values(),
+      suspects: () => (suspect ? this.suspectEntities!.accomplices.values() : this.swatEntities!.suspects.values()),
       playerLight: true,
       poolSize: quality.flashlightPool,
       shadowMapSize: quality.localShadowMap,
       // SWAT モードの分隊はプレイヤーの装備方針に合わせてライト / 暗視装置を使う
-      allies: suspect ? undefined : () => this.squad.allies,
+      allies: suspect ? undefined : () => this.squad!.allies,
     });
-    this.entities.attachDarkness(this.flashlights);
+    if (suspect) this.suspectEntities!.attachDarkness(this.flashlights);
+    else this.swatEntities!.attachDarkness(this.flashlights);
     this.power.onChange((c) => this.onPowerChange(c));
     if (!suspect) {
+      const swatEntities = this.swatEntities!;
+      const scoutIntel = new ScoutIntel();
+      this.scoutIntel = scoutIntel;
       this.doorTraps = new DoorTrapSystem({
         doors: this.doors,
         bus: this.bus,
@@ -426,55 +450,53 @@ export class App {
         victims: () => this.trapVictims(),
       });
       this.scene.add(this.doorTraps.root);
-      this.entities.attachDoorTraps((doorId) => this.doorTraps?.isRigged(doorId) === true);
-    }
-    const flashDef = weaponDefs.find((w) => w.id === 'flashbang');
-    this.squad = new SquadSystem(
-      map.allies,
-      squadCfg,
-      this.player,
-      this.input,
-      this.world.colliders,
-      map.floor,
-      this.world.stairs,
-      this.doors,
-      this.entities,
-      this.bus,
-      this.textures,
-      this.weapons,
-      { range: flashDef?.range ?? 8, blindSec: flashDef?.throwable?.blindMaxSec ?? 2 },
-      map.rooms,
-      playerCfg.arrest,
-      {
-        flashbang: this.flashbang,
-        tearGas: this.tearGas,
-        intel: this.scoutIntel,
-        traps: this.doorTraps,
-        memberLoadouts: swatLoadout.squad,
-        allowStealthEntry: swatUnlocks.stealthEntry,
-        allowShield: swatUnlocks.shieldMember,
-        allowGas: swatUnlocks.teargas,
-        allowC2: swatUnlocks.c2Breach,
-      },
-    );
-    if (!suspect) {
+      swatEntities.attachDoorTraps((doorId) => this.doorTraps?.isRigged(doorId) === true);
+      const flashDef = weaponDefs.find((w) => w.id === 'flashbang');
+      this.squad = new SquadSystem(
+        map.allies,
+        squadCfg,
+        this.player,
+        this.input,
+        this.world.colliders,
+        map.floor,
+        this.world.stairs,
+        this.doors,
+        swatEntities,
+        this.bus,
+        this.textures,
+        this.weapons,
+        { range: flashDef?.range ?? 8, blindSec: flashDef?.throwable?.blindMaxSec ?? 2 },
+        map.rooms,
+        playerCfg.arrest,
+        {
+          flashbang: this.flashbang,
+          tearGas: this.tearGas,
+          intel: scoutIntel,
+          traps: this.doorTraps,
+          memberLoadouts: swatLoadout.squad,
+          allowStealthEntry: swatUnlocks.stealthEntry,
+          allowShield: swatUnlocks.shieldMember,
+          allowGas: swatUnlocks.teargas,
+          allowC2: swatUnlocks.c2Breach,
+        },
+      );
       this.squad.menu.setFeatureLocks({
         gasLocked: !swatUnlocks.teargas,
         optiwandLocked: !swatUnlocks.optiwand,
         c2Locked: !swatUnlocks.c2Breach,
         stealthLocked: !swatUnlocks.stealthEntry,
       });
+      swatEntities.attachSquad(this.squad, squadCfg.presenceBonusPerAlly);
+      {
+        // 隊員が増えた分、プレイヤーの携行数も比例して増やす（4 人編成が基準）
+        const pf = scaleInventory({ flashbang: this.flashbang.remaining, gas: 0 }, map.allies.length).flashbang;
+        this.flashbang.setCount(pf);
+        this.flashbang.setGasCount(
+          swatUnlocks.teargas ? scaleInventory({ flashbang: 0, gas: this.flashbang.remainingGas }, map.allies.length).gas : 0,
+        );
+      }
+      this.scene.add(this.squad.root);
     }
-    this.entities.attachSquad(this.squad, squadCfg.presenceBonusPerAlly);
-    {
-      // 隊員が増えた分、プレイヤーの携行数も比例して増やす（4 人編成が基準）
-      const pf = scaleInventory({ flashbang: this.flashbang.remaining, gas: 0 }, map.allies.length).flashbang;
-      this.flashbang.setCount(pf);
-      this.flashbang.setGasCount(
-        swatUnlocks.teargas ? scaleInventory({ flashbang: 0, gas: this.flashbang.remainingGas }, map.allies.length).gas : 0,
-      );
-    }
-    this.scene.add(this.squad.root);
     this.viewModel = new ViewModel(this.textures);
     this.viewModel.resize(this.camera.aspect);
     this.bus.on('shotFired', ({ shooter }) => {
@@ -497,7 +519,8 @@ export class App {
     this.subtitle = new Subtitle(document.body);
     if (!suspect) {
       // オプティワンド（プレイヤー）・ミラー確認（隊員）で見つけた容疑者・民間人もミニマップに点で表示
-      this.scoutIntel.onContact = (c) => {
+      const scoutIntel = this.scoutIntel!;
+      scoutIntel.onContact = (c) => {
         const kind = c.kind === 'civilian' ? 'civilian' : c.armed ? 'threat' : 'unarmed';
         this.recordEnemySighting(c.id, c.x, c.y, c.z, kind);
       };
@@ -509,21 +532,21 @@ export class App {
           cfg: playerCfg.optiwand,
           doorThickness: doorCfg.thickness,
           doors: this.doors,
-          entities: this.entities,
+          entities: this.swatEntities!,
           rooms: map.rooms,
-          intel: this.scoutIntel,
+          intel: scoutIntel,
           bus: this.bus,
           subtitle: this.subtitle,
           weapons: this.weapons,
           host: document.body,
-          allyFeed: () => this.squad.getScoutFeed(),
+          allyFeed: () => this.squad!.getScoutFeed(),
           traps: this.doorTraps,
         });
         // 停電中のワンド映像に向けられた容疑者のライト（旧世代の暗視映像なら白飛び）
         this.optiwand.glareProvider = (eye, dir, cam) => this.flashlights.glareInfo(eye, dir, cam);
       }
       // ワンド映像に映った床も、人の視線と同じく視認済みとしてミニマップを塗りつぶす
-      this.squad.extraCoverageViews = () => this.optiwand?.coverageViews() ?? [];
+      this.squad!.extraCoverageViews = () => this.optiwand?.coverageViews() ?? [];
     }
     this.bus.on('suspectStateChanged', ({ id, from, to }) => {
       const reply =
@@ -534,9 +557,11 @@ export class App {
             : to === 'SURRENDER'
               ? t('わかった、手を上げる！', 'Okay, hands up!')
               : '';
-      const suspect = this.entities.suspects.get(id);
-      if (!reply || !suspect) return;
-      const chest = suspect.body.chestPos();
+      const actor = this.suspectEntities
+        ? this.suspectEntities.accomplices.get(id)
+        : this.swatEntities?.suspects.get(id);
+      if (!reply || !actor) return;
+      const chest = actor.body.chestPos();
       const screen = this.replyProjScratch.set(chest.x, chest.y, chest.z).project(this.camera);
       if (Math.max(Math.abs(screen.x), Math.abs(screen.y), Math.abs(screen.z)) <= 1 &&
           hasLineOfSight(this.world.colliders, this.player.getEyePosition(this.replyEyeScratch), chest)) {
@@ -544,8 +569,9 @@ export class App {
       }
     });
     if (!suspect) {
+      const swatEntities = this.swatEntities!;
       this.warningCall = new WarningCall(playerCfg.warning, this.player, this.bus, this.subtitle, this.input);
-      this.arrest = new Arrest(playerCfg.arrest, this.player, this.entities, this.bus, this.interaction);
+      this.arrest = new Arrest(playerCfg.arrest, this.player, swatEntities, this.bus, this.interaction);
       if (this.doorTraps) {
         this.doorWork = new PlayerDoorWork({
           player: this.player,
@@ -553,7 +579,7 @@ export class App {
           interaction: this.interaction,
           doors: this.doors,
           traps: this.doorTraps,
-          entities: this.entities,
+          entities: swatEntities,
           bus: this.bus,
           subtitle: this.subtitle,
           root: this.scene,
@@ -565,20 +591,20 @@ export class App {
       // 容疑者側の警戒度（閃光弾・銃声・ブリーチ等で上がる）と、高警戒時の人質処刑の脅迫
       this.suspectAlert = new SuspectAlert(
         suspectAlertCfg,
-        () => this.entities.suspects.values(),
+        () => swatEntities.suspects.values(),
         this.bus,
         this.negotiationBaseline,
       );
-      this.entities.attachAlert(this.suspectAlert);
+      swatEntities.attachAlert(this.suspectAlert);
       // 建物の規模が大きいほど容疑者は待ち構え、偵察なしの突入は不利になる
-      this.entities.ambushChanceMul = this.stageThreat.ambushChanceMul;
-      this.squad.unscoutedReactionMul = this.stageThreat.unscoutedReactionMul;
-      this.squad.wandHintAvailable = swatUnlocks.optiwand;
+      swatEntities.ambushChanceMul = this.stageThreat.ambushChanceMul;
+      this.squad!.unscoutedReactionMul = this.stageThreat.unscoutedReactionMul;
+      this.squad!.wandHintAvailable = swatUnlocks.optiwand;
       this.hostageThreat = new HostageThreat({
         cfg: suspectAlertCfg,
         alert: this.suspectAlert,
-        suspects: () => this.entities.suspects.values(),
-        civilians: () => this.entities.civilians.values(),
+        suspects: () => swatEntities.suspects.values(),
+        civilians: () => swatEntities.civilians.values(),
         rooms: map.rooms,
         officers: () => this.swatSidePositions(),
         bus: this.bus,
@@ -587,12 +613,16 @@ export class App {
         tensionHigh: () => this.negotiationInfo.tension >= suspectAlertCfg.execution.tensionMin,
       });
     }
-    const releaseHostage = (c: Civilian): void => {
-      if (c.evacuate()) this.weapons.removeTarget(c);
-    };
-    const hostages = (): Civilian[] =>
-      [...this.entities.civilians.values()].filter((c) => c.alive && !c.evacuated && !c.shieldedBy && c.state !== CivilianState.SECURED);
     if (suspect) {
+      const suspectEntities = this.suspectEntities!;
+      const releaseHostage = (c: { id: string }): void => {
+        const h = suspectEntities.hostages.get(c.id);
+        if (h && h.evacuate()) this.weapons.removeTarget(h);
+      };
+      const hostages = (): SuspectModeHostage[] =>
+        [...suspectEntities.hostages.values()].filter(
+          (c) => c.alive && !c.evacuated && !c.shieldedBy && c.state !== CivilianState.SECURED,
+        );
       this.flashbang.setCount(0); // 容疑者は閃光弾・CS ガスを持たない
       this.flashbang.setGasCount(0);
       // 代わりにケミカルライト（3 キーで構えて投げる。停電中でも周囲を照らせる）
@@ -616,10 +646,10 @@ export class App {
         tearGas: this.tearGas,
         flashOverlay: this.flashOverlay,
         subtitle: this.subtitle,
-        civilians: () => this.entities.civilians.values(),
+        civilians: () => suspectEntities.hostages.values(),
         textures: this.textures,
-        suspects: () => this.entities.armedSuspectTargets(),
-        restrainables: () => this.entities.restrainTargets(),
+        suspects: () => suspectEntities.armedAccompliceTargets(),
+        restrainables: () => suspectEntities.restrainTargets(),
         shieldActive: () => this.hostageGrab?.shieldEffective ?? true,
         onPepper: (target) => {
           if (target === 'hostage' && this.hostageGrab?.holding) this.hostageGrab.onHostagePeppered();
@@ -634,12 +664,12 @@ export class App {
         isPlayerSurrendering: () => this.suspectMission?.isSurrendering ?? false,
         isPlayerSurrendered: () => this.suspectMission?.isSurrendered ?? false,
       });
-      this.entities.attachHostileTargets(() => this.swatTeam?.livingTargets() ?? []);
+      suspectEntities.attachSwatTargets(() => this.swatTeam?.livingTargets() ?? []);
       this.scene.add(this.swatTeam.root);
       this.suspectMission = new SuspectMission(
         this.swatTeam,
         this.player,
-        this.entities,
+        suspectEntities,
         this.doors,
         this.input,
         this.subtitle,
@@ -651,7 +681,7 @@ export class App {
       );
       const sm = this.suspectMission;
       this.allyDirector = new SuspectAllyDirector({
-        suspects: () => this.entities.suspects.values(),
+        suspects: () => suspectEntities.accomplices.values(),
         player: this.player,
         interaction: this.interaction,
         subtitle: this.subtitle,
@@ -665,7 +695,7 @@ export class App {
       sm.attachRally(() => this.allyDirector?.rallySurrendered());
       this.hostageGrab = new HostageGrab(
         this.player,
-        this.entities,
+        suspectEntities,
         this.world.colliders,
         this.subtitle,
         this.weapons,
@@ -699,8 +729,8 @@ export class App {
         subtitle: this.subtitle,
         bus: this.bus,
         weapons: this.weapons,
-        allies: () => this.entities.suspects.values(),
-        civilians: () => this.entities.civilians.values(),
+        allies: () => suspectEntities.accomplices.values(),
+        civilians: () => suspectEntities.hostages.values(),
         entry: swatSpawns[0] ?? { x: 0, y: 0, z: 0 },
         isPrep: () => sm.preparing,
         showGauge: (label, ratio) => sm.showGauge(label, ratio),
@@ -710,7 +740,7 @@ export class App {
         onCivilianKilled: (c) => sm.addEntry(t(`民間人殺害・トラップ (${c.id})`, `Civilian Killed by Trap (${c.id})`), -400),
       });
       sm.attachFortify(this.fortify);
-      this.entities.attachDoorTraps((doorId) => this.fortify?.isTrapped(doorId) === true);
+      suspectEntities.attachDoorTraps((doorId) => this.fortify?.isTrapped(doorId) === true);
       this.swatTeam.attachTraps(this.fortify);
       this.swatTeam.attachBarricades(this.fortify);
       this.fortify.attachReceiver(this.swatTeam);
@@ -732,7 +762,7 @@ export class App {
           medkitCount: () => this.medkit?.count ?? 0,
           medkitSpec: () => ({ ...playerCfg.medkit }),
           withdrawSwat: () => team.withdraw(),
-          allies: () => [...this.entities.suspects.values()],
+          allies: () => [...suspectEntities.accomplices.values()],
           swatCount: () => team.total,
           fatigue: () => this.siegeFatigue,
           setFatigue: (v) => {
@@ -759,15 +789,21 @@ export class App {
       );
       this.negotiationPhase = this.makeNegotiation();
     } else {
+      const swatEntities = this.swatEntities!;
+      const releaseHostage = (c: SwatModeCivilian): void => {
+        if (c.evacuate()) this.weapons.removeTarget(c);
+      };
+      const hostages = (): SwatModeCivilian[] =>
+        [...swatEntities.civilians.values()].filter((c) => c.alive && !c.evacuated && !c.shieldedBy && c.state !== CivilianState.SECURED);
       this.makeNegotiation = () => this.wrapNegotiation(
         buildSwatNegotiation({
           cfg: this.siegeCfg.negotiation,
           powerCutFatigue: () => this.siegeCfg.powerCutFatigue,
-          roomIdOf: (s) => this.roomAt(s.body.px, s.body.footY, s.body.pz)?.id ?? null,
-          suspects: () => [...this.entities.suspects.values()],
+          roomIdOf: (s: EnemySuspect) => this.roomAt(s.body.px, s.body.footY, s.body.pz)?.id ?? null,
+          suspects: () => [...swatEntities.suspects.values()],
           hostages,
           releaseHostage,
-          executeHostage: (c) => {
+          executeHostage: (c: SwatModeCivilian) => {
             if (c.damage(9999)) this.weapons.removeTarget(c);
           },
           alertCfg: suspectAlertCfg,
@@ -792,13 +828,13 @@ export class App {
             },
           },
           bug: {
-            plant: (s) => {
+            plant: (s: EnemySuspect) => {
               this.bugRoom = this.roomAt(s.body.px, s.body.footY, s.body.pz);
               return tRoomName(this.bugRoom?.name ?? '不明な区画');
             },
             planted: () => this.bugRoom !== null,
           },
-          roomName: (s) => {
+          roomName: (s: EnemySuspect) => {
             const raw =
               map.rooms.find(
                 (r) =>
@@ -812,11 +848,11 @@ export class App {
       );
       this.negotiationPhase = this.makeNegotiation();
       this.mission = new Mission(
-        this.entities,
+        swatEntities,
         (failed) => this.endMission(failed),
         this.input,
         () => this.player.alive,
-        (active) => this.squad.setPostClearActive(active),
+        (active) => this.squad?.setPostClearActive(active),
       );
     }
     this.hud = new Hud(
@@ -829,7 +865,7 @@ export class App {
       this.flashbang,
       this.interaction,
       this.mission ?? undefined,
-      suspect ? undefined : this.squad,
+      suspect ? undefined : (this.squad ?? undefined),
       motif ? { id: motif.id, label: motif.label, color: motif.accentCss } : undefined,
     );
     if (this.medkit) {
@@ -863,9 +899,9 @@ export class App {
       map,
       this.player,
       this.doors,
-      suspect ? EMPTY_COVERAGE : this.squad.coverage,
-      suspect ? undefined : () => this.squad.getMinimapAllies(),
-      suspect ? undefined : () => this.squad.getMinimapWaypoints(),
+      suspect || !this.squad ? EMPTY_COVERAGE : this.squad.coverage,
+      suspect || !this.squad ? undefined : () => this.squad!.getMinimapAllies(),
+      suspect || !this.squad ? undefined : () => this.squad!.getMinimapWaypoints(),
       suspect ? undefined : () => this.minimapContacts(),
       suspect ? undefined : () => this.minimapPulses(),
       suspect ? undefined : () => this.minimapVisibleEnemies(),
@@ -912,7 +948,7 @@ export class App {
     if (!suspect && map.allies.length > 0 && isFirstRun('squad')) {
       this.squadTour = new SquadTour(document.body, () => markSeen('squad'));
     }
-    if (!suspect) this.scoreHud = new ScoreHud(this.hud.topRightSlot, this.roe);
+    if (this.roe) this.scoreHud = new ScoreHud(this.hud.topRightSlot, this.roe);
     this.resultScreen = new ResultScreen(document.body, this.roe, onRetry, {
       stages,
       currentStageId: map.id,
@@ -975,7 +1011,7 @@ export class App {
     this.applyShadowFlags(this.scene);
     this.lastSwatChildren = this.swatTeam?.root.children.length ?? 0;
     this.lastFortifyChildren = this.fortify?.root.children.length ?? 0;
-    this.lastSquadChildren = this.squad.root.children.length;
+    this.lastSquadChildren = this.squad?.root.children.length ?? 0;
     this.world.lights.snap(this.camera.position);
     this.loop = new GameLoop(
       (dt, raw) => {
@@ -1034,9 +1070,9 @@ export class App {
     const ai = aiFatigueEffects(v, this.siegeCfg.ai);
     if (this.mode === 'suspect') {
       this.player.setFatigueEffects(playerFatigueEffects(v, this.siegeCfg.player));
-      for (const s of this.entities.suspects.values()) s.applyFatigue(ai);
+      for (const s of this.suspectEntities?.accomplices.values() ?? []) s.applyFatigue(ai);
     } else {
-      for (const s of this.entities.suspects.values()) {
+      for (const s of this.swatEntities?.suspects.values() ?? []) {
         s.applyFatigue(ai);
         s.applyFatigueMorale(ai.moraleDelta);
       }
@@ -1092,7 +1128,7 @@ export class App {
   /** 容疑者モードの突入開始の瞬間: 仲間の容疑者へ消耗による士気ペナルティ（1 体 1 回） */
   private applySiegeMorale(): void {
     const { moraleDelta } = aiFatigueEffects(this.siegeFatigue, this.siegeCfg.ai);
-    for (const s of this.entities.suspects.values()) s.applyFatigueMorale(moraleDelta);
+    for (const s of this.suspectEntities?.accomplices.values() ?? []) s.applyFatigueMorale(moraleDelta);
   }
 
   private startMission(): void {
@@ -1114,7 +1150,7 @@ export class App {
     this.applySiegeFatigue();
     // 交渉中に外部から電気を止められたまま突入なら、容疑者は暗闇に慣れて最初からライトを点けている
     this.flashlights.adapted = !this.power.utility;
-    this.beginSwatMission();
+    if (this.mode === 'swat') this.beginSwatMission();
     this.refreshPowerChip();
     try {
       void Promise.resolve(this.renderer.domElement.requestPointerLock()).catch(() => {
@@ -1208,13 +1244,13 @@ export class App {
     if (document.pointerLockElement) document.exitPointerLock();
 
     let finalReport = report;
-    let rankForXp: string = failed ? 'D' : this.roe.board.rank;
-    let scoreForXp: number = this.roe.board.total;
+    let rankForXp: string = failed ? 'D' : (this.roe?.board.rank ?? 'D');
+    let scoreForXp: number = this.roe?.board.total ?? 0;
 
     if (this.mode === 'suspect' && report && this.swatTeam) {
       let aliveCivs = 0;
       let deadCivs = 0;
-      for (const c of this.entities.civilians.values()) {
+      for (const c of this.suspectEntities?.hostages.values() ?? []) {
         if (c.alive) aliveCivs++;
         else deadCivs++;
       }
@@ -1222,7 +1258,7 @@ export class App {
         victory: !failed,
         swatNeutralized: this.swatTeam.kills,
         totalSwat: this.swatTeam.total,
-        survivalSec: this.roe.elapsed,
+        survivalSec: this.suspectMission?.elapsedSec ?? 0,
         hostagesUnharmed: aliveCivs,
         totalHostages: this.initialHostageCount,
         hostagesKilled: deadCivs,
@@ -1269,7 +1305,7 @@ export class App {
       this.input.endFrame();
       return;
     }
-    this.roe.update(dt);
+    this.roe?.update(dt);
     this.updatePowerPromise(dt);
     if (this.suspectSelfAid) this.suspectSelfAid.update(dt, this.selfAidTargets());
     this.medkit?.update(dt); // player / weapons より前（移動の上限と射撃禁止を同フレームで効かせる）
@@ -1284,12 +1320,13 @@ export class App {
     this.tearGas.update(dt);
     this.weapons.update(dt);
     this.updateDarkness(dt);
-    this.entities.update(dt);
+    this.swatEntities?.update(dt);
+    this.suspectEntities?.update(dt);
     this.suspectAlert?.update(dt);
     this.hostageThreat?.update(dt);
     this.doorTraps?.update(dt);
     if (this.swatTeam) this.swatTeam.update(dt);
-    else this.squad.update(dt);
+    else this.squad?.update(dt);
     this.hostageGrab?.update(dt);
     this.allyDirector?.update(dt);
     this.pepper?.update(dt);
@@ -1398,10 +1435,12 @@ export class App {
         this.lastFortifyChildren = n;
       }
     }
-    const squadN = this.squad.root.children.length;
-    if (squadN !== this.lastSquadChildren) {
-      if (squadN > this.lastSquadChildren) this.applyShadowFlags(this.squad.root);
-      this.lastSquadChildren = squadN;
+    if (this.squad) {
+      const squadN = this.squad.root.children.length;
+      if (squadN !== this.lastSquadChildren) {
+        if (squadN > this.lastSquadChildren) this.applyShadowFlags(this.squad.root);
+        this.lastSquadChildren = squadN;
+      }
     }
   }
 
@@ -1489,7 +1528,7 @@ export class App {
         this.siegeFatigue = v;
       },
       ensureReleased: (id) => {
-        const c = this.entities.civilians.get(id);
+        const c = this.suspectEntities ? this.suspectEntities.hostages.get(id) : this.swatEntities?.civilians.get(id);
         if (c && c.alive && !c.evacuated && c.evacuate()) this.weapons.removeTarget(c);
       },
       leakIntel: (roomIds) => {
@@ -1500,12 +1539,12 @@ export class App {
         // SWAT モード: 漏れた部屋を偵察済みにし、そこにいる犯人をミニマップに出す
         const now = performance.now() / 1000;
         for (const id of roomIds) {
-          this.scoutIntel.markScouted(id, 'player');
+          this.scoutIntel?.markScouted(id, 'player');
           const room = this.rooms.find((r) => r.id === id);
           if (!room) continue;
-          for (const s of this.entities.suspects.values()) {
-            if (!s.alive || s.friendly || this.roomAt(s.body.px, s.body.footY, s.body.pz) !== room) continue;
-            this.scoutIntel.reportContact(id, {
+          for (const s of this.swatEntities?.suspects.values() ?? []) {
+            if (!s.alive || this.roomAt(s.body.px, s.body.footY, s.body.pz) !== room) continue;
+            this.scoutIntel?.reportContact(id, {
               id: s.id,
               kind: 'suspect',
               armed: s.state !== SuspectState.SURRENDER,
@@ -1538,8 +1577,7 @@ export class App {
   }
 
   private *selfAidTargets(): Generator<{ id: string; alive: boolean; hp: number; incapacitated: boolean }> {
-    for (const s of this.entities.suspects.values()) {
-      if (s.friendly) continue;
+    for (const s of this.swatEntities?.suspects.values() ?? []) {
       yield {
         id: s.id,
         alive: s.alive,
@@ -1789,7 +1827,7 @@ export class App {
       const floorY = this.breakerMesh.at.room.floorY ?? 0;
       const near =
         this.suspectAlert.tier >= 2 &&
-        [...this.entities.suspects.values()].some(
+        [...(this.swatEntities?.suspects.values() ?? [])].some(
           (s) =>
             s.alive &&
             (s.state === SuspectState.BARRICADED || s.state === SuspectState.ALERT) &&
@@ -1806,8 +1844,8 @@ export class App {
     // 盗聴器: その部屋にいる容疑者はミニマップに映り続ける
     if (this.bugRoom) {
       const r = this.bugRoom;
-      for (const s of this.entities.suspects.values()) {
-        if (s.friendly || !s.alive || s.state === SuspectState.ARRESTED) continue;
+      for (const s of this.swatEntities?.suspects.values() ?? []) {
+        if (!s.alive || s.state === SuspectState.ARRESTED) continue;
         if (this.roomAt(s.body.px, s.body.footY, s.body.pz) !== r) continue;
         const kind = s.state === SuspectState.SURRENDER ? 'unarmed' : 'threat';
         this.recordEnemySighting(s.id, s.body.px, s.body.footY, s.body.pz, kind);
@@ -1836,13 +1874,13 @@ export class App {
   private *swatSidePositions(): Generator<{ x: number; z: number; footY: number }> {
     const p = this.player.position;
     if (this.player.alive) yield { x: p.x, z: p.z, footY: p.y };
-    for (const a of this.squad.allies) {
+    for (const a of this.squad?.allies ?? []) {
       if (!a.down) yield { x: a.body.px, z: a.body.pz, footY: a.body.footY };
     }
   }
 
   private *suspectPositions(): Generator<{ x: number; z: number; footY: number }> {
-    for (const s of this.entities.suspects.values()) {
+    for (const s of this.swatEntities?.suspects.values() ?? []) {
       if (s.alive) yield { x: s.body.px, z: s.body.pz, footY: s.body.footY };
     }
   }
@@ -1863,8 +1901,8 @@ export class App {
         },
       };
     }
-    yield* this.squad.trapVictims();
-    for (const c of this.entities.civilians.values()) {
+    if (this.squad) yield* this.squad.trapVictims();
+    for (const c of this.swatEntities?.civilians.values() ?? []) {
       if (!c.alive || c.evacuated) continue;
       yield {
         chest: () => {
@@ -1876,7 +1914,7 @@ export class App {
         },
       };
     }
-    for (const s of this.entities.suspects.values()) {
+    for (const s of this.swatEntities?.suspects.values() ?? []) {
       if (!s.alive) continue;
       yield {
         chest: () => {
@@ -1892,8 +1930,8 @@ export class App {
 
   /** 人質処刑（容疑者が人質を撃つ）。銃声を鳴らす。スコアは通常の人質死亡と同じ（保護加点を失う）。 */
   private executeHostage(civilianId: string, suspectId: string): void {
-    const civ = this.entities.civilians.get(civilianId);
-    const s = this.entities.suspects.get(suspectId);
+    const civ = this.swatEntities?.civilians.get(civilianId);
+    const s = this.swatEntities?.suspects.get(suspectId);
     if (!civ) return;
     const chest = civ.body.chestPos();
     const pos: Vec3 = { x: chest.x, y: chest.y, z: chest.z };
@@ -1939,7 +1977,7 @@ export class App {
     ) {
       return true;
     }
-    return this.squad.allySeesPoint(point);
+    return this.squad?.allySeesPoint(point) ?? false;
   }
 
   /**
@@ -1951,8 +1989,8 @@ export class App {
     const eye = this.player.getEyePosition(this.minimapEyeScratch);
     const wandSeen = new Set<string>();
     if (this.optiwand) for (const c of this.optiwand.visibleContacts()) wandSeen.add(c.id);
-    for (const s of this.entities.suspects.values()) {
-      if (s.friendly || !s.alive || s.state === SuspectState.ARRESTED) {
+    for (const s of this.swatEntities?.suspects.values() ?? []) {
+      if (!s.alive || s.state === SuspectState.ARRESTED) {
         this.enemySightings.delete(s.id);
         continue;
       }
@@ -1962,7 +2000,7 @@ export class App {
         this.recordEnemySighting(s.id, s.body.px, s.body.footY, s.body.pz, kind);
       }
     }
-    for (const c of this.entities.civilians.values()) {
+    for (const c of this.swatEntities?.civilians.values() ?? []) {
       if (!c.alive || c.evacuated) {
         this.enemySightings.delete(c.id);
         continue;
@@ -1995,7 +2033,7 @@ export class App {
   /** ミニマップ用: 偵察で確認した接触（武装容疑者・民間人・非武装） */
   private minimapContacts(): { x: number; y: number; z: number; kind: 'threat' | 'civilian' | 'unarmed' }[] {
     const out: { x: number; y: number; z: number; kind: 'threat' | 'civilian' | 'unarmed' }[] = [];
-    for (const c of this.scoutIntel.all()) {
+    for (const c of this.scoutIntel?.all() ?? []) {
       // 視認した人物は minimapVisibleEnemies の点で表示する。ここは点が消えた後の民間人の記録だけ
       if (c.kind !== 'civilian' || this.enemySightings.has(c.id)) continue;
       out.push({ x: c.x, y: c.y, z: c.z, kind: 'civilian' });
@@ -2059,7 +2097,7 @@ export class App {
     this.suspectMission?.dispose();
     this.allyDirector?.dispose();
     this.swatTeam?.dispose();
-    this.roe.dispose();
+    this.roe?.dispose();
     this.hostageGrab?.dispose();
     this.fortify?.dispose();
     this.suspectAlert?.dispose();
@@ -2073,9 +2111,10 @@ export class App {
     this.optiwand?.dispose();
     this.flashbang.dispose();
     this.flashOverlay.dispose();
-    this.squad.dispose();
+    this.squad?.dispose();
     this.viewModel.dispose();
-    this.entities.dispose();
+    this.swatEntities?.dispose();
+    this.suspectEntities?.dispose();
     this.arrest?.dispose();
     this.doorWork?.dispose();
     this.warningCall?.dispose();

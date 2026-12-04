@@ -2,12 +2,12 @@ import * as THREE from 'three';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createGameEventBus } from '../../src/core/events';
 import * as ColliderIndex from '../../src/world/ColliderIndex';
-import { HumanoidBody } from '../../src/ai/HumanoidBody';
+import { HumanoidBody } from '../../src/ai/shared/HumanoidBody';
 import { AudioBridge, type AudioBridgeSink } from '../../src/core/AudioBridge';
 import { BriefingScreen } from '../../src/ui/BriefingScreen';
-import { SuspectMission } from '../../src/modes/SuspectMode';
+import { SuspectMission } from '../../src/modes/suspect_mode/SuspectMode';
 import { Interaction } from '../../src/player/Interaction';
-import type { EntityManager } from '../../src/ai/EntityManager';
+import type { SuspectModeEntities } from '../../src/modes/suspect_mode/SuspectModeEntities';
 import type { PlayerController } from '../../src/player/PlayerController';
 import type { Collider } from '../../src/world/WorldBuilder';
 import { makeSingleRoomMap, makeTwoDoorHouseMap } from './helpers/headlessWorld';
@@ -383,7 +383,7 @@ describe('Tier 1 — M3 Pressure, Visuals, Audio (F10–F13)', () => {
       );
       let ended = false;
       const interaction = new Interaction(createHeadlessInput(), 100);
-      const entities = { civilians: new Map(), suspects: new Map() } as unknown as EntityManager;
+      const entities = { hostages: new Map(), accomplices: new Map() } as unknown as SuspectModeEntities;
       const mission = new SuspectMission(
         h.team,
         h.player as unknown as PlayerController,

@@ -1,4 +1,4 @@
-import type { EntityManager } from '../ai/EntityManager';
+import type { SwatModeEntities } from '../modes/swat_mode/SwatModeEntities';
 import type { GameEventBus, RoeViolationKind } from '../core/events';
 import { CivilianState, SuspectState } from '../core/events';
 import type { RoeConfig, ScoreKind } from '../core/types';
@@ -24,7 +24,7 @@ export class RoE {
   elapsed = 0;
   /** スコア項目が追加された時のコールバック（HUD 表示用） */
   onEntry: ((e: ScoreEntry) => void) | null = null;
-  private entities: EntityManager | null = null;
+  private entities: SwatModeEntities | null = null;
   private readonly hostile = new Set<string>();
   private readonly provoked = new Set<string>();
   private readonly penalized = new Set<string>();
@@ -65,7 +65,7 @@ export class RoE {
     );
   }
 
-  attach(entities: EntityManager): void {
+  attach(entities: SwatModeEntities): void {
     this.entities = entities;
     const maxScore =
       entities.suspects.size * (this.cfg.points.arrest + this.cfg.points.evidence) +
@@ -108,7 +108,6 @@ export class RoE {
     }
     const s = this.entities.suspects.get(targetId);
     if (s) {
-      if (s.friendly) return; // 容疑者モードの味方。SWAT モードの RoE には影響しない
       if (s.state === SuspectState.SURRENDER || s.state === SuspectState.ARRESTED) {
         this.violate('fireOnSurrendered', targetId);
         return;

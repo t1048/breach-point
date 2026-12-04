@@ -14,8 +14,8 @@ import {
   type WandContactSource,
   type WandDoor,
 } from '../../src/player/optiwandGeometry';
-import { scanMirrorContacts } from '../../src/ai/squad/squadScout';
-import { ScoutIntel } from '../../src/ai/ScoutIntel';
+import { scanMirrorContacts } from '../../src/modes/swat_mode/squad/squadScout';
+import { ScoutIntel } from '../../src/modes/swat_mode/ScoutIntel';
 import type { Collider } from '../../src/world/WorldBuilder';
 
 const playerJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../public/data/player.json'), 'utf-8'));

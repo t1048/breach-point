@@ -14,11 +14,11 @@ import {
   type CqbPortal,
   type CqbRoom,
   type XZ,
-} from '../../src/ai/cqbEntry';
-import { layoutStackSlots, type StackSlotPortal } from '../../src/ai/stackSlots';
-import { HumanoidBody } from '../../src/ai/HumanoidBody';
-import { EntityManager } from '../../src/ai/EntityManager';
-import { SquadSystem } from '../../src/ai/Squad';
+} from '../../src/modes/swat_mode/SwatSquadEntry';
+import { layoutStackSlots, type StackSlotPortal } from '../../src/modes/swat_mode/SwatSquadEntry';
+import { HumanoidBody } from '../../src/ai/shared/HumanoidBody';
+import { SwatModeEntities } from '../../src/modes/swat_mode/SwatModeEntities';
+import { SquadSystem } from '../../src/modes/swat_mode/Squad';
 import { createGameEventBus, SuspectState, type GameEventBus } from '../../src/core/events';
 import type { AIProfile, AllyDef, ArrestConfig, RoomDef, SquadConfig, Vec3 } from '../../src/core/types';
 import type { InputManager } from '../../src/core/InputManager';
@@ -29,7 +29,7 @@ import type { Subtitle } from '../../src/ui/Subtitle';
 import { Door, type DoorConfig, type DoorSystem } from '../../src/world/Door';
 import type { Collider } from '../../src/world/WorldBuilder';
 import type { TextureLibrary } from '../../src/world/Materials';
-import { SwatTeam, type SwatTeamDeps } from '../../src/modes/SwatTeam';
+import { SwatTeam, type SwatTeamDeps } from '../../src/modes/suspect_mode/SwatTeam';
 
 // 南壁 (z=0) 中央のドア。屋内は +z。axis=+x。部屋は x∈[-3,3], z∈[0,6]
 const SP: StackSlotPortal = { centerX: 0, centerZ: 0, intoX: 0, intoZ: 1, axisX: 1, axisZ: 0, width: 0.9 };
@@ -519,7 +519,7 @@ function createSquadHarness(allies?: AllyDef[], playerPos: Vec3 = { x: 0, y: 0, 
     { id: 'hall', name: 'Hall', x: 0, z: 4, width: 10, depth: 8, floorY: 0 },
     { id: 'target', name: 'Target', x: 0, z: -4, width: 10, depth: 8, floorY: 0 },
   ];
-  const entities = new EntityManager(
+  const entities = new SwatModeEntities(
     [],
     [INTEGRATION_EMPTY_PROFILE],
     weapons,

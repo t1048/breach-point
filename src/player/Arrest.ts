@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import type { GameEventBus } from '../core/events';
 import { t } from '../core/i18n';
 import type { ArrestConfig } from '../core/types';
-import type { EntityManager } from '../ai/EntityManager';
-import type { Civilian } from '../ai/Civilian';
-import type { Suspect } from '../ai/Suspect';
+import type { SwatModeEntities } from '../modes/swat_mode/SwatModeEntities';
+import type { SwatModeCivilian } from '../modes/swat_mode/SwatModeCivilian';
+import type { EnemySuspect } from '../modes/swat_mode/EnemySuspect';
 import type { Interaction } from './Interaction';
 import type { PlayerController } from './PlayerController';
 
@@ -31,7 +31,7 @@ export class Arrest {
   constructor(
     private readonly cfg: ArrestConfig,
     private readonly player: PlayerController,
-    private readonly entities: EntityManager,
+    private readonly entities: SwatModeEntities,
     private readonly bus: GameEventBus,
     interaction: Interaction,
   ) {
@@ -49,7 +49,7 @@ export class Arrest {
     const evidenceLabel = (): string => t(this.cfg.evidenceText, 'Hold F: Bag Evidence');
 
     this.unregs.push(
-      interaction.register<Suspect>({
+      interaction.register<EnemySuspect>({
         id: 'arrest',
         priority: ARREST_PRIORITY,
         resolve: () => this.findArrestTarget(),
@@ -57,7 +57,7 @@ export class Arrest {
         onHold: (s, _dt, sec) => this.progress(sec, this.cfg.holdSec, arrestLabel(), () => this.doArrest(s)),
         onRelease: () => undefined,
       }),
-      interaction.register<Civilian>({
+      interaction.register<SwatModeCivilian>({
         id: 'secureCivilian',
         priority: CIVILIAN_PRIORITY,
         resolve: () => this.findCivilianTarget(),
@@ -65,7 +65,7 @@ export class Arrest {
         onHold: (c, _dt, sec) => this.progress(sec, this.cfg.civilianHoldSec, civilianLabel(), () => this.doSecure(c)),
         onRelease: () => undefined,
       }),
-      interaction.register<Suspect>({
+      interaction.register<EnemySuspect>({
         id: 'evidence',
         priority: EVIDENCE_PRIORITY,
         resolve: () => this.findEvidenceTarget(),
@@ -100,9 +100,9 @@ export class Arrest {
   }
 
   /** 最も近い SURRENDER 容疑者（距離・視野内） */
-  private findArrestTarget(): Suspect | null {
+  private findArrestTarget(): EnemySuspect | null {
     if (this.disposed) return null;
-    let best: Suspect | null = null;
+    let best: EnemySuspect | null = null;
     let bd = Infinity;
     for (const s of this.entities.suspects.values()) {
       if (!s.readyForArrest) continue;
@@ -117,9 +117,9 @@ export class Arrest {
   }
 
   /** 最も近い COMPLY の民間人（距離・視野内） */
-  private findCivilianTarget(): Civilian | null {
+  private findCivilianTarget(): SwatModeCivilian | null {
     if (this.disposed) return null;
-    let best: Civilian | null = null;
+    let best: SwatModeCivilian | null = null;
     let bd = Infinity;
     for (const c of this.entities.civilians.values()) {
       if (!c.canSecure) continue;
@@ -133,14 +133,14 @@ export class Arrest {
     return best;
   }
 
-  private doSecure(c: Civilian): void {
+  private doSecure(c: SwatModeCivilian): void {
     c.secure(); // civilianStateChanged(→SECURED) を RoE が購読して +30（無傷時）
   }
 
   /** 武器を落とした未回収の容疑者（投降・逮捕・無力化後）で、武器が近いもの */
-  private findEvidenceTarget(): Suspect | null {
+  private findEvidenceTarget(): EnemySuspect | null {
     if (this.disposed) return null;
-    let best: Suspect | null = null;
+    let best: EnemySuspect | null = null;
     let bd = Infinity;
     for (const s of this.entities.suspects.values()) {
       if (!s.hasUncollectedEvidence) continue;
@@ -155,12 +155,12 @@ export class Arrest {
     return best;
   }
 
-  private doArrest(s: Suspect): void {
+  private doArrest(s: EnemySuspect): void {
     if (!s.arrest()) return;
     this.bus.emit('arrest', { targetId: s.id, evidenceCollected: s.evidenceCollected });
   }
 
-  private doEvidence(s: Suspect): void {
+  private doEvidence(s: EnemySuspect): void {
     const pos = s.body.getDroppedWeaponPos();
     if (!pos || s.evidenceCollected) return;
     s.collectEvidence();

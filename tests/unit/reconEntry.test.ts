@@ -2,13 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { EngageBehavior, type CombatContext } from '../../src/ai/EngageBehavior';
-import { HumanoidBody } from '../../src/ai/HumanoidBody';
-import { ScoutIntel, isAnticipatedContact } from '../../src/ai/ScoutIntel';
-import { classifyEntryContact, isClearingEntry } from '../../src/ai/squad/squadCombat';
-import { unscoutedText } from '../../src/ai/squad/squadOrders';
-import { roomContaining } from '../../src/ai/squad/squadScout';
-import { BASE_SWAT_COMBAT } from '../../src/ai/SwatProfile';
+import { EngageBehavior, type CombatContext } from '../../src/modes/swat_mode/SwatModeCombat';
+import { HumanoidBody } from '../../src/ai/shared/HumanoidBody';
+import { ScoutIntel, isAnticipatedContact } from '../../src/modes/swat_mode/ScoutIntel';
+import { classifyEntryContact, isClearingEntry } from '../../src/modes/swat_mode/squad/squadCombat';
+import { unscoutedText } from '../../src/modes/swat_mode/squad/squadOrders';
+import { roomContaining } from '../../src/modes/swat_mode/squad/squadScout';
+import { BASE_SWAT_COMBAT } from '../../src/modes/swat_mode/SwatSquadProfile';
 import {
   DEFAULT_ENTRY_CONTACT,
   DEFAULT_STAGE_THREAT,

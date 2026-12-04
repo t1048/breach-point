@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { createGameEventBus, SuspectState } from '../../src/core/events';
 import type { AIProfile, EntityDef } from '../../src/core/types';
 import type { InputManager } from '../../src/core/InputManager';
-import { Suspect } from '../../src/ai/Suspect';
+import { Accomplice } from '../../src/modes/suspect_mode/Accomplice';
 import { Interaction } from '../../src/player/Interaction';
 import type { Collider } from '../../src/world/WorldBuilder';
 import {
@@ -13,10 +13,10 @@ import {
   SuspectAllyDirector,
   relativeDirection,
   type AllyDirectorTeam,
-} from '../../src/modes/SuspectAllies';
-import { SuspectMission } from '../../src/modes/SuspectMode';
-import type { SwatTeam } from '../../src/modes/SwatTeam';
-import type { EntityManager } from '../../src/ai/EntityManager';
+} from '../../src/modes/suspect_mode/SuspectAllies';
+import { SuspectMission } from '../../src/modes/suspect_mode/SuspectMode';
+import type { SwatTeam } from '../../src/modes/suspect_mode/SwatTeam';
+import type { SuspectModeEntities } from '../../src/modes/suspect_mode/SuspectModeEntities';
 import type { DoorSystem } from '../../src/world/Door';
 import type { PlayerController } from '../../src/player/PlayerController';
 import type { Subtitle } from '../../src/ui/Subtitle';
@@ -56,13 +56,13 @@ function profile(over: Partial<AIProfile> = {}): AIProfile {
   };
 }
 
-function makeAlly(x: number, z: number, id = 'a1'): Suspect {
+function makeAlly(x: number, z: number, id = 'a1'): Accomplice {
   const def: EntityDef = { id, type: 'suspect', x, z, hp: 100, profile: 'ally' };
-  return new Suspect(def, profile(), createGameEventBus(), null, undefined, 2, true);
+  return new Accomplice(def, profile(), createGameEventBus(), null, undefined, 2);
 }
 
 /** 手錠をかけられた（ARRESTED）状態にする */
-function arrest(s: Suspect): void {
+function arrest(s: Accomplice): void {
   expect(s.forceSurrender()).toBe(true);
   for (let i = 0; i < 25; i++) s.update(0.05);
   expect(s.arrest()).toBe(true);
@@ -100,7 +100,7 @@ function fakeInput(): FakeInput {
   };
 }
 
-function setup(allies: Suspect[], colliders: Collider[] = []) {
+function setup(allies: Accomplice[], colliders: Collider[] = []) {
   const bus = createGameEventBus();
   const noises: { kind: string; source?: string }[] = [];
   bus.on('noise', (e) => noises.push({ kind: e.kind, source: e.source }));
@@ -357,7 +357,7 @@ describe('Suspect allies: rally surrendered accomplices (Space tap)', () => {
       const mission = new SuspectMission(
         team,
         { alive: true, hp: 100, position: new THREE.Vector3(0, 0, 0) } as unknown as PlayerController,
-        { civilians: new Map(), suspects: new Map() } as unknown as EntityManager,
+        { hostages: new Map(), accomplices: new Map() } as unknown as SuspectModeEntities,
         { doors: [], aimed: () => null } as unknown as DoorSystem,
         input,
         { show: vi.fn() } as unknown as Subtitle,
@@ -391,5 +391,28 @@ describe('Suspect allies: rally surrendered accomplices (Space tap)', () => {
     } finally {
       (globalThis as { document?: unknown }).document = prevDoc;
     }
+  });
+
+  it('Accomplice.upgradeWeapon updates baseSpreadDeg cleanly across CS gas exposure and recovery', () => {
+    const a = makeAlly(0, 0, 'a_gas');
+    const baseSpeed = a.currentMoveSpeed;
+    const baseSpread = a.currentSpreadDeg;
+
+    for (let i = 0; i < 40; i++) {
+      a.update(0.05, { density: 1.0, origin: { x: 0, y: 1.2, z: -1 } });
+    }
+    expect(a.gasExposure).toBeGreaterThan(80);
+    expect(a.isCoughing).toBe(true);
+
+    a.upgradeWeapon(1.2, 0.5);
+    for (let i = 0; i < 160; i++) {
+      a.update(0.05, { density: 0, origin: null });
+    }
+
+    expect(a.gasExposure).toBe(0);
+    expect(a.isCoughing).toBe(false);
+    expect(a.currentMoveSpeed).toBeCloseTo(baseSpeed, 5);
+    expect(a.currentSpreadDeg).toBeCloseTo(baseSpread * 0.5, 5);
+    a.dispose();
   });
 });

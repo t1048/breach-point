@@ -5,9 +5,9 @@ import path from 'node:path';
 import { createGameEventBus, SuspectState } from '../../src/core/events';
 import { DEFAULT_SWAT_HEARING, type RoomDef, type SwatHearingConfig } from '../../src/core/types';
 import { validatePerception } from '../../src/core/DataLoader';
-import { SwatTeam } from '../../src/modes/SwatTeam';
-import { SuspectAllyDirector } from '../../src/modes/SuspectAllies';
-import type { Suspect } from '../../src/ai/Suspect';
+import { SwatTeam } from '../../src/modes/suspect_mode/SwatTeam';
+import { SuspectAllyDirector } from '../../src/modes/suspect_mode/SuspectAllies';
+import type { Accomplice } from '../../src/modes/suspect_mode/Accomplice';
 import type { Interaction } from '../../src/player/Interaction';
 import type { DoorSystem } from '../../src/world/Door';
 import type { Collider } from '../../src/world/WorldBuilder';
@@ -152,12 +152,11 @@ describe('仲間の容疑者の足音', () => {
     });
     const ally = {
       id: 's1',
-      friendly: true,
       alive: true,
       isRestrained: false,
       state: SuspectState.ALERT,
       body: { px: 0, pz: 0, footY: 0 },
-    } as unknown as Suspect;
+    } as unknown as Accomplice;
     const director = new SuspectAllyDirector({
       suspects: () => [ally],
       player: { alive: false, yawRad: 0, position: { x: 0, y: 0, z: 0 } } as never,

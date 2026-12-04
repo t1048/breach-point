@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import type { EntityManager } from '../ai/EntityManager';
-import type { Suspect } from '../ai/Suspect';
-import { type ScoutContact, ScoutIntel } from '../ai/ScoutIntel';
+import type { SwatModeEntities } from '../modes/swat_mode/SwatModeEntities';
+import type { EnemySuspect } from '../modes/swat_mode/EnemySuspect';
+import { type ScoutContact, ScoutIntel } from '../modes/swat_mode/ScoutIntel';
 import { SuspectState, type GameEventBus } from '../core/events';
 import type { InputManager } from '../core/InputManager';
 import { t } from '../core/i18n';
@@ -126,7 +126,7 @@ export interface OptiwandDeps {
   /** ドア板の厚み(m)（doors.json thickness） */
   doorThickness: number;
   doors: DoorSystem;
-  entities: EntityManager;
+  entities: SwatModeEntities;
   rooms: readonly RoomDef[];
   intel: ScoutIntel;
   bus: GameEventBus;
@@ -699,7 +699,7 @@ export class Optiwand {
     const out: WandContactSource[] = [];
     const chest = { x: 0, y: 0, z: 0 };
     for (const [id, s] of this.d.entities.suspects) {
-      if (s.friendly || s.state === SuspectState.DOWN || s.state === SuspectState.ARRESTED) continue;
+      if (s.state === SuspectState.DOWN || s.state === SuspectState.ARRESTED) continue;
       const c = s.body.chestPos(chest);
       const e = s.body.eye(this.eyeScratch);
       out.push({
@@ -784,9 +784,9 @@ export class Optiwand {
 
   private updateNotices(dt: number, pose: WandPose): void {
     const cands: NoticeCandidate[] = [];
-    const sus = new Map<string, Suspect>();
+    const sus = new Map<string, EnemySuspect>();
     for (const [id, s] of this.d.entities.suspects) {
-      if (s.friendly || !s.canPerceive || this.noticeCd.has(id)) continue;
+      if (!s.canPerceive || this.noticeCd.has(id)) continue;
       cands.push({ id, x: s.body.px, y: s.body.footY, z: s.body.pz, eyeY: s.body.footY + 1.5, yawRad: s.body.yawRad });
       sus.set(id, s);
     }

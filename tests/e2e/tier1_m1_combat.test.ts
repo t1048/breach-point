@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createGameEventBus } from '../../src/core/events';
 import type { AIProfile, CombatParams, Vec3 } from '../../src/core/types';
-import { EngageBehavior, type CombatContext } from '../../src/ai/EngageBehavior';
-import { HumanoidBody } from '../../src/ai/HumanoidBody';
-import { Suspect } from '../../src/ai/Suspect';
+import { EngageBehavior, type CombatContext } from '../../src/modes/suspect_mode/SuspectModeCombat';
+import { HumanoidBody } from '../../src/ai/shared/HumanoidBody';
+import { EnemySuspect } from '../../src/modes/swat_mode/EnemySuspect';
 import {
   PRESSURE_PER_DOWN,
   PRESSURE_RAMP_SEC,
@@ -16,7 +16,7 @@ import {
   planWallBankFlashThrow,
   planWindowFlashThrow,
   type FlashDoorSample,
-} from '../../src/modes/SwatTeam';
+} from '../../src/modes/suspect_mode/SwatTeam';
 import type { Collider } from '../../src/world/WorldBuilder';
 import { makeSingleRoomMap, makeWindowedSiegeMap } from './helpers/headlessWorld';
 import {
@@ -176,7 +176,7 @@ describe('Tier 1 — M1 Combat Overhaul (F1–F5)', () => {
         },
         combat: makeBaseCombat({ decisionSec: 0.05, coverSecMin: 1.2, coverSecMax: 1.5 }),
       };
-      const suspect = new Suspect({ id: 'susp_1', type: 'suspect', x: 0, z: 0, yaw: 180 }, profile, bus, ctx);
+      const suspect = new EnemySuspect({ id: 'susp_1', type: 'suspect', x: 0, z: 0, yaw: 180 }, profile, bus, ctx);
       // Trigger ENGAGE naturally via visual sighting (onSpotted -> CONFRONTATION -> ENGAGE, NO takeHit flinch)
       suspect.onSpotted({ x: 0, y: 0, z: -5 });
       let enteredEngage = false;
@@ -239,7 +239,8 @@ describe('Tier 1 — M1 Combat Overhaul (F1–F5)', () => {
       );
       expect(h.team.total).toBe(2);
       expect(SHIELD_COMBAT.flinchSec).toBeLessThanOrEqual(0.08);
-      expect(SHIELD_COMBAT.flinchSec).toBeGreaterThanOrEqual(0.04);
+      expect(h.team.shieldCombatProfile.flinchSec).toBeLessThanOrEqual(0.08);
+      expect(h.team.shieldCombatProfile.flinchSec).toBeGreaterThanOrEqual(0.04);
     });
 
     it('F2.2: High-pressure SWAT_COMBAT.flinchSec drops to <= 0.12s', () => {
@@ -251,11 +252,11 @@ describe('Tier 1 — M1 Combat Overhaul (F1–F5)', () => {
           startAssault: true,
         }),
       );
-      const initialFlinch = SWAT_COMBAT.flinchSec;
+      const initialFlinch = h.team.combatProfile.flinchSec;
       h.step(PRESSURE_RAMP_SEC + 5, 0.05);
       expect(h.team.currentPressure).toBeGreaterThanOrEqual(0.95);
-      expect(SWAT_COMBAT.flinchSec).toBeLessThan(initialFlinch);
-      expect(SWAT_COMBAT.flinchSec).toBeLessThanOrEqual(0.12);
+      expect(h.team.combatProfile.flinchSec).toBeLessThan(initialFlinch);
+      expect(h.team.combatProfile.flinchSec).toBeLessThanOrEqual(0.12);
     });
 
     it('F2.3: EngageBehavior with skipRetreatOnHit returning true stays in peek after onHit', () => {
@@ -473,8 +474,8 @@ describe('Tier 1 — M1 Combat Overhaul (F1–F5)', () => {
       );
       const baseSpeed = SWAT_COMBAT.moveSpeed;
       h.step(PRESSURE_RAMP_SEC + 2, 0.05);
-      expect(SWAT_COMBAT.moveSpeed).toBeGreaterThan(baseSpeed);
-      expect(SWAT_COMBAT.moveSpeed).toBeCloseTo(2.48, 2);
+      expect(h.team.combatProfile.moveSpeed).toBeGreaterThan(baseSpeed);
+      expect(h.team.combatProfile.moveSpeed).toBeCloseTo(2.48, 2);
     });
 
     it('F4.5: Downed SWAT unit adds PRESSURE_PER_DOWN bonus to team pressure', () => {

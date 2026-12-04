@@ -3,7 +3,7 @@ import type { NegotiationOutcome, NegotiationStat, SiegeNegotiationConfig } from
 import { applyNegotiationOutcome, type NegotiationWorld } from '../../src/modes/NegotiationOutcome';
 import { powerGateMet } from '../../src/modes/PreAssaultNegotiation';
 import { PowerGrid } from '../../src/rules/Power';
-import { SuspectSelfAid } from '../../src/ai/SuspectSelfAid';
+import { SuspectSelfAid } from '../../src/modes/swat_mode/SuspectSelfAid';
 import { validateSiege } from '../../src/core/DataLoader';
 import { getSuspectUnlocks, getSwatUnlocks, unlockLevel } from '../../src/rules/Progression';
 import type { NegotiationScenario } from '../../src/ui/NegotiationPhase';

@@ -1,4 +1,4 @@
-import type { GameMode } from '../modes/SuspectMode';
+import type { GameMode } from '../modes/gameMode';
 
 export const KOFI_URL = 'https://ko-fi.com/t1048';
 

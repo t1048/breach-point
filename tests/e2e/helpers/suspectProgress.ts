@@ -1,7 +1,7 @@
 import { expect, vi } from 'vitest';
-import { prepareSuspectMode } from '../../../src/modes/SuspectMode';
+import { prepareSuspectMode } from '../../../src/modes/suspect_mode/SuspectMode';
 import type { MapData, RoomDef } from '../../../src/core/types';
-import { blockedAtFiltered, reachableRouteLength } from '../../../src/ai/SquadRoute';
+import { blockedAtFiltered, reachableRouteLength } from '../../../src/ai/shared/SquadRoute';
 import { hasLineOfSight } from '../../../src/weapons/Flashbang';
 import { generateRealMap } from './headlessWorld';
 import { createSwatHarness, type SwatHarness } from './simDriver';

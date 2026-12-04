@@ -10,7 +10,7 @@ import {
   SwatTeam,
   type EntryPortal,
   type SwatTeamDeps,
-} from '../../src/modes/SwatTeam';
+} from '../../src/modes/suspect_mode/SwatTeam';
 import { Door, type DoorConfig, type DoorSystem } from '../../src/world/Door';
 import type { Collider } from '../../src/world/WorldBuilder';
 import type { Flashbang } from '../../src/weapons/Flashbang';

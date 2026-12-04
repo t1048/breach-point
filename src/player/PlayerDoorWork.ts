@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import type { EntityManager } from '../ai/EntityManager';
+import type { SwatModeEntities } from '../modes/swat_mode/SwatModeEntities';
 import {
   SWAT_C2_BLAST_HALF_ANGLE_DEG,
   SWAT_C2_BLAST_RADIUS,
   SWAT_C2_FUSE_SEC,
   SWAT_C2_MAX_DAMAGE,
   SWAT_C2_PLANT_SEC,
-} from '../ai/SwatProfile';
+} from '../modes/swat_mode/SwatSquadProfile';
 import { t } from '../core/i18n';
 import type { GameEventBus } from '../core/events';
 import type { DoorCheckConfig, DoorTrapConfig, Vec3 } from '../core/types';
@@ -35,7 +35,7 @@ export interface PlayerDoorWorkDeps {
   interaction: Interaction;
   doors: DoorSystem;
   traps: DoorTrapSystem;
-  entities: EntityManager;
+  entities: SwatModeEntities;
   bus: GameEventBus;
   subtitle: Subtitle;
   root: THREE.Object3D;

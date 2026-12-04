@@ -2,13 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { createGameEventBus } from '../../src/core/events';
 import type { RoomDef } from '../../src/core/types';
-import { cqbPortalFromStackSlotPortal, toPortalFrame } from '../../src/ai/cqbEntry';
+import { cqbPortalFromStackSlotPortal, toPortalFrame } from '../../src/modes/swat_mode/SwatSquadEntry';
 import {
   assignSwatStackSlots,
   buildStackSlotPortal,
   SwatTeam,
   type SwatTeamDeps,
-} from '../../src/modes/SwatTeam';
+} from '../../src/modes/suspect_mode/SwatTeam';
 import { Door, type DoorConfig, type DoorSystem } from '../../src/world/Door';
 import type { Collider } from '../../src/world/WorldBuilder';
 import type { Flashbang } from '../../src/weapons/Flashbang';

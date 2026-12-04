@@ -5,8 +5,8 @@ import { TearGas, computeGasDensityAt, gasViewScaleForNvg, GAS_CLOUD_DURATION } 
 import { TearGasEffect } from '../../src/player/TearGasEffect';
 import { PepperEffect } from '../../src/player/PepperEffect';
 import { WeaponSystem } from '../../src/weapons/WeaponSystem';
-import { SwatTeam, updateRoomStay, type SwatTeamDeps } from '../../src/modes/SwatTeam';
-import { CAMP_FIREFIGHT_GRACE_SEC, campStayDt } from '../../src/modes/swat/swatHelpers';
+import { SwatTeam, updateRoomStay, type SwatTeamDeps } from '../../src/modes/suspect_mode/SwatTeam';
+import { CAMP_FIREFIGHT_GRACE_SEC, campStayDt } from '../../src/modes/suspect_mode/swat/swatHelpers';
 import type { Collider } from '../../src/world/WorldBuilder';
 import type { RoomDef, WeaponDef } from '../../src/core/types';
 import type { DoorSystem } from '../../src/world/Door';

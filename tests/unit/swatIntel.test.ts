@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SWAT_INTEL, type RoomDef } from '../../src/core/types';
-import { decideEntryUtility, SwatIntel } from '../../src/modes/swat/swatIntel';
+import { decideEntryUtility, SwatIntel } from '../../src/modes/suspect_mode/swat/swatIntel';
 
 const ROOMS: RoomDef[] = [
   { id: 'a', name: 'A', x: 0, z: 0, width: 4, depth: 4 },

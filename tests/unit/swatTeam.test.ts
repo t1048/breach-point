@@ -10,7 +10,7 @@ import {
   SwatTeam,
   VISION_FOV_DEG,
   type SwatTeamDeps,
-} from '../../src/modes/SwatTeam';
+} from '../../src/modes/suspect_mode/SwatTeam';
 import type { DoorSystem } from '../../src/world/Door';
 import type { Flashbang } from '../../src/weapons/Flashbang';
 import type { WeaponSystem } from '../../src/weapons/WeaponSystem';
@@ -84,11 +84,13 @@ describe('SwatTeam — F2 Flinch Ramp, F3 Vulnerability Rush, F4 Perception/Spee
     expect(PRESSURE_PER_DOWN).toBe(0.12);
 
     const { team } = makeTestSwatTeam();
-    // Initial reset state
+    // Initial reset state (instance-scoped profiles + untouched frozen baselines)
     expect(SWAT_COMBAT.flinchSec).toBeCloseTo(0.35, 4);
     expect(SHIELD_COMBAT.flinchSec).toBeCloseTo(0.06, 4);
-    expect(SWAT_COMBAT.moveSpeed).toBeCloseTo(2.35, 4);
-    expect(SHIELD_COMBAT.moveSpeed).toBeCloseTo(1.95, 4);
+    expect(team.combatProfile.flinchSec).toBeCloseTo(0.35, 4);
+    expect(team.shieldCombatProfile.flinchSec).toBeCloseTo(0.06, 4);
+    expect(team.combatProfile.moveSpeed).toBeCloseTo(2.35, 4);
+    expect(team.shieldCombatProfile.moveSpeed).toBeCloseTo(1.95, 4);
     expect(team.reactionSec).toBeCloseTo(0.35, 4);
 
     team.beginAssault();
@@ -98,20 +100,23 @@ describe('SwatTeam — F2 Flinch Ramp, F3 Vulnerability Rush, F4 Perception/Spee
     }
 
     expect(team.currentPressure).toBeCloseTo(1, 3);
-    expect(SWAT_COMBAT.flinchSec).toBeCloseTo(0.09, 3);
-    expect(SHIELD_COMBAT.flinchSec).toBeCloseTo(0.05, 3);
-    expect(SWAT_COMBAT.moveSpeed).toBeCloseTo(2.48, 3);
-    expect(SHIELD_COMBAT.moveSpeed).toBeCloseTo(2.2, 3);
+    expect(team.combatProfile.flinchSec).toBeCloseTo(0.09, 3);
+    expect(team.shieldCombatProfile.flinchSec).toBeCloseTo(0.05, 3);
+    expect(team.combatProfile.moveSpeed).toBeCloseTo(2.48, 3);
+    expect(team.shieldCombatProfile.moveSpeed).toBeCloseTo(2.2, 3);
     expect(team.reactionSec).toBeCloseTo(0.16, 3);
+    // Module-level baseline exports remain untouched
+    expect(SWAT_COMBAT.flinchSec).toBeCloseTo(0.35, 4);
+    expect(SHIELD_COMBAT.flinchSec).toBeCloseTo(0.06, 4);
 
     team.dispose();
 
-    // New SwatTeam resets shared SWAT_COMBAT and SHIELD_COMBAT cleanly
+    // New SwatTeam initializes independent combat profiles cleanly
     const { team: team2 } = makeTestSwatTeam();
-    expect(SWAT_COMBAT.flinchSec).toBeCloseTo(0.35, 4);
-    expect(SHIELD_COMBAT.flinchSec).toBeCloseTo(0.06, 4);
-    expect(SWAT_COMBAT.moveSpeed).toBeCloseTo(2.35, 4);
-    expect(SHIELD_COMBAT.moveSpeed).toBeCloseTo(1.95, 4);
+    expect(team2.combatProfile.flinchSec).toBeCloseTo(0.35, 4);
+    expect(team2.shieldCombatProfile.flinchSec).toBeCloseTo(0.06, 4);
+    expect(team2.combatProfile.moveSpeed).toBeCloseTo(2.35, 4);
+    expect(team2.shieldCombatProfile.moveSpeed).toBeCloseTo(1.95, 4);
     team2.dispose();
   });
 
@@ -168,19 +173,19 @@ describe('SwatTeam — F2 Flinch Ramp, F3 Vulnerability Rush, F4 Perception/Spee
     team.beginAssault();
     team.markPlayerHostile('shot');
 
-    const baseSwatSpeed = SWAT_COMBAT.moveSpeed;
-    const baseShieldSpeed = SHIELD_COMBAT.moveSpeed;
+    const baseSwatSpeed = team.combatProfile.moveSpeed;
+    const baseShieldSpeed = team.shieldCombatProfile.moveSpeed;
 
     bus.emit('playerBlinded', { duration: 2.5, pos: { x: 0, y: 0, z: 0 } });
     const rusher = team.hunters[1]!; // rifleman (index 0 is shielded)
     expect(rusher.state).toBe('rush');
 
-    // Step rush movement and verify shared combat configs were NOT mutated to rush speeds
+    // Step rush movement and verify instance combat configs were NOT mutated to rush speeds
     team.update(0.05);
-    expect(SWAT_COMBAT.moveSpeed).toBeCloseTo(baseSwatSpeed, 2);
-    expect(SWAT_COMBAT.moveSpeed).toBeLessThan(2.5);
-    expect(SHIELD_COMBAT.moveSpeed).toBeCloseTo(baseShieldSpeed, 2);
-    expect(SHIELD_COMBAT.moveSpeed).toBeLessThan(2.1);
+    expect(team.combatProfile.moveSpeed).toBeCloseTo(baseSwatSpeed, 2);
+    expect(team.combatProfile.moveSpeed).toBeLessThan(2.5);
+    expect(team.shieldCombatProfile.moveSpeed).toBeCloseTo(baseShieldSpeed, 2);
+    expect(team.shieldCombatProfile.moveSpeed).toBeLessThan(2.1);
 
     // Hit the rushing hunter: must stay in 'rush' rather than demoting to 'engage'
     const killed = rusher.takeHit(15, { x: 0, y: 0, z: 0 });

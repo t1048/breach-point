@@ -4,13 +4,13 @@ import {
   PRESSURE_RAMP_SEC,
   SWAT_COMBAT,
   computeBallisticVelocity,
-} from '../../src/modes/SwatTeam';
-import { SuspectMission, prepareSuspectMode, type ResultReport } from '../../src/modes/SuspectMode';
+} from '../../src/modes/suspect_mode/SwatTeam';
+import { SuspectMission, prepareSuspectMode, type ResultReport } from '../../src/modes/suspect_mode/SuspectMode';
 import { Interaction } from '../../src/player/Interaction';
 import { PepperEffect } from '../../src/player/PepperEffect';
 import { AudioBridge, type AudioBridgeSink } from '../../src/core/AudioBridge';
 import * as ColliderIndex from '../../src/world/ColliderIndex';
-import type { EntityManager } from '../../src/ai/EntityManager';
+import type { SuspectModeEntities } from '../../src/modes/suspect_mode/SuspectModeEntities';
 import type { PlayerController } from '../../src/player/PlayerController';
 import type { WeaponSystem } from '../../src/weapons/WeaponSystem';
 import {
@@ -104,7 +104,7 @@ describe('Tier 4 — Real-World Suspect Mode Application Scenarios (8 Scenarios)
     let resultReport: ResultReport | null = null;
     let resultFailed: boolean | null = null;
     const interaction = new Interaction(createHeadlessInput(), 100);
-    const entities = { civilians: new Map(), suspects: new Map() } as unknown as EntityManager;
+    const entities = { hostages: new Map(), accomplices: new Map() } as unknown as SuspectModeEntities;
     const mission = new SuspectMission(
       h.team,
       h.player as unknown as PlayerController,
@@ -275,7 +275,7 @@ describe('Tier 4 — Real-World Suspect Mode Application Scenarios (8 Scenarios)
 
     let ended = false;
     const interaction = new Interaction(createHeadlessInput(), 100);
-    const entities = { civilians: new Map(), suspects: new Map() } as unknown as EntityManager;
+    const entities = { hostages: new Map(), accomplices: new Map() } as unknown as SuspectModeEntities;
     const mission = new SuspectMission(
       h.team,
       h.player as unknown as PlayerController,

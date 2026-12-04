@@ -6,7 +6,7 @@ import {
   findShotPortal,
   type DoorLike,
   type HotTacticContext,
-} from '../../src/ai/hotSpots';
+} from '../../src/modes/suspect_mode/swat/hotSpots';
 import type { StairMark } from '../../src/world/Walk';
 
 const door = (over: Partial<DoorLike> = {}): DoorLike => ({

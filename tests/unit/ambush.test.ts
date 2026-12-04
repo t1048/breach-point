@@ -11,11 +11,11 @@ import {
   intoRoomDir,
   type Doorway,
   type RoomRect,
-} from '../../src/ai/Ambush';
-import { Perception } from '../../src/ai/Perception';
-import { EngageBehavior, type CombatContext } from '../../src/ai/EngageBehavior';
-import { HumanoidBody } from '../../src/ai/HumanoidBody';
-import { Suspect } from '../../src/ai/Suspect';
+} from '../../src/modes/swat_mode/Ambush';
+import { SwatModePerception } from '../../src/modes/swat_mode/SwatModePerception';
+import { EngageBehavior, type CombatContext } from '../../src/modes/swat_mode/SwatModeCombat';
+import { HumanoidBody } from '../../src/ai/shared/HumanoidBody';
+import { EnemySuspect } from '../../src/modes/swat_mode/EnemySuspect';
 import { validateAIProfiles, validatePerception, DEFAULT_AMBUSH } from '../../src/core/DataLoader';
 import { SuspectState, createGameEventBus } from '../../src/core/events';
 import type { AIProfile, AmbushParams, CombatParams, RoomDef } from '../../src/core/types';
@@ -126,7 +126,7 @@ describe('Perception: pre-aim 状態の反応時間短縮', () => {
       alive: true,
       getEyePosition: (out = new THREE.Vector3()) => out.set(0, 1.6, playerZ),
     };
-    const perception = new Perception(perceptionCfg, () => [s as unknown as Suspect], [], player, bus);
+    const perception = new SwatModePerception(perceptionCfg, () => [s as unknown as EnemySuspect], [], player, bus);
     let t = 0;
     let firstSpotAt = -1;
     while (t < sec) {
@@ -156,7 +156,7 @@ describe('Perception: pre-aim 状態の反応時間短縮', () => {
       alive: false,
       getEyePosition: (out = new THREE.Vector3()) => out.set(0, 1.6, 30),
     };
-    const perception = new Perception(perceptionCfg, () => [s as unknown as Suspect], [], player, bus);
+    const perception = new SwatModePerception(perceptionCfg, () => [s as unknown as EnemySuspect], [], player, bus);
     perception.attachAllies(() => [
       {
         id: 'ally_1',
@@ -215,7 +215,7 @@ describe('Suspect: 待ち伏せ（ファタルファネル）', () => {
       rooms: [roomDef],
       doors: { doors: [doorLike] } as unknown as DoorSystem,
     };
-    const s = new Suspect({ id: 'amb_1', type: 'suspect', x: 2, z: -6, yaw: 0 }, profile, bus, ctx);
+    const s = new EnemySuspect({ id: 'amb_1', type: 'suspect', x: 2, z: -6, yaw: 0 }, profile, bus, ctx);
     return { s, bus };
   }
 

@@ -1,4 +1,4 @@
-import type { EntityManager } from '../ai/EntityManager';
+import type { SwatModeEntities } from '../modes/swat_mode/SwatModeEntities';
 import type { InputManager } from '../core/InputManager';
 import { CivilianState, SuspectState } from '../core/events';
 
@@ -60,7 +60,7 @@ export class Mission {
   };
 
   constructor(
-    private readonly entities: EntityManager,
+    private readonly entities: SwatModeEntities,
     onEnd: (failed: boolean) => void,
     private readonly input?: InputManager,
     private readonly isPlayerAlive?: () => boolean,

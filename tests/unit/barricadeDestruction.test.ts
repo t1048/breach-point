@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { createGameEventBus } from '../../src/core/events';
 import type { RoomDef, WindowDef } from '../../src/core/types';
-import { Fortify, type BarricadeHooks, type BarricadeInfo } from '../../src/modes/Fortify';
+import { Fortify, type BarricadeHooks, type BarricadeInfo } from '../../src/modes/suspect_mode/Fortify';
 import {
   findObstructingBarricade,
   planWindowFlashThrow,
   SwatTeam,
-} from '../../src/modes/SwatTeam';
+} from '../../src/modes/suspect_mode/SwatTeam';
 import type { DoorSystem } from '../../src/world/Door';
 import type { Collider } from '../../src/world/WorldBuilder';
 import type { Flashbang } from '../../src/weapons/Flashbang';

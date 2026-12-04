@@ -8,8 +8,8 @@ import {
   stairExitLateral,
   stairOnFlightLateral,
   stairRunPlan,
-} from '../../src/ai/SquadRoute';
-import { stairStaggerOffset } from '../../src/ai/squad/squadStairs';
+} from '../../src/ai/shared/SquadRoute';
+import { stairStaggerOffset } from '../../src/modes/swat_mode/squad/squadStairs';
 import type { StairMark } from '../../src/world/Walk';
 import { buildSafeMinimalModularLayout } from '../../src/world/generator/ModularGenerator';
 

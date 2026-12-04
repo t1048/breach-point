@@ -36,13 +36,12 @@ import { Flashbang } from '../../../src/weapons/Flashbang';
 import { TearGas } from '../../../src/weapons/TearGas';
 import { FlashOverlay } from '../../../src/ui/FlashOverlay';
 import { Subtitle } from '../../../src/ui/Subtitle';
-import { EntityManager } from '../../../src/ai/EntityManager';
-import { SquadSystem } from '../../../src/ai/Squad';
+import { SwatModeEntities } from '../../../src/modes/swat_mode/SwatModeEntities';
+import { SquadSystem } from '../../../src/modes/swat_mode/Squad';
 import { RoE } from '../../../src/rules/RoE';
 import { Door, type DoorSystem } from '../../../src/world/Door';
 import { DoorTrapSystem } from '../../../src/world/DoorTraps';
 import { WorldBuilder, type Collider } from '../../../src/world/WorldBuilder';
-import type { SwatSpawn } from '../../../src/modes/SwatTeam';
 import { installDomShim, restoreDomShim, type DomShimHandle, type FakeElement } from './domShim';
 import {
   buildHeadlessWorld,
@@ -59,11 +58,9 @@ import {
   EventRecorder,
   createHeadlessPlayer,
   createHeadlessWeaponRegistry,
-  createSwatHarness,
   stepSim,
   type HeadlessPlayer,
   type HeadlessWeaponRegistry,
-  type SwatHarness,
 } from './simDriver';
 import { emitContractEvent, loadOptionalModule, onContractEvent } from './contracts';
 
@@ -80,7 +77,6 @@ export {
   EventRecorder,
   stepSim,
   createHeadlessWeaponRegistry,
-  createSwatHarness,
   loadOptionalModule,
   onContractEvent,
   emitContractEvent,
@@ -173,7 +169,7 @@ export interface SwatTacticsModuleContract {
   filterReachableExteriorEntries?: (...args: unknown[]) => unknown;
 }
 
-export interface EntityManagerWithM2 extends EntityManager {
+export interface EntityManagerWithM2 extends SwatModeEntities {
   setTearGas?: (tg: TearGas | null) => void;
   applyC2Blast?: (
     doorPos: Vec3,
@@ -193,15 +189,15 @@ export interface SquadSystemWithParity extends SquadSystem {
 }
 
 export async function loadSwatProfileModule(): Promise<SwatProfileModuleContract | undefined> {
-  return loadOptionalModule<SwatProfileModuleContract>('../../../src/ai/SwatProfile');
+  return loadOptionalModule<SwatProfileModuleContract>('../../../src/modes/swat_mode/SwatSquadProfile');
 }
 
 export async function loadTacticalOpticsModule(): Promise<TacticalOpticsModuleContract | undefined> {
-  return loadOptionalModule<TacticalOpticsModuleContract>('../../../src/ai/TacticalOptics');
+  return loadOptionalModule<TacticalOpticsModuleContract>('../../../src/ai/shared/TacticalOptics');
 }
 
 export async function loadSwatTacticsModule(): Promise<SwatTacticsModuleContract | undefined> {
-  return loadOptionalModule<SwatTacticsModuleContract>('../../../src/ai/SwatTactics');
+  return loadOptionalModule<SwatTacticsModuleContract>('../../../src/modes/swat_mode/SwatSquadTactics');
 }
 
 // ---------- Real JSON Config Loaders (public/data/) ----------
@@ -607,10 +603,10 @@ export function createSquadHarness(opts: SquadHarnessOptions): SquadHarness {
   };
   const profiles = loadAIProfiles();
 
-  // RoE MUST be constructed before EntityManager so entityHit listener order matches production.
+  // RoE MUST be constructed before SwatModeEntities so entityHit listener order matches production.
   const roe = new RoE(roeCfg, bus);
 
-  const entities = new EntityManager(
+  const entities = new SwatModeEntities(
     map.entities,
     profiles,
     weapons as unknown as WeaponSystem,
@@ -625,7 +621,6 @@ export function createSquadHarness(opts: SquadHarnessOptions): SquadHarness {
       bounds: { width: map.floor.width, depth: map.floor.depth },
       stairs: world.stairs,
     },
-    false,
   ) as EntityManagerWithM2;
   roe.attach(entities);
 
@@ -661,7 +656,7 @@ export function createSquadHarness(opts: SquadHarnessOptions): SquadHarness {
     bounds: { width: number; depth: number },
     stairs: readonly (typeof world.stairs)[number][],
     doors: DoorSystem,
-    entities: EntityManager,
+    entities: SwatModeEntities,
     bus: GameEventBus,
     textures: typeof textures,
     weapons: WeaponSystem,
@@ -835,63 +830,6 @@ export function createSquadHarness(opts: SquadHarnessOptions): SquadHarness {
       world.dispose();
       textures.dispose();
       restoreDomShim();
-    },
-  };
-}
-
-// ---------- Head-to-Head Parity Pair (SWAT Mode ↔ Suspect Mode) ----------
-
-export interface ParityPair {
-  map: MapData;
-  squadHarness: SquadHarness;
-  swatHarness: SwatHarness;
-  dispose(): void;
-}
-
-export function createParityPair(opts: {
-  map?: MapData;
-  template?: 'house_compact' | 'house' | 'embassy';
-  seed?: number;
-  officerCount?: number;
-  squadOrigin?: Vec3;
-  startAssault?: boolean;
-}): ParityPair {
-  const map = opts.map ?? generateRealMap(opts.template ?? 'house_compact', opts.seed ?? 101);
-  const count = opts.officerCount ?? Math.max(4, map.allies?.length ?? 4);
-  const origin = opts.squadOrigin ?? map.playerSpawn;
-
-  const allies: AllyDef[] =
-    map.allies && map.allies.length >= count
-      ? map.allies.slice(0, count)
-      : defaultAllies(count, origin);
-
-  const spawns: SwatSpawn[] = allies.map((a) => ({
-    x: a.x,
-    y: a.y ?? 0,
-    z: a.z,
-  }));
-
-  const squadHarness = createSquadHarness({
-    map,
-    allies,
-    playerPos: { x: origin.x, y: origin.y, z: origin.z + 1.8 },
-  });
-
-  const swatHarness = createSwatHarness({
-    map,
-    spawns,
-    count,
-    playerPos: { x: 0, y: 0, z: 0 },
-    startAssault: opts.startAssault ?? false,
-  });
-
-  return {
-    map,
-    squadHarness,
-    swatHarness,
-    dispose() {
-      swatHarness.dispose();
-      squadHarness.dispose();
     },
   };
 }

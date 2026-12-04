@@ -11,8 +11,8 @@ import { FlashOverlay } from '../../src/ui/FlashOverlay';
 import { Door, DoorSystem } from '../../src/world/Door';
 import type { Collider } from '../../src/world/WorldBuilder';
 import type { TextureLibrary } from '../../src/world/Materials';
-import { EntityManager } from '../../src/ai/EntityManager';
-import { SquadSystem } from '../../src/ai/Squad';
+import { SwatModeEntities } from '../../src/modes/swat_mode/SwatModeEntities';
+import { SquadSystem } from '../../src/modes/swat_mode/Squad';
 import {
   BASE_SHIELD_COMBAT,
   BASE_SWAT_COMBAT,
@@ -21,9 +21,9 @@ import {
   SWAT_HP,
   SWAT_RADIO_STAGGER_SEC,
   SWAT_UNIFORM_COLOR,
-} from '../../src/ai/SwatProfile';
+} from '../../src/modes/swat_mode/SwatSquadProfile';
 
-// Minimal DOM stub for headless vitest node environment (EntityManager / CommandMenu / AIDebugLabel / FlashOverlay)
+// Minimal DOM stub for headless vitest node environment (SwatModeEntities / CommandMenu / AIDebugLabel / FlashOverlay)
 function installMinimalDom() {
   const g = globalThis as unknown as Record<string, unknown>;
   const makeEl = () => {
@@ -374,7 +374,7 @@ function createHarness(opts: HarnessOpts = {}) {
     : undefined;
   const tearGas = opts.withGadgets !== false ? new TearGas(colliders, bus, 3.0) : undefined;
 
-  const entities = new EntityManager(
+  const entities = new SwatModeEntities(
     opts.entities ?? [],
     [SUSPECT_PROFILE, CIV_PROFILE],
     weapons,

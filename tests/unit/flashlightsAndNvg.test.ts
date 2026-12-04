@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { SuspectState } from '../../src/core/events';
 import type { PostFX } from '../../src/core/PostFX';
-import type { Suspect } from '../../src/ai/Suspect';
+import type { EnemySuspect } from '../../src/modes/swat_mode/EnemySuspect';
 import { GAIN_AUTOGATE, GAIN_DARK, NightVision } from '../../src/player/NightVision';
 import { FlashlightSystem } from '../../src/world/Flashlights';
 import { RoomLightPool, type LightSpot } from '../../src/world/RoomLightPool';
@@ -18,7 +18,7 @@ function wallCollider(minX: number, maxX: number, minZ: number, maxZ: number, ma
   };
 }
 
-function makeSuspect(id: string, x: number, z: number, yawRad = 0): Suspect {
+function makeSuspect(id: string, x: number, z: number, yawRad = 0): EnemySuspect {
   const group = new THREE.Group();
   group.position.set(x, 0, z);
   group.rotation.y = yawRad;
@@ -34,7 +34,7 @@ function makeSuspect(id: string, x: number, z: number, yawRad = 0): Suspect {
       footY: 0,
       yawRad,
     },
-  } as unknown as Suspect;
+  } as unknown as EnemySuspect;
 }
 
 describe('停電時のライティング設定', () => {

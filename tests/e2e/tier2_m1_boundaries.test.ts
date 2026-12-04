@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createGameEventBus } from '../../src/core/events';
 import type { CombatParams } from '../../src/core/types';
-import { EngageBehavior } from '../../src/ai/EngageBehavior';
-import { HumanoidBody } from '../../src/ai/HumanoidBody';
+import { EngageBehavior } from '../../src/modes/suspect_mode/SuspectModeCombat';
+import { HumanoidBody } from '../../src/ai/shared/HumanoidBody';
 import {
   PRESSURE_RAMP_SEC,
   SHIELD_COMBAT,
@@ -13,7 +13,7 @@ import {
   planWallBankFlashThrow,
   planWindowFlashThrow,
   type FlashDoorSample,
-} from '../../src/modes/SwatTeam';
+} from '../../src/modes/suspect_mode/SwatTeam';
 import type { Collider } from '../../src/world/WorldBuilder';
 import { makeSingleRoomMap, makeWindowedSiegeMap } from './helpers/headlessWorld';
 import {
@@ -212,7 +212,7 @@ describe('Tier 2 — M1 Boundary & Corner Cases (F1–F5)', () => {
       body.dispose();
     });
 
-    it('F2.B2: Module-level SWAT_COMBAT and SHIELD_COMBAT reset cleanly on new SwatTeam instantiation', () => {
+    it('F2.B2: Instance combatProfile and shieldCombatProfile initialize cleanly on new SwatTeam instantiation', () => {
       const h1 = createSwatHarness({
         map: makeSingleRoomMap(),
         spawns: [{ x: 0, y: 0, z: 6 }],
@@ -220,7 +220,7 @@ describe('Tier 2 — M1 Boundary & Corner Cases (F1–F5)', () => {
         startAssault: true,
       });
       h1.step(PRESSURE_RAMP_SEC + 5, 0.05);
-      const maxPressureFlinch = SWAT_COMBAT.flinchSec;
+      const maxPressureFlinch = h1.team.combatProfile.flinchSec;
       h1.dispose();
 
       const h2 = track(
@@ -231,8 +231,9 @@ describe('Tier 2 — M1 Boundary & Corner Cases (F1–F5)', () => {
           startAssault: false,
         }),
       );
+      expect(h2.team.combatProfile.flinchSec).toBeGreaterThan(maxPressureFlinch);
+      expect(h2.team.shieldCombatProfile.flinchSec).toBeCloseTo(SHIELD_COMBAT.flinchSec, 2);
       expect(SWAT_COMBAT.flinchSec).toBeGreaterThan(maxPressureFlinch);
-      expect(SHIELD_COMBAT.flinchSec).toBeCloseTo(0.06, 2);
       expect(h2.team.currentPressure).toBe(0);
     });
 

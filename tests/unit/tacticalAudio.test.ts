@@ -8,7 +8,7 @@ import {
   RADIO_STAGGER_SEC,
   describePortalDirection,
   type SwatTeamDeps,
-} from '../../src/modes/SwatTeam';
+} from '../../src/modes/suspect_mode/SwatTeam';
 import { Door, type DoorSystem } from '../../src/world/Door';
 import type { Collider } from '../../src/world/WorldBuilder';
 import type { DoorConfig, RoomDef } from '../../src/core/types';

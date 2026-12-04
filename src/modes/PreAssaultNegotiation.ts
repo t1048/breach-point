@@ -1,5 +1,4 @@
-import type { Civilian } from '../ai/Civilian';
-import type { Suspect } from '../ai/Suspect';
+import type { NegotiationHostage, NegotiationSuspect } from '../ai/shared/NegotiationContracts';
 import { SuspectState } from '../core/events';
 import { t, tRoomName } from '../core/i18n';
 import type {
@@ -12,7 +11,7 @@ import type {
   StatDeltaPreview,
   SuspectAlertConfig,
 } from '../core/types';
-import { negotiationAlertBaseline, type NegotiationAlertInfo } from '../ai/SuspectAlert';
+import { negotiationAlertBaseline, type NegotiationAlertInfo } from './swat_mode/SuspectAlert';
 import type {
   NegotiationGroup,
   NegotiationLine,
@@ -296,8 +295,8 @@ export interface SuspectNegotiationContext {
   /** 交渉のルール（siege.json の negotiation） */
   cfg: SiegeNegotiationConfig;
   /** 交渉材料になる人質（生存・未解放・未拘束） */
-  hostages(): Civilian[];
-  releaseHostage(c: Civilian): void;
+  hostages(): NegotiationHostage[];
+  releaseHostage(c: NegotiationHostage): void;
   /** 準備時間（突入までの秒数）を加算 */
   addPrep(sec: number): void;
   /** 交渉決裂: 準備時間を短縮して即突入 */
@@ -311,7 +310,7 @@ export interface SuspectNegotiationContext {
   withdrawSwat(): boolean;
   swatCount(): number;
   /** 仲間の容疑者 NPC（士気が上がると投降しにくく、粘り強く戦う） */
-  allies(): Suspect[];
+  allies(): NegotiationSuspect[];
   /** 現在の消耗（0..100） */
   fatigue(): number;
   setFatigue(v: number): void;
@@ -378,7 +377,7 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Suspect
   let prepBonus = 0;
   let withdrawn = 0;
 
-  const activeAllies = (): Suspect[] =>
+  const activeAllies = (): NegotiationSuspect[] =>
     ctx.allies().filter((s) => s.alive && s.state !== SuspectState.SURRENDER && s.state !== SuspectState.ARRESTED);
   const teamMorale = (): number => {
     const a = activeAllies();
@@ -1061,14 +1060,14 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Suspect
 export interface SwatNegotiationContext {
   /** 交渉のルール（siege.json の negotiation） */
   cfg: SiegeNegotiationConfig;
-  suspects(): Suspect[];
-  hostages(): Civilian[];
-  releaseHostage(c: Civilian): void;
+  suspects(): NegotiationSuspect[];
+  hostages(): NegotiationHostage[];
+  releaseHostage(c: NegotiationHostage): void;
   /** 人質が殺害された（交渉失敗） */
-  executeHostage(c: Civilian): void;
-  roomName(s: Suspect): string;
+  executeHostage(c: NegotiationHostage): void;
+  roomName(s: NegotiationSuspect): string;
   /** 容疑者のいる部屋 ID（差し入れ・聞き出しで得た位置情報。未指定なら位置は残らない） */
-  roomIdOf?(s: Suspect): string | null;
+  roomIdOf?(s: NegotiationSuspect): string | null;
   /** 警戒度の設定（指定時は「突入時の警戒度予測」を表示し、結果を onOutcome で通知する） */
   alertCfg?: SuspectAlertConfig;
   /** 交渉の状態が変わるたびに呼ばれる（突入時の警戒度ベースラインと緊張など） */
@@ -1093,7 +1092,7 @@ export interface SwatNegotiationContext {
     setBreachBlackout(v: boolean): void;
   };
   /** スローフォンの盗聴器。plant は仕掛けた部屋名を返す */
-  bug?: { plant(s: Suspect): string; planted(): boolean };
+  bug?: { plant(s: NegotiationSuspect): string; planted(): boolean };
 }
 
 export type SwatNegotiationScenario = NegotiationScenario & {
@@ -1168,7 +1167,7 @@ export function buildSwatNegotiation(ctx: SwatNegotiationContext): SwatNegotiati
   const notifyOutcome = (): void => ctx.onOutcome?.(alertInfo(), alertForecast());
   notifyOutcome();
 
-  const active = (): Suspect[] =>
+  const active = (): NegotiationSuspect[] =>
     ctx.suspects().filter((s) => s.alive && s.state !== SuspectState.SURRENDER && s.state !== SuspectState.ARRESTED);
   const tensionWarn = (dt: number): string | undefined =>
     tension + dt >= 100
@@ -1191,12 +1190,12 @@ export function buildSwatNegotiation(ctx: SwatNegotiationContext): SwatNegotiati
   const powerTradeChance = (): number => gate(1, clamp(0.35 + trust / 150 - tension / 300 + (ctx.fatigue() - 50) / 100, 0.1, 0.92));
   /** 医療品と人質: 人道的な取引なので信頼が低くても通りやすい */
   const medicalChance = (): number => clamp(0.6 + trust / 250 - tension / 300, 0.3, 0.92);
-  const persuadeTarget = (): Suspect | undefined => [...active()].sort((a, b) => a.morale.value - b.morale.value)[0];
-  const persuadeChance = (target: Suspect): number => gate(3, clamp(0.12 + trust / 140 + (60 - target.morale.value) / 200, 0.05, 0.8));
+  const persuadeTarget = (): NegotiationSuspect | undefined => [...active()].sort((a, b) => a.morale.value - b.morale.value)[0];
+  const persuadeChance = (target: NegotiationSuspect): number => gate(3, clamp(0.12 + trust / 140 + (60 - target.morale.value) / 200, 0.05, 0.8));
   const intelChance = (): number => gate(1, clamp(0.45 + trust / 200 - tension / 300, 0.15, 0.95));
   const bugChance = (): number => gate(1, clamp(0.5 + trust / 200 - tension / 250, 0.15, 0.9));
   const listenGain = (): number => LISTEN_GAINS[Math.min(listens, LISTEN_GAINS.length - 1)]!;
-  const roomsOf = (list: Suspect[]): string[] => list.flatMap((s) => (ctx.roomIdOf ? [ctx.roomIdOf(s)] : [])).filter((x): x is string => !!x);
+  const roomsOf = (list: NegotiationSuspect[]): string[] => list.flatMap((s) => (ctx.roomIdOf ? [ctx.roomIdOf(s)] : [])).filter((x): x is string => !!x);
 
   const cards: CardDef[] = [
     // ---- 1. 電源 ----

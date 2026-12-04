@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { EngageBehavior, resolveFloorY, type CombatContext, type CombatThreat } from '../../src/ai/EngageBehavior';
-import type { HumanoidBody } from '../../src/ai/HumanoidBody';
+import { EngageBehavior, type CombatContext, type CombatThreat } from '../../src/modes/suspect_mode/SuspectModeCombat';
+import { resolveFloorY } from '../../src/ai/shared/SquadRoute';
+import type { HumanoidBody } from '../../src/ai/shared/HumanoidBody';
 import { createGameEventBus } from '../../src/core/events';
 import type { CombatParams, Vec3 } from '../../src/core/types';
 import type { Collider } from '../../src/world/WorldBuilder';

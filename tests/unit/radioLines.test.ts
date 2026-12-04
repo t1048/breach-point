@@ -8,7 +8,7 @@ import {
   doorAck,
   pickRadio,
   roomClearLine,
-} from '../../src/ai/radioLines';
+} from '../../src/modes/swat_mode/SwatSquadRadio';
 
 const COORD_JA = /スタック|配置|カウント|3.*2.*1|ブリーチ|突入|Red|Blue/i;
 const COORD_EN = /stack|breach|3.*2.*1|entry|go/i;

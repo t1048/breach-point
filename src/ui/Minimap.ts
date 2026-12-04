@@ -1,4 +1,4 @@
-import type { Cell } from '../ai/Squad';
+import type { Cell } from '../modes/swat_mode/Squad';
 import type { BoxDef, MapData } from '../core/types';
 import type { PlayerController } from '../player/PlayerController';
 import type { DoorStage, DoorSystem } from '../world/Door';

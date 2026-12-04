@@ -13,8 +13,8 @@ import type { MapData, RoomDef } from '../../src/core/types';
 import { generateMap } from '../../src/world/generator';
 import { hasFloorSupport, probeGround } from '../../src/world/Walk';
 import { boxToAABB, WorldBuilder } from '../../src/world/WorldBuilder';
-import { blockedAt } from '../../src/ai/EngageBehavior';
-import { layoutStackSlots } from '../../src/ai/stackSlots';
+import { blockedAt } from '../../src/ai/shared/SquadRoute';
+import { layoutStackSlots } from '../../src/modes/swat_mode/SwatSquadEntry';
 import { createStubTextures } from '../e2e/helpers/headlessWorld';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');

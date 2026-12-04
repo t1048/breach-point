@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { createGameEventBus } from '../../src/core/events';
 import type { RoomDef } from '../../src/core/types';
-import { SwatTeam, type SwatTeamDeps } from '../../src/modes/SwatTeam';
+import { SwatTeam, type SwatTeamDeps } from '../../src/modes/suspect_mode/SwatTeam';
 import type { DoorSystem } from '../../src/world/Door';
 import type { Flashbang } from '../../src/weapons/Flashbang';
 import type { WeaponSystem } from '../../src/weapons/WeaponSystem';

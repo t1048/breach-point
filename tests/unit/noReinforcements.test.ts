@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { createGameEventBus } from '../../src/core/events';
-import * as SwatTeamModule from '../../src/modes/SwatTeam';
-import { SwatTeam, type SwatTeamDeps } from '../../src/modes/SwatTeam';
-import * as SuspectModeModule from '../../src/modes/SuspectMode';
-import { SuspectMission, SUSPECT_MODE } from '../../src/modes/SuspectMode';
+import * as SwatTeamModule from '../../src/modes/suspect_mode/SwatTeam';
+import { SwatTeam, type SwatTeamDeps } from '../../src/modes/suspect_mode/SwatTeam';
+import * as SuspectModeModule from '../../src/modes/suspect_mode/SuspectMode';
+import { SuspectMission, SUSPECT_MODE } from '../../src/modes/suspect_mode/SuspectMode';
 import { BriefingScreen } from '../../src/ui/BriefingScreen';
 import { buildSeedShareUrl } from '../../src/ui/shareLinks';
 import type { MapData, RoomDef } from '../../src/core/types';
@@ -13,7 +13,7 @@ import type { WeaponSystem } from '../../src/weapons/WeaponSystem';
 import type { Flashbang } from '../../src/weapons/Flashbang';
 import type { Subtitle } from '../../src/ui/Subtitle';
 import type { PlayerController } from '../../src/player/PlayerController';
-import type { EntityManager } from '../../src/ai/EntityManager';
+import type { SuspectModeEntities } from '../../src/modes/suspect_mode/SuspectModeEntities';
 import type { InputManager } from '../../src/core/InputManager';
 import type { Interaction } from '../../src/player/Interaction';
 
@@ -199,7 +199,7 @@ describe('容疑者モード: 増援ウェーブの廃止', () => {
     const mission = new SuspectMission(
       team,
       { alive: true, position: new THREE.Vector3(0, 0, 0) } as unknown as PlayerController,
-      { civilians: new Map(), suspects: new Map() } as unknown as EntityManager,
+      { hostages: new Map(), accomplices: new Map() } as unknown as SuspectModeEntities,
       { doors: [] } as unknown as DoorSystem,
       { wasPressed: () => false, isDown: () => false } as unknown as InputManager,
       { show: vi.fn() } as unknown as Subtitle,

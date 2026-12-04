@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createGameEventBus } from '../../src/core/events';
 import * as ColliderIndex from '../../src/world/ColliderIndex';
-import { HumanoidBody } from '../../src/ai/HumanoidBody';
+import { HumanoidBody } from '../../src/ai/shared/HumanoidBody';
 import { AudioBridge, type AudioBridgeSink } from '../../src/core/AudioBridge';
 import { radioVoiceProfile } from '../../src/core/Audio';
 import { BriefingScreen } from '../../src/ui/BriefingScreen';

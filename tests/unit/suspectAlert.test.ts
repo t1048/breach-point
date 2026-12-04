@@ -2,16 +2,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
-import { Civilian } from '../../src/ai/Civilian';
-import { HostageThreat, type ThreatCivilianLike, type ThreatSuspectLike } from '../../src/ai/HostageThreat';
-import { Suspect } from '../../src/ai/Suspect';
+import { SwatModeCivilian } from '../../src/modes/swat_mode/SwatModeCivilian';
+import { HostageThreat, type ThreatCivilianLike, type ThreatSuspectLike } from '../../src/modes/swat_mode/HostageThreat';
+import { EnemySuspect } from '../../src/modes/swat_mode/EnemySuspect';
 import {
   SuspectAlert,
   complianceMulOf,
   negotiationAlertBaseline,
   tierOf,
   type AlertSuspectLike,
-} from '../../src/ai/SuspectAlert';
+} from '../../src/modes/swat_mode/SuspectAlert';
 import { DEFAULT_SIEGE, DEFAULT_SUSPECT_ALERT, validateAIProfiles, validateSuspectAlert } from '../../src/core/DataLoader';
 import { CivilianState, SuspectState, createGameEventBus } from '../../src/core/events';
 import type { AIProfile, RoomDef, SuspectAlertConfig } from '../../src/core/types';
@@ -219,7 +219,7 @@ describe('Suspect: 警戒度の段階による挙動', () => {
     const alert = new SuspectAlert(cfg, () => [], bus, value);
     const civProfile = profiles.find((p) => p.type === 'civilian')!;
     const civ = civilianPos
-      ? new Civilian({ id: 'c1', type: 'civilian', x: civilianPos.x, z: civilianPos.z, yaw: 0, profile: civProfile.id }, civProfile, bus, [])
+      ? new SwatModeCivilian({ id: 'c1', type: 'civilian', x: civilianPos.x, z: civilianPos.z, yaw: 0, profile: civProfile.id }, civProfile, bus, [])
       : null;
     const profile: AIProfile = { ...base, mobility: { ...base.mobility!, guardHostageRoom: false }, ambush: undefined };
     const player = {
@@ -230,7 +230,7 @@ describe('Suspect: 警戒度の段階による挙動', () => {
       getBodyBounds: () => ({ min: { x: -0.3, y: 0, z: 3.7 }, max: { x: 0.3, y: 1.7, z: 4.3 } }),
       takeDamage: () => 100,
     };
-    const s = new Suspect({ id: 's1', type: 'suspect', x: 0, z: -5, yaw: 0 }, profile, bus, {
+    const s = new EnemySuspect({ id: 's1', type: 'suspect', x: 0, z: -5, yaw: 0 }, profile, bus, {
       player,
       colliders: [],
       rooms: [roomDef],
@@ -306,7 +306,7 @@ describe('Suspect: 警戒度の段階による挙動', () => {
         getBodyBounds: () => ({ min: { x: -0.3, y: 0, z: 3.7 }, max: { x: 0.3, y: 1.7, z: 4.3 } }),
         takeDamage: () => 100,
       };
-      const s = new Suspect({ id: 'amb', type: 'suspect', x: 2, z: -6, yaw: 0 }, hostile, bus, {
+      const s = new EnemySuspect({ id: 'amb', type: 'suspect', x: 2, z: -6, yaw: 0 }, hostile, bus, {
         player,
         colliders: walls,
         rooms: [roomDef],
@@ -345,7 +345,7 @@ describe('Suspect: 警戒度の段階による挙動', () => {
         getBodyBounds: () => ({ min: { x: -0.3, y: 0, z: 3.7 }, max: { x: 0.3, y: 1.7, z: 4.3 } }),
         takeDamage: () => 100,
       };
-      const s = new Suspect({ id: 'amb', type: 'suspect', x: 2, z: -6, yaw: 0 }, hostile, bus, {
+      const s = new EnemySuspect({ id: 'amb', type: 'suspect', x: 2, z: -6, yaw: 0 }, hostile, bus, {
         player,
         colliders: walls,
         rooms: [roomDef],

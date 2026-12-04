@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { raycastColliders } from '../../src/world/ColliderIndex';
-import { HumanoidBody } from '../../src/ai/HumanoidBody';
-import { SwatTeam, type SwatTeamDeps } from '../../src/modes/SwatTeam';
+import { HumanoidBody } from '../../src/ai/shared/HumanoidBody';
+import { SwatTeam, type SwatTeamDeps } from '../../src/modes/suspect_mode/SwatTeam';
 import { createGameEventBus } from '../../src/core/events';
 import type { Collider } from '../../src/world/WorldBuilder';
 import type { DoorSystem } from '../../src/world/Door';

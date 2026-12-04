@@ -6,7 +6,7 @@ import type { PlayerController } from '../player/PlayerController';
 import type { WeaponSystem } from '../weapons/WeaponSystem';
 import type { Flashbang } from '../weapons/Flashbang';
 import type { Mission } from '../rules/Mission';
-import type { SquadSystem } from '../ai/Squad';
+import type { SquadSystem } from '../modes/swat_mode/Squad';
 import { getLocale, isEn, t, tMotifLabel, tWeaponName } from '../core/i18n';
 import { unlockLevel } from '../rules/Progression';
 

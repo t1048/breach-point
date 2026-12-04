@@ -1,5 +1,5 @@
-import type { Civilian } from '../../../src/ai/Civilian';
-import type { Suspect } from '../../../src/ai/Suspect';
+import type { SwatModeCivilian } from '../../../src/modes/swat_mode/SwatModeCivilian';
+import type { EnemySuspect } from '../../../src/modes/swat_mode/EnemySuspect';
 import { DEFAULT_SIEGE } from '../../../src/core/DataLoader';
 import type { SiegeNegotiationConfig } from '../../../src/core/types';
 import {
@@ -13,7 +13,7 @@ import type { SuspectNegotiationCardId, SwatNegotiationCardId } from '../../../s
 export const NEG_CFG: SiegeNegotiationConfig = DEFAULT_SIEGE.negotiation;
 
 /** 交渉用の最小の容疑者 */
-export const fakeSuspect = (id: string, morale = 40): Suspect & { moraleLog: number[] } => {
+export const fakeSuspect = (id: string, morale = 40): EnemySuspect & { moraleLog: number[] } => {
   const s = {
     id,
     alive: true,
@@ -28,10 +28,10 @@ export const fakeSuspect = (id: string, morale = 40): Suspect & { moraleLog: num
     },
     forceSurrender: () => true,
   };
-  return s as unknown as Suspect & { moraleLog: number[] };
+  return s as unknown as EnemySuspect & { moraleLog: number[] };
 };
 
-export const fakeHostages = (n: number): Civilian[] => Array.from({ length: n }, (_, i) => ({ id: `h${i}` }) as unknown as Civilian);
+export const fakeHostages = (n: number): SwatModeCivilian[] => Array.from({ length: n }, (_, i) => ({ id: `h${i}` }) as unknown as Civilian);
 
 export type TestPowerCtl = NegotiationPowerCtl & { grid: PowerGrid; blackout: boolean; breachBlackout(): boolean; setBreachBlackout(v: boolean): void };
 
@@ -56,7 +56,7 @@ export interface SuspectFixtureOpts {
   hostages?: number;
   fatigue?: number;
   cutAtStart?: boolean;
-  allies?: Suspect[];
+  allies?: EnemySuspect[];
   cfg?: SiegeNegotiationConfig;
   prep?: number;
   unlocked?: Partial<Record<SuspectNegotiationCardId, boolean>>;
@@ -114,7 +114,7 @@ export interface SwatFixtureOpts {
   hostages?: number;
   fatigue?: number;
   cutAtStart?: boolean;
-  suspects?: Suspect[];
+  suspects?: EnemySuspect[];
   cfg?: SiegeNegotiationConfig;
   unlocked?: Partial<Record<SwatNegotiationCardId, boolean>>;
   autoCutPower?: boolean;
