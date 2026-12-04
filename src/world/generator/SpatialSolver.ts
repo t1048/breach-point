@@ -680,6 +680,10 @@ export function solveSpatialLayout(tpl: ModularGeneratorTemplate, plan: Building
       if (x.id === m.parentId || x.level !== m.level || !placed.has(x.id) || x.def.private) continue;
       // 屋外は屋内室の付け替え先にしない（屋外経由でしか入れない屋内室を作らない）
       if (x.def.outdoor && !m.def.outdoor) continue;
+      // 階段室へは廊下・ホール以外を付け替えない
+      if (x.coreIndex !== undefined && m.category !== 'corridor') continue;
+      // 階段室自身の付け替え先も廊下・ホールに限る（寝室・書斎の奥に階段室を置かない）
+      if (m.coreIndex !== undefined && x.category !== 'corridor') continue;
       const r = rules.rule(x.category, m.category);
       if (!r || (r.style === 'exterior_door' && !x.def.outdoor && !m.def.outdoor)) continue;
       alts.push({ pm: x, style: r.style });
@@ -1013,6 +1017,8 @@ export function solveSpatialLayout(tpl: ModularGeneratorTemplate, plan: Building
           const b = lvRooms[j] as PlacedRoom;
           if (a.category === 'front_approach' || b.category === 'front_approach') continue;
           if (connected.has(pairKey(a.id, b.id))) continue;
+          // 階段室に閉路で部屋を直付けしない（階段室は廊下・ホールにだけ繋ぐ）
+          if ((a.coreId !== undefined) !== (b.coreId !== undefined) && (a.coreId !== undefined ? b : a).category !== 'corridor') continue;
           const r = rules.rule(a.category as ModuleCategory, b.category as ModuleCategory);
           if (!r) continue;
           if (r.style === 'exterior_door' && !a.outdoor && !b.outdoor) continue;

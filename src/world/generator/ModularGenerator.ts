@@ -144,6 +144,10 @@ export class FallbackInfeasibleError extends DataError {
 
 // ---------------------------------------------------------------- メタデータ（検査用）
 
+/** 階段室の手すり壁: 開口・壁端から空ける余白(m)と、手すりとして成立する最小の長さ(m) */
+const STAIR_RAIL_END_PAD = 0.1;
+const STAIR_RAIL_MIN_LENGTH = 0.8;
+
 export interface ModularRoomMeta {
   moduleId: string;
   moduleDefId: string;
@@ -406,6 +410,31 @@ function compileLayout(ctx: CompileContext, rng: Rng, opts: CompileOptions): Mod
     }
   }
 
+  // ---- 吹き抜け階段: 階段室と廊下（ホール）の共有壁は、開口（アーチ・扉）以外を腰高の手すり壁にして、
+  //      廊下から階段が見通せるようにする（見通し・射線は通り、歩いては通れない。高さは落下防止壁と同じ）
+  const stairRails: { level: StoryLevel; opening: Opening }[] = [];
+  if (!opts.bare) {
+    for (const core of rooms.filter((r) => r.coreId !== undefined && !r.outdoor)) {
+      for (const hall of indoorOf(core.level)) {
+        if (hall.category !== 'corridor' || hall.coreId !== undefined) continue;
+        const sh = sharedEdge(core.rect, hall.rect);
+        if (!sh) continue;
+        let free: [number, number][] = [[sh.lo + t / 2 + STAIR_RAIL_END_PAD, sh.hi - t / 2 - STAIR_RAIL_END_PAD]];
+        for (const o of layout.openings) {
+          if (o.level !== core.level || o.axis !== sh.axis || Math.abs(o.c - sh.c) > EPS) continue;
+          free = subtractInterval(free, o.center - o.width / 2 - STAIR_RAIL_END_PAD, o.center + o.width / 2 + STAIR_RAIL_END_PAD);
+        }
+        for (const [lo, hi] of free) {
+          if (hi - lo < STAIR_RAIL_MIN_LENGTH) continue;
+          stairRails.push({
+            level: core.level,
+            opening: { axis: sh.axis, c: sh.c, center: round3((lo + hi) / 2), width: round3(hi - lo), window: { sill: tpl.parapetHeight, height: rise } },
+          });
+        }
+      }
+    }
+  }
+
   // ---- 壁（階層別。下に階がある階の壁は上階床上面まで、最上階は有効階高まで）
   const walls: BoxDef[] = [];
   for (const lv of levels) {
@@ -414,6 +443,7 @@ function compileLayout(ctx: CompileContext, rng: Rng, opts: CompileOptions): Mod
     const ops: Opening[] = [
       ...layout.openings.filter((o) => o.level === lv).map((o) => ({ axis: o.axis, c: o.c, center: o.center, width: o.width, lintelY: lintelOf(o) })),
       ...windowsCanon.filter((w) => w.level === lv).map((w) => w.opening),
+      ...stairRails.filter((r) => r.level === lv).map((r) => r.opening),
     ];
     const height = levels.includes((lv + 1) as StoryLevel) ? rise : clear;
     walls.push(...buildWalls(rects, ops, t, height, fy(lv)));
