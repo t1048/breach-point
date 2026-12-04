@@ -42,12 +42,12 @@
     }
   ],
   "stairCore": {
-    "flightWidth": 1.75,
-    "targetRise": 0.19,
-    "treadRun": 0.31,
-    "landingDepth": 2.5,
-    "laneGap": 0.28,
-    "hallSideWidth": 2.2,
+    "flightWidth": 1.0,
+    "targetRise": 0.2,
+    "treadRun": 0.25,
+    "landingDepth": 1.9,
+    "laneGap": 0.22,
+    "hallSideWidth": 1.65,
     "keepOutMargin": 1.0,
     "count": { "min": 1, "max": 1 }
   },
@@ -110,7 +110,7 @@
     "doubleWidth": 1.8,
     "maxAngle": 105,
     "margin": 0.2,
-    "swingClearance": 0.35,
+    "swingClearance": 0.75,
     "lockedChance": 0.25,
     "maxLocked": 2,
     "archWidth": 1.7,

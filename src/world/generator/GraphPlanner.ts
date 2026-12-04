@@ -318,7 +318,7 @@ export function planStoriesAndGraph(tpl: ModularGeneratorTemplate, profile: Stor
   //     非 1F 階に廊下系モジュールが無ければ 1 本足す（任意。接続できなければ落とす）
   if (multi) {
     for (const lv of levels) {
-      if (insts.some((i) => i.level === lv && i.def.category === 'corridor')) continue;
+      if (lv === 0 || insts.some((i) => i.level === lv && i.def.category === 'corridor')) continue;
       const cands = tpl.modules.filter((d) => d.category === 'corridor' && levelAllowed(d, lv) && countOf(d) < d.maxCount);
       const d = cands.length > 0 ? pickDef(cands) : undefined;
       if (d && nonCoreCount() < MAX_PLANNED_MODULES) add(d, lv, false);
@@ -458,17 +458,7 @@ export function planStoriesAndGraph(tpl: ModularGeneratorTemplate, profile: Stor
           pairs.push({ child: c, parent: p, style: r.style, weight: r.weight });
         }
       }
-      // 階段室は通り道: 他に親候補があるなら、一般室・個室は階段室に直付けしない（廊下・ホール・他室を親にする）
-      // まだ木に入っていない非階段室の候補親（廊下など）が控えているなら、その到着を待つ
-      const laterParent = (c: Inst): boolean => pending.some((p2) => p2 !== c && p2.coreIndex === undefined && !p2.def.private
-        && !(p2.def.outdoor && !c.def.outdoor) && rules.rule(p2.def.category, c.def.category) !== undefined);
-      let viable = pairs.filter((x) => x.parent.coreIndex === undefined || x.child.def.category === 'corridor'
-        || !(pairs.some((y) => y.child === x.child && y.parent.coreIndex === undefined) || laterParent(x.child)));
-      // 階段室自身も、廊下（ホール）が木に入る／控えているなら廊下にだけ付ける（寝室・書斎の奥に階段室を置かない）
-      const hallPending = pending.some((p2) => p2.def.category === 'corridor' && !p2.def.outdoor) || pairs.some((y) => y.parent.category === 'corridor');
-      viable = viable.filter((x) => x.child.coreIndex === undefined || x.parent.category === 'corridor' || !hallPending);
-      if (viable.length === 0) viable = pairs;
-      const pick = rng.weighted(viable, (x) => x.weight);
+      const pick = rng.weighted(pairs, (x) => x.weight);
       if (!pick) {
         const req = pending.find((i) => i.required);
         if (req) throw new RetryGeneration(`${levelLabel(lv)}: 必須モジュール "${req.def.id}" を動線規則で接続できません`);

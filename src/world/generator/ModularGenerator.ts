@@ -144,10 +144,6 @@ export class FallbackInfeasibleError extends DataError {
 
 // ---------------------------------------------------------------- メタデータ（検査用）
 
-/** 階段室の手すり壁: 開口・壁端から空ける余白(m)と、手すりとして成立する最小の長さ(m) */
-const STAIR_RAIL_END_PAD = 0.1;
-const STAIR_RAIL_MIN_LENGTH = 0.8;
-
 export interface ModularRoomMeta {
   moduleId: string;
   moduleDefId: string;
@@ -410,31 +406,6 @@ function compileLayout(ctx: CompileContext, rng: Rng, opts: CompileOptions): Mod
     }
   }
 
-  // ---- 吹き抜け階段: 階段室と廊下（ホール）の共有壁は、開口（アーチ・扉）以外を腰高の手すり壁にして、
-  //      廊下から階段が見通せるようにする（見通し・射線は通り、歩いては通れない。高さは落下防止壁と同じ）
-  const stairRails: { level: StoryLevel; opening: Opening }[] = [];
-  if (!opts.bare) {
-    for (const core of rooms.filter((r) => r.coreId !== undefined && !r.outdoor)) {
-      for (const hall of indoorOf(core.level)) {
-        if (hall.category !== 'corridor' || hall.coreId !== undefined) continue;
-        const sh = sharedEdge(core.rect, hall.rect);
-        if (!sh) continue;
-        let free: [number, number][] = [[sh.lo + t / 2 + STAIR_RAIL_END_PAD, sh.hi - t / 2 - STAIR_RAIL_END_PAD]];
-        for (const o of layout.openings) {
-          if (o.level !== core.level || o.axis !== sh.axis || Math.abs(o.c - sh.c) > EPS) continue;
-          free = subtractInterval(free, o.center - o.width / 2 - STAIR_RAIL_END_PAD, o.center + o.width / 2 + STAIR_RAIL_END_PAD);
-        }
-        for (const [lo, hi] of free) {
-          if (hi - lo < STAIR_RAIL_MIN_LENGTH) continue;
-          stairRails.push({
-            level: core.level,
-            opening: { axis: sh.axis, c: sh.c, center: round3((lo + hi) / 2), width: round3(hi - lo), window: { sill: tpl.parapetHeight, height: rise } },
-          });
-        }
-      }
-    }
-  }
-
   // ---- 壁（階層別。下に階がある階の壁は上階床上面まで、最上階は有効階高まで）
   const walls: BoxDef[] = [];
   for (const lv of levels) {
@@ -443,7 +414,6 @@ function compileLayout(ctx: CompileContext, rng: Rng, opts: CompileOptions): Mod
     const ops: Opening[] = [
       ...layout.openings.filter((o) => o.level === lv).map((o) => ({ axis: o.axis, c: o.c, center: o.center, width: o.width, lintelY: lintelOf(o) })),
       ...windowsCanon.filter((w) => w.level === lv).map((w) => w.opening),
-      ...stairRails.filter((r) => r.level === lv).map((r) => r.opening),
     ];
     const height = levels.includes((lv + 1) as StoryLevel) ? rise : clear;
     walls.push(...buildWalls(rects, ops, t, height, fy(lv)));
@@ -458,8 +428,23 @@ function compileLayout(ctx: CompileContext, rng: Rng, opts: CompileOptions): Mod
     guardWalls.push(b);
   };
   // 階段穴の非接続辺（SpatialSolver.stairHoleGuardRects と同一の矩形。doorBlocked・踊り場もこの矩形を避けている。BL-01）
+  // ただし、その階から上る段が隣のレーンにある（3 層の 1F: 地下からの穴の横を 1F→2F の段が上る）ときの中仕切り側は、
+  // 腰壁ではなく天井までの間仕切り壁にする。実際の折返し階段と同じく上下の段を壁で分け、地下から穴越しに上の段の側面
+  // （斜めの天井のように見える）が覗かないようにする
   for (const core of layout.stairCores) {
-    for (const h of core.holes) for (const gr of stairHoleGuardRects(h, core.inner, t)) guard(gr.x0, gr.z0, gr.x1, gr.z1, h.level);
+    for (const h of core.holes) {
+      const climbsHere = core.flights.some((f) => f.fromLevel === h.level);
+      for (const gr of stairHoleGuardRects(h, core.inner, t)) {
+        const midSide = gr.x0 >= core.laneMid.x0 - EPS && gr.x1 <= core.laneMid.x1 + EPS;
+        if (climbsHere && midSide) {
+          const b: BoxDef = { x: (gr.x0 + gr.x1) / 2, z: (gr.z0 + gr.z1) / 2, width: gr.x1 - gr.x0, depth: gr.z1 - gr.z0, height: levels.includes((h.level + 1) as StoryLevel) ? rise : clear };
+          if (fy(h.level) !== 0) b.y = fy(h.level);
+          walls.push(b);
+        } else {
+          guard(gr.x0, gr.z0, gr.x1, gr.z1, h.level);
+        }
+      }
+    }
   }
   for (const terr of rooms.filter((r) => r.outdoor && r.level > 0)) {
     // 2F 屋内室・吹き抜けと共有する辺は通常の壁があるので開口扱いで抜く

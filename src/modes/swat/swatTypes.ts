@@ -104,6 +104,12 @@ export const COVER_RANGE = 11;
 export const COVER_FOV_DEG = 120;
 export const COVER_NEAR = 1.5;
 export const GOAL_TIMEOUT_SEC = 30;
+/**
+ * 1 つのマスを目標にして歩いた累計秒（隊員・試行をまたいで合算）の上限。超えたら到達不能扱い（bad）。
+ * 追跡（hunt）などで目標を選び直すと goalTime は 0 に戻るため、家具の陰など見えにくいマスを何度も選び直して
+ * 同じ階に留まり続ける（他の階へ進まない）のを防ぐ
+ */
+export const CELL_PURSUE_LIMIT_SEC = 45;
 /** 掃討目標マスが歩行中に seen になっても、選択後この秒数未満 / 残距離この m 未満なら維持する（U ターン抑制） */
 export const GOAL_KEEP_SEC = 1.5;
 export const GOAL_KEEP_DIST = 2.0;
@@ -253,6 +259,8 @@ export interface CoverCell {
   seen: boolean;
   /** 到達できなかったマス（再捜索の周回までは対象にしない） */
   bad: boolean;
+  /** このマスを目標に歩いた累計秒（CELL_PURSUE_LIMIT_SEC を超えたら bad。再捜索の周回で 0 に戻す） */
+  pursued?: number;
   /** マスの位置で indoorRoomAt が返す部屋（重なり部屋では小さい方）。同室判定に使う */
   zone?: string | null;
 }

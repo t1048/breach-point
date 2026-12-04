@@ -890,8 +890,11 @@ export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
   }
 
   if (!covers.some((c) => c.prop === 'hbed') && motif.id === 'hospital') {
-    const room = rooms.find((r) => !r.outdoor && r !== toilet && Math.min(r.width, r.depth) >= 2.6);
-    if (room) placeSpec(covers, map, room, { prop: 'hbed', width: 2.0, depth: 1.3, height: 0.85, place: 'wall' }, rng, 1);
+    // 置けるまで候補室を順に試す（最初の候補室が扉・スポーン・他の家具で埋まっていても病床を欠かさない）
+    for (const room of rooms.filter((r) => !r.outdoor && r !== toilet && Math.min(r.width, r.depth) >= 2.6)) {
+      placeSpec(covers, map, room, { prop: 'hbed', width: 2.0, depth: 1.3, height: 0.85, place: 'wall' }, rng, 1);
+      if (covers.some((c) => c.prop === 'hbed')) break;
+    }
   }
   if (!covers.some((c) => c.prop === 'piano') && motif.id === 'clubhouse') {
     const room = hall ?? rooms.find((r) => !r.outdoor && Math.min(r.width, r.depth) >= 3);

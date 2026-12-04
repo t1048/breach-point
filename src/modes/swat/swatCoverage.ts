@@ -287,7 +287,10 @@ export class SwatCoverage {
     if (cell) return cell;
     // 全区画クリア: 再捜索
     const allCells = this.coverCells();
-    for (let i = 0; i < allCells.length; i++) allCells[i]!.seen = false;
+    for (let i = 0; i < allCells.length; i++) {
+      allCells[i]!.seen = false;
+      allCells[i]!.pursued = 0;
+    }
     this.cleared.clear();
     if (allCells.every((c) => c.bad)) for (let i = 0; i < allCells.length; i++) allCells[i]!.bad = false;
     const guess = this.rescanCd <= 0 ? this.intelGuess(h) : null;

@@ -60,6 +60,10 @@ const STAIR_APPROACH = 0.45;
 /** 階段の手すりの当たりの厚さ（m）と、段の上面からの高さ（m）。段の脇からの乗り降りを止める */
 const STAIR_RAIL_THICKNESS = 0.08;
 const STAIR_RAIL_HEIGHT = 0.9;
+/** 段の側桁: 板厚(m)、段鼻の線から上へ出す高さ(m)、段鼻の線から下へ垂らす高さ(m)（段の入隅 = 段鼻 - 蹴上げより下まで覆う） */
+const STRINGER_THICKNESS = 0.045;
+const STRINGER_LIP = 0.06;
+const STRINGER_DROP = 0.32;
 
 /** 壁面の向こう側を調べるときに面から離す距離（m）。壁厚の半分より小さい部屋の取りこぼしを防ぐ。 */
 const FACE_PROBE = 0.08;
@@ -812,6 +816,29 @@ export class WorldBuilder {
           post.name = 'rail-post';
           this.root.add(post);
         }
+      }
+      // 側桁（ささら桁）: 段の両脇に、段鼻の線に沿った斜めの板を張る。箱を積んだ段の側面のギザギザを隠し、
+      // 実際の箱型（側面が塞がった）階段の見た目にする。見た目だけでコライダは持たない（段・手すりのコライダはそのまま）
+      const slope = def.rise / def.run;
+      const along = railLength / Math.hypot(1, slope); // 段の中心線の水平長（最下段の中心 → 最上段の中心）
+      const ext = def.run / 2; // 下端は半段ぶり延ばして床に差し込む
+      const boardLen = Math.hypot(along + ext, (along + ext) * slope);
+      const boardH = STRINGER_DROP + STRINGER_LIP;
+      const boardGeo = new THREE.BoxGeometry(STRINGER_THICKNESS, boardH / Math.hypot(1, slope), boardLen);
+      // 段の中心線（段の上面中央）から段鼻の線までは rise / 2 上
+      const yOff = def.rise / 2 + (STRINGER_LIP - STRINGER_DROP) / 2;
+      const sx = low.x - fx * ext;
+      const sz = low.z - fz * ext;
+      const sy = low.y - ext * slope;
+      for (const side of [-1, 1]) {
+        const off = side * (def.width / 2 + STRINGER_THICKNESS / 2);
+        const ox = rx * off;
+        const oz = rz * off;
+        const board = new THREE.Mesh(boardGeo, wood);
+        board.position.set((sx + high.x) / 2 + ox, (sy + high.y) / 2 + yOff, (sz + high.z) / 2 + oz);
+        board.lookAt(high.x + ox, high.y + yOff, high.z + oz);
+        board.name = 'stair-stringer';
+        this.root.add(board);
       }
     }
     const reach = total / 2 + STAIR_APPROACH;

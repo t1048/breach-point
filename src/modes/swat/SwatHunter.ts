@@ -81,6 +81,7 @@ import {
   GOAL_KEEP_DIST,
   GOAL_KEEP_SEC,
   GOAL_TIMEOUT_SEC,
+  CELL_PURSUE_LIMIT_SEC,
   HEADING_MIN_SPEED,
   HEADING_TAU,
   HOSTILE_AIM_DEG,
@@ -1813,7 +1814,8 @@ export class SwatHunter implements HitTarget {
     this.goalTime += dt;
     const cell = this.goalCell!;
     const goal = { x: cell.x, y: cell.y, z: cell.z };
-    if (this.goalTime > GOAL_TIMEOUT_SEC) {
+    cell.pursued = (cell.pursued ?? 0) + dt;
+    if (this.goalTime > GOAL_TIMEOUT_SEC || cell.pursued > CELL_PURSUE_LIMIT_SEC) {
       this.team.markBad(cell);
       this.goalCell = null;
       return;
@@ -1893,7 +1895,8 @@ export class SwatHunter implements HitTarget {
     }
     this.goalTime += dt;
     const cell = this.goalCell;
-    if (this.goalTime > GOAL_TIMEOUT_SEC) {
+    cell.pursued = (cell.pursued ?? 0) + dt;
+    if (this.goalTime > GOAL_TIMEOUT_SEC || cell.pursued > CELL_PURSUE_LIMIT_SEC) {
       this.team.markBad(cell);
       this.goalCell = null;
       return true;

@@ -42,14 +42,14 @@
     }
   ],
   "stairCore": {
-    "flightWidth": 1.95,
-    "targetRise": 0.18,
-    "treadRun": 0.32,
-    "landingDepth": 2.8,
-    "laneGap": 0.32,
-    "hallSideWidth": 2.5,
+    "flightWidth": 1.4,
+    "targetRise": 0.175,
+    "treadRun": 0.29,
+    "landingDepth": 2.2,
+    "laneGap": 0.26,
+    "hallSideWidth": 1.85,
     "keepOutMargin": 1.0,
-    "count": { "min": 1, "max": 2 }
+    "count": { "min": 2, "max": 2 }
   },
   "site": {
     "rotationsAllowed": [0, 90, 180, 270],
@@ -73,7 +73,7 @@
       { "from": "entry", "to": "living_hub", "style": "door", "weight": 2.5 },
       { "from": "entry", "to": "study_office", "style": "door", "weight": 2.0 },
       { "from": "corridor", "to": "corridor", "style": "arch", "weight": 3.0 },
-      { "from": "corridor", "to": "stair_core", "style": "arch", "weight": 4.5 },
+      { "from": "corridor", "to": "stair_core", "style": "door", "weight": 4.5 },
       { "from": "corridor", "to": "living_hub", "style": "door", "weight": 3.5 },
       { "from": "corridor", "to": "study_office", "style": "door", "weight": 4.0 },
       { "from": "corridor", "to": "wing_private", "style": "door", "weight": 3.0 },
@@ -115,7 +115,7 @@
     "doubleWidth": 2.1,
     "maxAngle": 105,
     "margin": 0.25,
-    "swingClearance": 0.4,
+    "swingClearance": 0.8,
     "lockedChance": 0.28,
     "maxLocked": 4,
     "archWidth": 2.2,
