@@ -72,7 +72,7 @@
       { "from": "entry", "to": "living_hub", "style": "door", "weight": 2 },
       { "from": "entry", "to": "garage", "style": "door", "weight": 1 },
       { "from": "corridor", "to": "corridor", "style": "arch", "weight": 1.5 },
-      { "from": "corridor", "to": "stair_core", "style": "door", "weight": 4 },
+      { "from": "corridor", "to": "stair_core", "style": "arch", "weight": 4 },
       { "from": "corridor", "to": "living_hub", "style": "door", "weight": 3 },
       { "from": "corridor", "to": "wing_private", "style": "door", "weight": 4 },
       { "from": "corridor", "to": "study_office", "style": "door", "weight": 3 },

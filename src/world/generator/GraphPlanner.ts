@@ -314,6 +314,17 @@ export function planStoriesAndGraph(tpl: ModularGeneratorTemplate, profile: Stor
     add(d, lv, true);
   }
 
+  // 4b) 階段を上り下りした先は「廊下」から各室へ分岐する（階段室に直接部屋が付く間取りを避ける）。
+  //     非 1F 階に廊下系モジュールが無ければ 1 本足す（任意。接続できなければ落とす）
+  if (multi) {
+    for (const lv of levels) {
+      if (lv === 0 || insts.some((i) => i.level === lv && i.def.category === 'corridor')) continue;
+      const cands = tpl.modules.filter((d) => d.category === 'corridor' && levelAllowed(d, lv) && countOf(d) < d.maxCount);
+      const d = cands.length > 0 ? pickDef(cands) : undefined;
+      if (d && nonCoreCount() < MAX_PLANNED_MODULES) add(d, lv, false);
+    }
+  }
+
   const estArea = (i: Inst): number => (i.coreIndex !== undefined && core ? core.outerW * core.outerD : midArea(i.def));
   const indoorArea = (lv: StoryLevel, pred: (i: Inst) => boolean = () => true): number =>
     insts.filter((i) => i.level === lv && !i.def.outdoor && pred(i)).reduce((a, i) => a + estArea(i), 0);
@@ -413,6 +424,12 @@ export function planStoriesAndGraph(tpl: ModularGeneratorTemplate, profile: Stor
       }
       // 各コアに先に 1 つずつ子を付ける（2 コア時に片方のコアがその階で行き止まりにならないように）
       for (const root of rng.shuffle([...inTree])) {
+        // 階段を上がった先（下りた先）は廊下ホール: 開けたアーチで繋ぐ
+        const hall = pending.find((c) => c.def.category === 'corridor' && !c.def.outdoor);
+        if (hall && rules.rule(root.category, 'corridor')) {
+          take(hall, root.id, 'arch');
+          continue;
+        }
         const cands: { child: Inst; style: ModularEdgeStyle; weight: number }[] = [];
         for (const c of pending) {
           const r = rules.rule(root.category, c.def.category);
@@ -429,6 +446,8 @@ export function planStoriesAndGraph(tpl: ModularGeneratorTemplate, profile: Stor
       for (const c of pending) {
         for (const p of inTree) {
           if (p.def.private) continue; // private は葉に限定
+          // 非 1F 階: 廊下がある限り、一般室は階段室ではなく廊下に付ける（階段を上がったら廊下、その先に部屋）
+          if (lv !== 0 && p.coreIndex !== undefined && c.def.category !== 'corridor' && inTree.some((x) => x.category === 'corridor')) continue;
           // 屋外（中庭・テラス）は屋内室の親にしない。屋内室どうしが屋外を経由しないと行き来できない
           // （隣家に入るような）間取りを作らないため、屋外モジュールは屋内側の葉にする
           if (p.def.outdoor && !c.def.outdoor) continue;
