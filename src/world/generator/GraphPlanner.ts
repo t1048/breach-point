@@ -441,6 +441,7 @@ export function planStoriesAndGraph(tpl: ModularGeneratorTemplate, profile: Stor
       }
     }
     rng.shuffle(pending);
+    const isThreeLevelMid = lv === 0 && levels.includes(1) && levels.includes(-1);
     while (pending.length > 0) {
       const pairs: { child: Inst; parent: PlannedModule; style: ModularEdgeStyle; weight: number }[] = [];
       for (const c of pending) {
@@ -448,6 +449,8 @@ export function planStoriesAndGraph(tpl: ModularGeneratorTemplate, profile: Stor
           if (p.def.private) continue; // private は葉に限定
           // 非 1F 階: 廊下がある限り、一般室は階段室ではなく廊下に付ける（階段を上がったら廊下、その先に部屋）
           if (lv !== 0 && p.coreIndex !== undefined && c.def.category !== 'corridor' && inTree.some((x) => x.category === 'corridor')) continue;
+          // 3 層 1F の階段室は東西北が埋まり南辺に扉 1 枚しか置けないため、他に接続先がある間は子部屋を付けない
+          if (isThreeLevelMid && p.coreIndex !== undefined && inTree.some((x) => x.coreIndex === undefined && !x.def.private && !x.def.outdoor)) continue;
           // 屋外（中庭・テラス）は屋内室の親にしない。屋内室どうしが屋外を経由しないと行き来できない
           // （隣家に入るような）間取りを作らないため、屋外モジュールは屋内側の葉にする
           if (p.def.outdoor && !c.def.outdoor) continue;

@@ -821,22 +821,30 @@ export class WorldBuilder {
       // 実際の箱型（側面が塞がった）階段の見た目にする。見た目だけでコライダは持たない（段・手すりのコライダはそのまま）
       const slope = def.rise / def.run;
       const along = railLength / Math.hypot(1, slope); // 段の中心線の水平長（最下段の中心 → 最上段の中心）
-      const ext = def.run / 2; // 下端は半段ぶり延ばして床に差し込む
-      const boardLen = Math.hypot(along + ext, (along + ext) * slope);
+      const ext = def.run / 2; // 下端は床へ、上端は上階スラブまで半段ぶり延ばす
+      const boardLen = Math.hypot(along + 2 * ext, (along + 2 * ext) * slope);
       const boardH = STRINGER_DROP + STRINGER_LIP;
-      const boardGeo = new THREE.BoxGeometry(STRINGER_THICKNESS, boardH / Math.hypot(1, slope), boardLen);
+      const geoH = boardH / Math.hypot(1, slope);
       // 段の中心線（段の上面中央）から段鼻の線までは rise / 2 上
       const yOff = def.rise / 2 + (STRINGER_LIP - STRINGER_DROP) / 2;
       const sx = low.x - fx * ext;
       const sz = low.z - fz * ext;
       const sy = low.y - ext * slope;
+      const ex = high.x + fx * ext;
+      const ez = high.z + fz * ext;
+      const ey = high.y + ext * slope;
       for (const side of [-1, 1]) {
         const off = side * (def.width / 2 + STRINGER_THICKNESS / 2);
         const ox = rx * off;
         const oz = rz * off;
+        const bx = (sx + ex) / 2 + ox;
+        const by = (sy + ey) / 2 + yOff;
+        const bz = (sz + ez) / 2 + oz;
+        const boardGeo = new THREE.BoxGeometry(STRINGER_THICKNESS, geoH, boardLen);
+        alignBoxTexture(boardGeo, bx, by, bz, yaw);
         const board = new THREE.Mesh(boardGeo, wood);
-        board.position.set((sx + high.x) / 2 + ox, (sy + high.y) / 2 + yOff, (sz + high.z) / 2 + oz);
-        board.lookAt(high.x + ox, high.y + yOff, high.z + oz);
+        board.position.set(bx, by, bz);
+        board.lookAt(ex + ox, ey + yOff, ez + oz);
         board.name = 'stair-stringer';
         this.root.add(board);
       }
@@ -852,6 +860,7 @@ export class WorldBuilder {
       highY: high.y,
       baseY: base,
       topY: high.y,
+      width: def.width,
       approachLow: { x: def.x - fx * reach, z: def.z - fz * reach },
       approachHigh: { x: def.x + fx * reach, z: def.z + fz * reach },
     });

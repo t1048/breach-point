@@ -1089,8 +1089,8 @@ export class SwatTeam implements SwatTeamHost {
     this.coverage.markSeenAround(x, z, y, radius);
   }
 
-  markBad(c: CoverCell): void {
-    this.coverage.markBad(c);
+  markBad(c: CoverCell, by?: SwatHunter): void {
+    this.coverage.markBad(c, by);
   }
 
   pickCell(h: SwatHunter): CoverCell | null {
@@ -1101,7 +1101,7 @@ export class SwatTeam implements SwatTeamHost {
     return this.coverage.nextClearCell(h);
   }
 
-  markCleared(r: RoomDef, by: SwatHunter): void {
+  markCleared(r: RoomDef, by?: SwatHunter): void {
     if (this._breachIntel?.roomId === r.id) this._breachIntel = null;
     this.coverage.markCleared(r, by);
   }

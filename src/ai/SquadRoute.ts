@@ -16,18 +16,27 @@ export const STAIR_FLOOR_MATCH = 0.55;
 /** 階段退出点の既定許容半径（m）・高さ差（m） */
 const DEFAULT_STAIR_EXIT_RADIUS = 0.48;
 const STAIR_EXIT_Y = 0.16;
-/** 進捗判定の退出: 全長からの余裕（m）・退出側床高の許容差（m）・中心線からの横ずれ上限（m） */
+/** 進捗判定の退出: 全長からの余裕（m）・退出側床高の許容差（m） */
 const STAIR_EXIT_PROGRESS_EPS = 0.05;
 const STAIR_EXIT_Y_PROGRESS = 0.2;
-const STAIR_EXIT_LATERAL = 1.0;
-/** 目的地が階段の途中にあるとみなす条件: 中心線からの水平距離（m）・上下端からの高さ余裕（m） */
-const STAIR_DEST_LATERAL = 0.9;
+const DEFAULT_STAIR_WIDTH = 1.05;
+/** 目的地が階段の途中にあるとみなす条件: 上下端からの高さ余裕（m） */
 const STAIR_DEST_Y_MARGIN = 0.2;
 /** 途中到達: 進捗差（m）と足元高との差（m） */
 const STAIR_DEST_ARRIVE_ALONG = 0.3;
 const STAIR_DEST_ARRIVE_Y = 0.5;
-/** 段の上にいるとみなす中心線からの横距離（m）。階段幅の半分（約 0.93m）＋体の半径（0.3m）: 段の縁に足が掛かっている位置も含める */
-const STAIR_ON_FLIGHT_LATERAL = 1.25;
+/** 退出判定での中心線からの横ずれ上限（m）: 半幅 + 0.25m */
+export function stairExitLateral(s: StairMark): number {
+  return (s.width ?? DEFAULT_STAIR_WIDTH) / 2 + 0.25;
+}
+/** 途中目的地判定での中心線からの横ずれ上限（m）: 半幅 + 0.12m */
+export function stairDestLateral(s: StairMark): number {
+  return (s.width ?? DEFAULT_STAIR_WIDTH) / 2 + 0.12;
+}
+/** 段の上にいるとみなす中心線からの横距離（m）: 半幅 + 0.18m（外壁を越えた隣室を誤判定しない） */
+export function stairOnFlightLateral(s: StairMark): number {
+  return (s.width ?? DEFAULT_STAIR_WIDTH) / 2 + 0.18;
+}
 /**
  * 段の上での昇降再開を見送る、向かう側の床高との差（m）。呼び出し側（Squad / Suspect の移動）が
  * 「同じ階」とみなす高さ差（0.75m）と揃える: その範囲なら床の通常経路で降り切れる（昇り切れる）。
@@ -425,7 +434,7 @@ export function stairExitReached(
   const len = Math.hypot(vx, vz);
   if (len < 1e-6) return false;
   const along = ((px - a.x) * vx + (pz - a.z) * vz) / len;
-  return along >= len - STAIR_EXIT_PROGRESS_EPS && distToSegment(px, pz, a, e) <= STAIR_EXIT_LATERAL;
+  return along >= len - STAIR_EXIT_PROGRESS_EPS && distToSegment(px, pz, a, e) <= stairExitLateral(s);
 }
 
 export interface StairChoice {
@@ -558,7 +567,7 @@ export function findDestStair(stairs: readonly StairMark[], dest: { x: number; z
   for (const s of stairs) {
     if (!(dest.y > s.baseY + STAIR_DEST_Y_MARGIN && dest.y < s.topY - STAIR_DEST_Y_MARGIN)) continue;
     const d = distToSegment(dest.x, dest.z, s.approachLow, s.approachHigh);
-    if (d > STAIR_DEST_LATERAL || d >= bestDist) continue;
+    if (d > stairDestLateral(s) || d >= bestDist) continue;
     const vx = s.approachHigh.x - s.approachLow.x;
     const vz = s.approachHigh.z - s.approachLow.z;
     const len = Math.hypot(vx, vz);
@@ -640,7 +649,7 @@ export function stairRunPlan(inp: StairRunInput): StairRunPlan {
     if (
       footY > m.baseY + 0.1 &&
       footY < m.topY - 0.1 &&
-      distToSegment(px, pz, m.approachLow, m.approachHigh) <= STAIR_ON_FLIGHT_LATERAL &&
+      distToSegment(px, pz, m.approachLow, m.approachHigh) <= stairOnFlightLateral(m) &&
       Math.abs(dest.y - footY) > STAIR_DEST_Y_MARGIN &&
       Math.abs(footY - (dest.y > footY ? m.topY : m.baseY)) > STAIR_RESUME_END_EPS &&
       !(hit && Math.abs(dest.y - footY) <= STAIR_DEST_ARRIVE_Y)
@@ -657,7 +666,7 @@ export function stairRunPlan(inp: StairRunInput): StairRunPlan {
   const onFlight =
     footY > s.baseY + 0.1 &&
     footY < s.topY - 0.1 &&
-    distToSegment(px, pz, s.approachLow, s.approachHigh) <= STAIR_ON_FLIGHT_LATERAL;
+    distToSegment(px, pz, s.approachLow, s.approachHigh) <= stairOnFlightLateral(s);
   if (onFlight) return midRunPlan(hit, px, pz, footY, dest);
   const dLow = Math.abs(footY - s.baseY);
   const dHigh = Math.abs(footY - s.topY);
@@ -671,7 +680,7 @@ function midStairPlan(hit: StairDestHit, px: number, pz: number, footY: number, 
   if (Math.abs(footY - dest.y) > STAIR_DEST_ARRIVE_Y) return null;
   const s = hit.stair;
   // 中心線から離れた位置（踊り場の横・隣の部屋）では到達とみなさない
-  if (distToSegment(px, pz, s.approachLow, s.approachHigh) > STAIR_ON_FLIGHT_LATERAL) return null;
+  if (distToSegment(px, pz, s.approachLow, s.approachHigh) > stairOnFlightLateral(s)) return null;
   const vx = s.approachHigh.x - s.approachLow.x;
   const vz = s.approachHigh.z - s.approachLow.z;
   const along = ((px - s.approachLow.x) * vx + (pz - s.approachLow.z) * vz) / hit.len;

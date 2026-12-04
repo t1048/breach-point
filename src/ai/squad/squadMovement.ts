@@ -8,6 +8,7 @@ import {
   squadRoute,
   STAIR_FLOOR_MATCH,
   stairEntry,
+  stairOnFlightLateral,
   stairRunPlan,
   stairRunTarget,
 } from '../SquadRoute';
@@ -304,7 +305,7 @@ export function navigateTo(
     const entry = stairEntry(stair, up);
     const onFlight =
       (up ? body.footY > stair.baseY + 0.35 : body.footY < stair.topY - 0.35) &&
-      distToSegment(body.px, body.pz, stair.approachLow, stair.approachHigh) <= 1.0;
+      distToSegment(body.px, body.pz, stair.approachLow, stair.approachHigh) <= stairOnFlightLateral(stair);
     const entryClear =
       Math.hypot(body.px - entry.x, body.pz - entry.z) <= ctx.cfg.stairArrive &&
       pathSegmentClear(ctx.colliders, { x: body.px, z: body.pz }, entry, ctx.cfg.bodyRadius, body.footY, getPassable());
@@ -331,7 +332,8 @@ export function navigateTo(
       if (len > 1e-4 && distToEnd > 0.45) {
         const px = -dz / len;
         const pz = dx / len;
-        const clamped = Math.max(-0.24, Math.min(0.24, stairLateralOffset));
+        const maxLat = Math.min(0.24, Math.max(0, (runStair.width ?? 1.05) / 2 - ctx.cfg.bodyRadius - 0.06));
+        const clamped = Math.max(-maxLat, Math.min(maxLat, stairLateralOffset));
         target = { x: routeDest.x + px * clamped, z: routeDest.z + pz * clamped };
       }
     }

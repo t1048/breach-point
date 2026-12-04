@@ -255,7 +255,7 @@ export class SwatCoverage {
   }
 
   /** 部屋の全マスを確認し終えたら「クリア」を無線で報告する */
-  checkRoomClear(roomId: string, by: SwatHunter): void {
+  checkRoomClear(roomId: string, by?: SwatHunter): void {
     if (this.cleared.has(roomId)) return;
     this.coverCells();
     const mine = this.cellsByRoom.get(roomId);
@@ -274,8 +274,10 @@ export class SwatCoverage {
     }
   }
 
-  markBad(c: CoverCell): void {
+  markBad(c: CoverCell, by?: SwatHunter): void {
+    if (c.bad) return;
     c.bad = true;
+    this.checkRoomClear(c.room, by);
   }
 
   /**
@@ -285,14 +287,16 @@ export class SwatCoverage {
   pickCell(h: SwatHunter): CoverCell | null {
     let cell = this.nearestCell(h);
     if (cell) return cell;
-    // 全区画クリア: 再捜索
+    // 全区画クリア: 再捜索（bad マスと pursued もリセットして再捜索の対象に戻す）
     const allCells = this.coverCells();
     for (let i = 0; i < allCells.length; i++) {
-      allCells[i]!.seen = false;
-      allCells[i]!.pursued = 0;
+      const c = allCells[i]!;
+      c.seen = false;
+      c.bad = false;
+      c.pursued = 0;
+      c.pursuedAt = undefined;
     }
     this.cleared.clear();
-    if (allCells.every((c) => c.bad)) for (let i = 0; i < allCells.length; i++) allCells[i]!.bad = false;
     const guess = this.rescanCd <= 0 ? this.intelGuess(h) : null;
     if (guess) {
       this.rescanCd = 30;
@@ -437,7 +441,12 @@ export class SwatCoverage {
     if (free.length === 0) return;
     const cells = this.coverCells();
     if (level === 1) {
-      for (let i = 0; i < cells.length; i++) cells[i]!.bad = false;
+      for (let i = 0; i < cells.length; i++) {
+        const c = cells[i]!;
+        c.bad = false;
+        c.pursued = 0;
+        c.pursuedAt = undefined;
+      }
       for (const x of hs) x.resetPlanning();
       return;
     }
@@ -535,7 +544,7 @@ export class SwatCoverage {
     return best ? { x: best.x, y: best.floorY ?? 0, z: best.z } : null;
   }
 
-  markCleared(r: RoomDef, by: SwatHunter): void {
+  markCleared(r: RoomDef, by?: SwatHunter): void {
     this.sweptRooms.add(r.id);
     // 室内を見渡して誰もいなかった
     this.host.intel.reportEmpty(r.id);

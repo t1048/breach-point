@@ -261,6 +261,8 @@ export interface CoverCell {
   bad: boolean;
   /** このマスを目標に歩いた累計秒（CELL_PURSUE_LIMIT_SEC を超えたら bad。再捜索の周回で 0 に戻す） */
   pursued?: number;
+  /** 最後に pursued を加算したチーム時計（同一フレーム内の複数隊員による重複加算を防ぐ） */
+  pursuedAt?: number;
   /** マスの位置で indoorRoomAt が返す部屋（重なり部屋では小さい方）。同室判定に使う */
   zone?: string | null;
 }
@@ -443,7 +445,7 @@ export interface SwatTeamHost {
   markRoomAt(x: number, z: number, y: number): void;
   pickCell(h: SwatHunter): CoverCell | null;
   nextClearCell(h: SwatHunter): CoverCell | null;
-  markBad(c: CoverCell): void;
+  markBad(c: CoverCell, by?: SwatHunter): void;
   markSeenAround(x: number, z: number, y: number, radius: number): void;
   sameIndoorRoom(x: number, z: number, y: number, goal: Vec3): boolean;
   planRoute(from: Vec3, goal: Vec3, skip?: ReadonlySet<string>): RoutePlan;

@@ -14,6 +14,7 @@ import {
   STAIR_STACK,
   pickRadio,
 } from '../radioLines';
+import { hasThrowLineOfSight } from '../../weapons/Flashbang';
 import { pathSegmentClear, stairEntry, stairExit, stairFloorY } from '../SquadRoute';
 import { throwFlashbangAt } from './squadEntry';
 import { isStandable, navigateTo } from './squadMovement';
@@ -79,18 +80,21 @@ function pickSlots(
   n: number,
   y: number,
   from: XZ,
-  fallback: (i: number) => XZ,
+  fallback: (i: number, out: readonly XZ[]) => XZ,
 ): XZ[] {
   const out: XZ[] = [];
-  const taken = (p: XZ): boolean => out.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 0.6);
-  for (const c of cands) {
-    if (out.length >= n) break;
-    if (taken(c)) continue;
-    if (!isStandable(ctx, c.x, c.z, y)) continue;
-    if (!pathSegmentClear(ctx.colliders, from, c, ctx.cfg.bodyRadius * 0.8, y)) continue;
-    out.push(c);
-  }
-  for (let i = out.length; i < n; i++) out.push(fallback(i));
+  const pushPass = (minSep: number): void => {
+    for (const c of cands) {
+      if (out.length >= n) break;
+      if (out.some((q) => Math.hypot(q.x - c.x, q.z - c.z) < minSep)) continue;
+      if (!isStandable(ctx, c.x, c.z, y)) continue;
+      if (!pathSegmentClear(ctx.colliders, from, c, ctx.cfg.bodyRadius * 0.8, y)) continue;
+      out.push(c);
+    }
+  };
+  pushPass(0.6);
+  if (out.length < n) pushPass(0.42);
+  for (let i = out.length; i < n; i++) out.push(fallback(i, out));
   return out;
 }
 
@@ -105,6 +109,15 @@ export function computeStairStackSlots(ctx: SquadContext, s: StairMark, up: bool
   const pz = d.x;
   const y = stairFloorY(s, up);
   const cands: XZ[] = [{ x: e.x, z: e.z }];
+  // 狭い踊り場（奥行 1.9〜2.0m）に収まる近距離の縦列・小横オフセットを先に並べる
+  for (const back of [0.65, 1.15]) {
+    cands.push({ x: e.x - d.x * back, z: e.z - d.z * back });
+  }
+  for (const back of [0.35, 0.85, 1.35]) {
+    for (const side of [1, -1]) {
+      cands.push({ x: e.x - d.x * back + px * side * 0.52, z: e.z - d.z * back + pz * side * 0.52 });
+    }
+  }
   for (let i = 1; i <= 5; i++) {
     const back = 0.8 * i;
     cands.push({ x: e.x - d.x * back, z: e.z - d.z * back });
@@ -112,7 +125,10 @@ export function computeStairStackSlots(ctx: SquadContext, s: StairMark, up: bool
       cands.push({ x: e.x - d.x * (back - 0.4) + px * side * 0.7, z: e.z - d.z * (back - 0.4) + pz * side * 0.7 });
     }
   }
-  return pickSlots(ctx, cands, n, y, e, (i) => ({ x: e.x - d.x * 0.8 * i, z: e.z - d.z * 0.8 * i }));
+  return pickSlots(ctx, cands, n, y, e, (_i, out) => {
+    const last = out[out.length - 1];
+    return last ? { x: last.x, z: last.z } : { x: e.x, z: e.z };
+  });
 }
 
 /** 出口の確保位置（出口の先へ扇状に展開: 正面 → 左右 → 奥）。 */
@@ -219,9 +235,10 @@ export function stairClimbLook(s: StairMark, up: boolean, k: number, n: number, 
   };
 }
 
-/** 射線が被らないよう階段上で左右にずらす千鳥オフセット（m）。 */
-export function stairStaggerOffset(idx: number): number {
-  return idx % 2 === 0 ? 0.22 : -0.22;
+/** 射線が被らないよう階段上で左右にずらす千鳥オフセット（m）。階段幅と体の半径から手すり余裕内に収める。 */
+export function stairStaggerOffset(idx: number, stairWidth?: number, bodyRadius = 0.3): number {
+  const maxOff = Math.min(0.22, Math.max(0, (stairWidth ?? 1.05) / 2 - bodyRadius - 0.08));
+  return idx % 2 === 0 ? maxOff : -maxOff;
 }
 
 /** 階段の進入点→退出点の線分上での進み具合（m）。 */
@@ -296,6 +313,39 @@ function slotIndex(op: StairOp, ally: AllyUnit): number {
   return Math.max(0, op.members.indexOf(ally));
 }
 
+/** 3層1F仕切り壁や階段室壁で跳ね返らないよう、進入点寄りで出口方向へ直投視線が通る隊員と目標点を選ぶ。 */
+function selectStairFlashThrow(
+  ctx: SquadContext,
+  op: StairOp,
+  live: readonly AllyUnit[],
+): { thrower: AllyUnit; start: THREE.Vector3; goal: Vec3 } | null {
+  const e = stairEntry(op.stair, op.up);
+  const target = stairExit(op.stair, op.up);
+  const d = stairTravelDir(op.stair, op.up);
+  const exitY = stairExitFloorY(op.stair, op.up) + 0.08;
+  const distToEntry = (a: AllyUnit): number => Math.hypot(a.body.px - e.x, a.body.pz - e.z);
+  const candidates = [
+    ...live.filter((m) => !m.shielded).sort((a, b) => distToEntry(a) - distToEntry(b)),
+    ...live.filter((m) => m.shielded).sort((a, b) => distToEntry(a) - distToEntry(b)),
+  ];
+  const goals: Vec3[] = [
+    { x: target.x + d.x * 1.1, y: exitY, z: target.z + d.z * 1.1 },
+    { x: target.x + d.x * 0.45, y: exitY, z: target.z + d.z * 0.45 },
+  ];
+  for (const thrower of candidates) {
+    const eye = thrower.body.eye(flashStartTmp);
+    const start = new THREE.Vector3(eye.x + d.x * 0.25, eye.y, eye.z + d.z * 0.25);
+    if (!hasThrowLineOfSight(ctx.colliders, eye, start)) continue;
+    for (const goal of goals) {
+      const directAim: Vec3 = { x: goal.x, y: goal.y + 0.4, z: goal.z };
+      if (hasThrowLineOfSight(ctx.colliders, start, directAim)) {
+        return { thrower, start, goal };
+      }
+    }
+  }
+  return null;
+}
+
 /** グループ単位の段階遷移（1 フレーム 1 回）。 */
 function tickStairOp(ctx: SquadContext, op: StairOp, dt: number): void {
   if (op.tickedAt === ctx.simTime) return;
@@ -310,23 +360,16 @@ function tickStairOp(ctx: SquadContext, op: StairOp, dt: number): void {
     const ready = live.every((m) => m.phase === 'stair_stack' && m.settled);
     if (!ready && op.elapsed < STAIR_STACK_CAP_SEC) return;
     if (op.flash && ctx.flashesLeft > 0) {
-      const thrower = live.find((m) => !m.shielded) ?? live[0]!;
-      const target = stairExit(op.stair, op.up);
-      const d = stairTravelDir(op.stair, op.up);
-      const start = thrower.body.eye(flashStartTmp);
-      start.x += d.x * 0.25;
-      start.z += d.z * 0.25;
-      throwFlashbangAt(ctx, thrower, start, {
-        x: target.x + d.x * 1.1,
-        y: stairExitFloorY(op.stair, op.up) + 0.08,
-        z: target.z + d.z * 1.1,
-      });
-      const [ja, en] = pickRadio(HOT_STAIR_FLASH);
-      ctx.emitRadio(thrower, ja, en);
-      op.flashWait = Math.max(0.35, ctx.cfg.flashDelay) + STAIR_FLASH_SETTLE_SEC;
-      op.stage = 'flash';
-      op.stageT = 0;
-      return;
+      const plan = selectStairFlashThrow(ctx, op, live);
+      if (plan) {
+        throwFlashbangAt(ctx, plan.thrower, plan.start, plan.goal);
+        const [ja, en] = pickRadio(HOT_STAIR_FLASH);
+        ctx.emitRadio(plan.thrower, ja, en);
+        op.flashWait = Math.max(0.35, ctx.cfg.flashDelay) + STAIR_FLASH_SETTLE_SEC;
+        op.stage = 'flash';
+        op.stageT = 0;
+        return;
+      }
     }
     op.flash = false;
     startClimb(ctx, op, live);
@@ -490,7 +533,7 @@ function updateClimbStage(ctx: SquadContext, ally: AllyUnit, op: StairOp, dt: nu
     ally.activeStair = { id: s.id, up: op.up };
     ally.stairPick = null;
   }
-  navigateTo(ctx, ally, slot.x, slot.z, exitY, dt, true, false, null, speed, true, stairStaggerOffset(idx));
+  navigateTo(ctx, ally, slot.x, slot.z, exitY, dt, true, false, null, speed, true, stairStaggerOffset(idx, s.width, ctx.cfg.bodyRadius));
   // 昇降中も各自の担当セクターへ銃口を向ける（進行方向へは向けない）
   aimAtLook(ally, onExitFloor ? stairSectorLook(s, op.up, idx, n, true) : look, dt, Math.PI * 2.8);
   ally.progress = op.up ? t('階段を警戒前進（上り）', 'Clearing Stairs (Up)') : t('階段を警戒前進（下り）', 'Clearing Stairs (Down)');

@@ -1018,9 +1018,14 @@ export function buildSafeMinimalModularLayout(
     const dH = Math.max(Math.min(lo(hub.width), lo(hub.depth)), ceilTo(tpl.minCourtGap, s));
     const zh1 = -dE;
     const zh0 = -dE - dH;
-    const row: { def: ArchitecturalModuleDef; w: number; d: number; core?: boolean }[] = [];
+    const coreCount = multi && g ? Math.max(1, tpl.stairCore.count.min) : 0;
+    const row: { def: ArchitecturalModuleDef; w: number; d: number; coreIndex?: number }[] = [];
     for (let i = 0; i < nW; i++) row.push({ def: fb, w: fbSize.w, d: fbSize.d });
-    if (multi && g) row.push({ def: coreDef as ArchitecturalModuleDef, w: g.outerW, d: g.outerD, core: true });
+    if (multi && g) {
+      for (let k = 0; k < coreCount; k++) {
+        row.push({ def: coreDef as ArchitecturalModuleDef, w: g.outerW, d: g.outerD, coreIndex: k });
+      }
+    }
     for (const d of reqEast) row.push({ def: d, w: lo(d.width), d: lo(d.depth) });
     for (let i = 0; i < nE; i++) row.push({ def: fb, w: fbSize.w, d: fbSize.d });
     const rowW = row.reduce((a, x) => a + x.w, 0);
@@ -1035,7 +1040,7 @@ export function buildSafeMinimalModularLayout(
     specs.push({ id: hubId, def: hub, level: 0, rect: { x0: hx0, z0: zh0, x1: hx1, z1: zh1 } });
     edges.push({ a: FRONT_APPROACH_ID, b: entryId, style: 'exterior_door' }, { a: entryId, b: hubId, style: hubStyleEntry });
     let cx = hx0 + Math.floor((hubW - rowW) / 2 / s + 1e-9) * s;
-    let coreRect: Rect | null = null;
+    const coreRects: Rect[] = [];
     const westRow: Rect[] = [];
     for (const it of row) {
       const style = styleOf(hub, it.def);
@@ -1043,15 +1048,16 @@ export function buildSafeMinimalModularLayout(
       if (it.w < needLen(style) - EPS) return null;
       const rect: Rect = { x0: cx, z0: zh0 - it.d, x1: cx + it.w, z1: zh0 };
       cx += it.w;
-      if (it.core) {
-        coreRect = rect;
-        specs.push({ id: `core0_${levelLabel(0)}`, def: it.def, level: 0, rect, coreIndex: 0 });
-        edges.push({ a: hubId, b: `core0_${levelLabel(0)}`, style });
+      if (it.coreIndex !== undefined) {
+        const coreId = `core${it.coreIndex}_${levelLabel(0)}`;
+        coreRects.push(rect);
+        specs.push({ id: coreId, def: it.def, level: 0, rect, coreIndex: it.coreIndex });
+        edges.push({ a: hubId, b: coreId, style });
       } else {
         const id = newId(it.def, 0);
         specs.push({ id, def: it.def, level: 0, rect });
         edges.push({ a: hubId, b: id, style });
-        if (!coreRect && it.def === fb) westRow.push(rect);
+        if (coreRects.length === 0 && it.def === fb) westRow.push(rect);
       }
     }
     const rects1F = specs.filter((x) => x.level === 0).map((x) => x.rect);
@@ -1065,17 +1071,21 @@ export function buildSafeMinimalModularLayout(
     const westD = fbSize.d;
     const upperLevels = levels.filter((lv) => lv !== 0);
     for (const lv of upperLevels) {
-      if (!coreRect || !g) return null;
-      const core = coreRect;
-      const coreId = `core0_${levelLabel(lv)}`;
-      specs.push({ id: coreId, def: coreDef as ArchitecturalModuleDef, level: lv, rect: core, coreIndex: 0 });
-      edges.push({ a: `core0_${levelLabel(0)}`, b: coreId, style: 'stair' });
+      if (coreRects.length === 0 || !g) return null;
+      const coreIds: string[] = [];
+      let coresA = 0;
+      for (let k = 0; k < coreRects.length; k++) {
+        const coreId = `core${k}_${levelLabel(lv)}`;
+        coreIds.push(coreId);
+        specs.push({ id: coreId, def: coreDef as ArchitecturalModuleDef, level: lv, rect: coreRects[k]!, coreIndex: k });
+        edges.push({ a: `core${k}_${levelLabel(0)}`, b: coreId, style: 'stair' });
+        coresA += rectArea(coreRects[k]!);
+      }
       const ratio = lv === 1 ? profile.upperFloorRatio : profile.basementRatio;
       const base = lv === 1 ? S1F : I1F;
       if (!ratio || base <= EPS) return null;
-      const coreA = rectArea(core);
-      const maxWU = core.x0 - westX0;
-      const placedLv = tryUpper(lv, core, coreId, coreA, base, ratio, maxWU, westD, dH, zh0, hub);
+      const maxWU = coreRects[0]!.x0 - westX0;
+      const placedLv = tryUpper(lv, coreRects, coreIds, coresA, base, ratio, maxWU, westD, dH, zh0, hub);
       if (!placedLv) return null;
       specs.push(...placedLv.specs);
       edges.push(...placedLv.edges);
@@ -1086,9 +1096,9 @@ export function buildSafeMinimalModularLayout(
   /** 非 1F 階（コア＋corridor＋一般室、または コア＋一般室）を面積比が成立する幅で置く */
   function tryUpper(
     lv: StoryLevel,
-    core: Rect,
-    coreId: string,
-    coreA: number,
+    coreRects: Rect[],
+    coreIds: string[],
+    coresA: number,
     base: number,
     ratio: { min: number; max: number },
     maxWU: number,
@@ -1100,8 +1110,11 @@ export function buildSafeMinimalModularLayout(
     if (!(maxWU > EPS)) return null;
     const target = (ratio.min + ratio.max) / 2;
     const inRatio = (a: number): boolean => a / base >= ratio.min - EPS && a / base <= ratio.max + EPS;
-    const coreW = core.x1 - core.x0;
-    const uD = Math.min(westD, core.z1 - core.z0);
+    const firstCore = coreRects[0]!;
+    const lastCore = coreRects[coreRects.length - 1]!;
+    const coreW = firstCore.x1 - firstCore.x0;
+    const coresSpanW = lastCore.x1 - firstCore.x0;
+    const uD = Math.min(westD, firstCore.z1 - firstCore.z0);
     const pickWidth = (minW: number, areaOf: (w: number) => number): number | null => {
       let best: number | null = null;
       let bestDist = Infinity;
@@ -1124,33 +1137,35 @@ export function buildSafeMinimalModularLayout(
           const st = styleOf(corr, gen) as ModularEdgeStyle;
           const cs = styleOf(coreDefLocal, corr) as ModularEdgeStyle;
           if (coreW < needLen(cs) - EPS) continue;
-          const w = pickWidth(needLen(st), (ww) => coreA + (ww + coreW) * dH + ww * uD);
+          const w = pickWidth(needLen(st), (ww) => coresA + (ww + coresSpanW) * dH + ww * uD);
           if (w === null) continue;
           const corrId = `${corr.id}_${levelLabel(lv)}_0`;
           const genId = `${gen.id}_${levelLabel(lv)}_0`;
           return {
             specs: [
-              { id: corrId, def: corr, level: lv, rect: { x0: core.x0 - w, z0: zh0, x1: core.x1, z1: zh0 + dH } },
-              { id: genId, def: gen, level: lv, rect: { x0: core.x0 - w, z0: zh0 - uD, x1: core.x0, z1: zh0 } },
+              { id: corrId, def: corr, level: lv, rect: { x0: firstCore.x0 - w, z0: zh0, x1: lastCore.x1, z1: zh0 + dH } },
+              { id: genId, def: gen, level: lv, rect: { x0: firstCore.x0 - w, z0: zh0 - uD, x1: firstCore.x0, z1: zh0 } },
             ],
             edges: [
-              { a: coreId, b: corrId, style: cs },
+              ...coreIds.map((cid) => ({ a: cid, b: corrId, style: cs })),
               { a: corrId, b: genId, style: st },
             ],
           };
         }
       }
     }
-    // 戦略 B: コア西辺へ一般室を直結
-    for (const gen of generalFor(lv, coreDefLocal)) {
-      const st = styleOf(coreDefLocal, gen) as ModularEdgeStyle;
-      const w = pickWidth(needLen(st), (ww) => coreA + ww * uD);
-      if (w === null) continue;
-      const genId = `${gen.id}_${levelLabel(lv)}_0`;
-      return {
-        specs: [{ id: genId, def: gen, level: lv, rect: { x0: core.x0 - w, z0: zh0 - uD, x1: core.x0, z1: zh0 } }],
-        edges: [{ a: coreId, b: genId, style: st }],
-      };
+    // 戦略 B: コア西辺へ一般室を直結（単一コア時のみ。複数コアでは他コアが孤立する）
+    if (coreRects.length === 1) {
+      for (const gen of generalFor(lv, coreDefLocal)) {
+        const st = styleOf(coreDefLocal, gen) as ModularEdgeStyle;
+        const w = pickWidth(needLen(st), (ww) => coresA + ww * uD);
+        if (w === null) continue;
+        const genId = `${gen.id}_${levelLabel(lv)}_0`;
+        return {
+          specs: [{ id: genId, def: gen, level: lv, rect: { x0: firstCore.x0 - w, z0: zh0 - uD, x1: firstCore.x0, z1: zh0 } }],
+          edges: [{ a: coreIds[0]!, b: genId, style: st }],
+        };
+      }
     }
     return null;
   }
@@ -1209,44 +1224,54 @@ export function buildSafeMinimalModularLayout(
     // 階段コア
     const stairCores: PlacedStairCore[] = [];
     const stairLinks: StairLink[] = [];
-    const coreRoom = rooms.find((r) => r.coreId === 'core0');
-    let blockedOf = (_r: PlacedRoom): Rect[] | null => null;
-    if (coreRoom && g) {
-      const R = coreRoom.rect;
-      const parts = coreParts(R, g, rise);
-      const id = 'core0';
-      const flights: PlacedStairFlight[] = parts.flights.map((f) => ({
-        id: `${id}_${f.idSuffix}`,
-        def: { id: `${id}_${f.idSuffix}`, ...f.def },
-        fromLevel: f.fromLevel,
-        toLevel: f.toLevel,
-      }));
-      stairCores.push({
-        id,
-        coreIndex: 0,
-        rect: { ...R },
-        inner: parts.inner,
-        laneW: parts.laneW,
-        laneMid: parts.laneMid,
-        laneE: parts.laneE,
-        flights,
-        holes: parts.holes,
-        landings: parts.landings,
-        doorBlocked: parts.doorBlocked,
-        steps: g.steps,
-        rise: g.rise,
-        run: g.run,
-        deltaHole: g.deltaHole,
-        landingDepth: g.landingDepth,
-      });
-      for (const f of flights) {
-        const lower = `${id}_${levelLabel(f.fromLevel)}`;
-        const upper = `${id}_${levelLabel(f.toLevel)}`;
-        if (!roomById.has(lower) || !roomById.has(upper)) return null;
-        stairLinks.push({ coreId: id, flightId: f.id, lowerRoomId: lower, upperRoomId: upper });
+    const blockedByCore = new Map<string, PlacedStairCore['doorBlocked']>();
+    if (g) {
+      const seenCores = new Set<string>();
+      for (const r of rooms) {
+        if (!r.coreId || seenCores.has(r.coreId)) continue;
+        seenCores.add(r.coreId);
+        const id = r.coreId;
+        const coreIndex = Number(id.slice(4));
+        const R = r.rect;
+        const parts = coreParts(R, g, rise);
+        const flights: PlacedStairFlight[] = parts.flights.map((f) => ({
+          id: `${id}_${f.idSuffix}`,
+          def: { id: `${id}_${f.idSuffix}`, ...f.def },
+          fromLevel: f.fromLevel,
+          toLevel: f.toLevel,
+        }));
+        stairCores.push({
+          id,
+          coreIndex: Number.isFinite(coreIndex) ? coreIndex : stairCores.length,
+          rect: { ...R },
+          inner: parts.inner,
+          laneW: parts.laneW,
+          laneMid: parts.laneMid,
+          laneE: parts.laneE,
+          flights,
+          holes: parts.holes,
+          landings: parts.landings,
+          doorBlocked: parts.doorBlocked,
+          steps: g.steps,
+          rise: g.rise,
+          run: g.run,
+          deltaHole: g.deltaHole,
+          landingDepth: g.landingDepth,
+        });
+        blockedByCore.set(id, parts.doorBlocked);
+        for (const f of flights) {
+          const lower = `${id}_${levelLabel(f.fromLevel)}`;
+          const upper = `${id}_${levelLabel(f.toLevel)}`;
+          if (!roomById.has(lower) || !roomById.has(upper)) return null;
+          stairLinks.push({ coreId: id, flightId: f.id, lowerRoomId: lower, upperRoomId: upper });
+        }
       }
-      blockedOf = (r: PlacedRoom): Rect[] | null => (r.coreId ? parts.doorBlocked.filter((b) => b.level === r.level).map((b) => b.rect) : null);
     }
+    const blockedOf = (r: PlacedRoom): Rect[] | null => {
+      if (!r.coreId) return null;
+      const bl = blockedByCore.get(r.coreId);
+      return bl ? bl.filter((b) => b.level === r.level).map((b) => b.rect) : null;
+    };
     const accessDepth = tpl.door.width + t / 2;
 
     // 開口（木辺のみ。閉路は付けない）

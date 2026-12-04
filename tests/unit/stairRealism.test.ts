@@ -34,9 +34,14 @@ describe('階段の実寸・構成', () => {
       const tpl = load(c.id);
       let multiMaps = 0;
       let threeLevelCores = 0;
+      let fallbacks = 0;
       for (let seed = 1; seed <= SEEDS; seed++) {
         const { map, meta } = generateModularMapWithMeta(tpl, seed * 7919, c.id, 2.18);
-        if (meta.usedFallback || map.stairs.length === 0) continue;
+        if (meta.usedFallback) {
+          fallbacks++;
+          continue;
+        }
+        if (map.stairs.length === 0) continue;
         multiMaps++;
         for (const st of map.stairs) {
           expect(st.width, `${c.id} seed ${seed}: ${st.id} の幅`).toBeLessThanOrEqual(c.maxWidth);
@@ -63,6 +68,7 @@ describe('階段の実寸・構成', () => {
           expect(wall!.height, `${c.id} seed ${seed}: ${core} の仕切り壁が天井まで届かない`).toBeGreaterThan(2.5);
         }
       }
+      expect(fallbacks, `${c.id}: フォールバック率が高すぎる`).toBeLessThanOrEqual(Math.ceil(SEEDS * 0.1));
       expect(multiMaps).toBeGreaterThan(0);
       if (c.id !== 'house_compact') expect(threeLevelCores).toBeGreaterThan(0);
     });

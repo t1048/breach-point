@@ -1814,12 +1814,7 @@ export class SwatHunter implements HitTarget {
     this.goalTime += dt;
     const cell = this.goalCell!;
     const goal = { x: cell.x, y: cell.y, z: cell.z };
-    cell.pursued = (cell.pursued ?? 0) + dt;
-    if (this.goalTime > GOAL_TIMEOUT_SEC || cell.pursued > CELL_PURSUE_LIMIT_SEC) {
-      this.team.markBad(cell);
-      this.goalCell = null;
-      return;
-    }
+    if (this.advanceCellPursuit(cell, dt)) return;
     if (!this.sees && !this.pepperThreat) this.team.tryShootBarricade(this, dt);
     const route = this.team.routeFrom(
       this.body.px,
@@ -1847,7 +1842,7 @@ export class SwatHunter implements HitTarget {
     const blockedRoute = this.checkBlockedRoute(goal, dt);
     if (blockedRoute === true) return;
     if (blockedRoute === 'unreachable') {
-      this.team.markBad(cell);
+      this.team.markBad(cell, this);
       this.goalCell = null;
       return;
     }
@@ -1865,9 +1860,23 @@ export class SwatHunter implements HitTarget {
     } else if (res === 'blocked') {
       this.noteBlocked();
       if (this.tryBeginBreach(goal)) return;
-      this.team.markBad(cell);
+      this.team.markBad(cell, this);
       this.goalCell = null;
     }
+  }
+
+  /** 掃討目標マスの追跡経過を加算し、タイムアウトまたは累計上限超過なら到達不能として確定する。 */
+  private advanceCellPursuit(cell: CoverCell, dt: number): boolean {
+    if (!cell.seen && cell.pursuedAt !== this.team.clock) {
+      cell.pursued = (cell.pursued ?? 0) + dt;
+      cell.pursuedAt = this.team.clock;
+    }
+    if (this.goalTime > GOAL_TIMEOUT_SEC || (cell.pursued ?? 0) > CELL_PURSUE_LIMIT_SEC) {
+      this.team.markBad(cell, this);
+      this.goalCell = null;
+      return true;
+    }
+    return false;
   }
 
   /** 入った部屋に未確認マスが残っているあいだは、そのマスだけを歩き、扉は開けない。 */
@@ -1895,12 +1904,7 @@ export class SwatHunter implements HitTarget {
     }
     this.goalTime += dt;
     const cell = this.goalCell;
-    cell.pursued = (cell.pursued ?? 0) + dt;
-    if (this.goalTime > GOAL_TIMEOUT_SEC || cell.pursued > CELL_PURSUE_LIMIT_SEC) {
-      this.team.markBad(cell);
-      this.goalCell = null;
-      return true;
-    }
+    if (this.advanceCellPursuit(cell, dt)) return true;
     if (!this.sees && !this.pepperThreat) this.team.tryShootBarricade(this, dt);
     const goal = { x: cell.x, y: cell.y, z: cell.z };
     const res = this.nav.step(goal, this.combat.moveSpeed * SWEEP_SPEED, dt, {
@@ -1916,7 +1920,7 @@ export class SwatHunter implements HitTarget {
       this.goalCell = null;
     } else if (res === 'blocked') {
       this.noteBlocked();
-      this.team.markBad(cell);
+      this.team.markBad(cell, this);
       this.goalCell = null;
     }
     return true;

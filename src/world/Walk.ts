@@ -29,6 +29,8 @@ export interface StairMark {
   baseY: number;
   /** 上階の床高（= 最上段の上面高） */
   topY: number;
+  /** 階段の有効幅（m、未指定時は 1.05 として扱う） */
+  width?: number;
   /** 下端の手前 0.45m（下階床上の進入/退出点） */
   approachLow: { x: number; z: number };
   /** 上端の奥 0.45m（上階床上の進入/退出点） */

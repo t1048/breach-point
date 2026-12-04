@@ -249,4 +249,144 @@ describe('階段クリア（実機）', () => {
     expect(leadYawMax - leadYawMin).toBeGreaterThan(0.25);
     for (const a of h.squad.allies) expect(a.phase).toBe('stair_secure');
   });
+
+  it('下り方向の階段クリア: 上階から縦列で降り、下階の階段口を全員で確保（報告あり）', () => {
+    const { map, stair } = findHouseWithStair();
+    const dx = stair.highX - stair.lowX;
+    const dz = stair.highZ - stair.lowZ;
+    const len = Math.hypot(dx, dz);
+    const ux = dx / len;
+    const uz = dz / len;
+    const probe = createSquadHarness({ map, allies: [], entities: [] });
+    const spots: { x: number; z: number }[] = [];
+    for (const [fwd, sides] of [[1.4, [0]], [0.8, [0, 0.65, -0.65, 1.3, -1.3]], [1.4, [0.65, -0.65]]] as const) {
+      for (const side of sides) {
+        const x = stair.approachHigh.x + ux * fwd - uz * side;
+        const z = stair.approachHigh.z + uz * fwd + ux * side;
+        if (blockedAt(probe.colliders, x, z, 0.35, stair.topY)) continue;
+        if (spots.some((p) => Math.hypot(p.x - x, p.z - z) < 0.65)) continue;
+        spots.push({ x, z });
+      }
+    }
+    probe.dispose();
+    expect(spots.length).toBeGreaterThanOrEqual(3);
+
+    const pp = spots[0]!;
+    const h = createSquadHarness({
+      map,
+      allies: [1, 2].map((i) => ({
+        id: `ally_${i}`,
+        name: ['Miller', 'Vance'][i - 1]!,
+        x: spots[i]!.x,
+        y: stair.topY,
+        z: spots[i]!.z,
+        yaw: 0,
+      })),
+      entities: [],
+      playerPos: { x: pp.x, y: stair.topY, z: pp.z },
+    });
+    active.push(h);
+    const stairOnWorld = h.world.stairs.find((s) => s.id === stair.id)!;
+    h.doors.setAimedDoor(null);
+    h.player.aimAt({
+      x: (stairOnWorld.lowX + stairOnWorld.highX) / 2,
+      y: (stairOnWorld.baseY + stairOnWorld.topY) / 2 + 0.45,
+      z: (stairOnWorld.lowZ + stairOnWorld.highZ) / 2,
+    });
+    const ctx = h.squad.menu.resolveContext('gold');
+    expect(ctx.stairTarget?.up).toBe(false);
+    const radios: string[] = [];
+    h.bus.on('allyRadio', (e) => radios.push(e.text));
+
+    h.squad.executeOrder('stairClear', ctx);
+    for (let i = 0; i < 400; i++) {
+      h.step(0.1);
+      if (h.squad.allies.every((a) => a.phase === 'stair_secure')) break;
+    }
+
+    const baseY = stairExitFloorY(stairOnWorld, false);
+    for (const a of h.squad.allies) {
+      expect(a.phase).toBe('stair_secure');
+      expect(Math.abs(a.body.footY - baseY)).toBeLessThan(0.4);
+    }
+    h.step(3);
+    expect(radios.some((r) => /階段下クリア|下の階口クリア/.test(r)), radios.join(' / ')).toBe(true);
+  });
+
+  it('3層1Fの中仕切り壁あり・扉付き階段室でもスタックが壁外に出ず、フラッシュ跳ね返り自爆なく上り切る', () => {
+    let found: { map: MapData; stair: StairMark } | null = null;
+    for (let seed = 1; seed < 120; seed++) {
+      const map = generateRealMap('embassy', seed);
+      const probe = createSquadHarness({ map, allies: [], entities: [] });
+      const hasDown = probe.world.stairs.some((s) => s.id === 'core0_B1_1F');
+      const upStair = probe.world.stairs.find((s) => s.id === 'core0_1F_2F');
+      probe.dispose();
+      if (hasDown && upStair) {
+        found = { map, stair: upStair };
+        break;
+      }
+    }
+    expect(found).toBeTruthy();
+    const { map, stair } = found!;
+    const dx = stair.highX - stair.lowX;
+    const dz = stair.highZ - stair.lowZ;
+    const len = Math.hypot(dx, dz);
+    const ux = dx / len;
+    const uz = dz / len;
+    const probe = createSquadHarness({ map, allies: [], entities: [] });
+    const spots: { x: number; z: number }[] = [];
+    for (const [back, sides] of [[1.4, [0]], [0.8, [0, 0.65, -0.65, 1.3, -1.3]], [1.5, [0.65, -0.65]]] as const) {
+      for (const side of sides) {
+        const x = stair.approachLow.x - ux * back - uz * side;
+        const z = stair.approachLow.z - uz * back + ux * side;
+        if (blockedAt(probe.colliders, x, z, 0.35, 0)) continue;
+        if (spots.some((p) => Math.hypot(p.x - x, p.z - z) < 0.65)) continue;
+        spots.push({ x, z });
+      }
+    }
+    probe.dispose();
+    expect(spots.length).toBeGreaterThanOrEqual(3);
+
+    const pp = spots[0]!;
+    const h = createSquadHarness({
+      map,
+      allies: [1, 2].map((i) => ({
+        id: `ally_${i}`,
+        name: ['Miller', 'Vance'][i - 1]!,
+        x: spots[i]!.x,
+        y: 0,
+        z: spots[i]!.z,
+        yaw: 0,
+      })),
+      entities: [],
+      playerPos: { x: pp.x, y: 0, z: pp.z },
+    });
+    active.push(h);
+    const stairOnWorld = h.world.stairs.find((s) => s.id === stair.id)!;
+    h.doors.setAimedDoor(null);
+    h.player.aimAt({
+      x: (stairOnWorld.lowX + stairOnWorld.highX) / 2,
+      y: (stairOnWorld.baseY + stairOnWorld.topY) / 2 + 0.45,
+      z: (stairOnWorld.lowZ + stairOnWorld.highZ) / 2,
+    });
+    const ctx = h.squad.menu.resolveContext('gold');
+    const detonations: { x: number; y: number; z: number }[] = [];
+    h.bus.on('flashDetonated', (e) => detonations.push(e.pos));
+
+    h.squad.executeOrder('stairFlashClear', ctx);
+    for (let i = 0; i < 450; i++) {
+      h.step(0.1);
+      if (h.squad.allies.every((a) => a.phase === 'stair_secure')) break;
+    }
+
+    for (const a of h.squad.allies) {
+      expect(a.phase).toBe('stair_secure');
+      expect(Math.abs(a.body.footY - stairOnWorld.topY)).toBeLessThan(0.4);
+    }
+    // 投擲が行われた場合も、1F 進入点の手前（味方の目の前）で炸裂していないこと
+    for (const pos of detonations) {
+      const distFromEntry = Math.hypot(pos.x - stairOnWorld.approachLow.x, pos.z - stairOnWorld.approachLow.z);
+      expect(pos.y > 0.5 || distFromEntry > 1.2).toBe(true);
+    }
+  });
 });

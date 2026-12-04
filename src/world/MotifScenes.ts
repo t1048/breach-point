@@ -889,25 +889,36 @@ export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
     for (const room of rooms) if (room.outdoor) retile(floors, room, 'wood');
   }
 
-  if (!covers.some((c) => c.prop === 'hbed') && motif.id === 'hospital') {
-    // 置けるまで候補室を順に試す（最初の候補室が扉・スポーン・他の家具で埋まっていても病床を欠かさない）
-    for (const room of rooms.filter((r) => !r.outdoor && r !== toilet && Math.min(r.width, r.depth) >= 2.6)) {
-      placeSpec(covers, map, room, { prop: 'hbed', width: 2.0, depth: 1.3, height: 0.85, place: 'wall' }, rng, 1);
-      if (covers.some((c) => c.prop === 'hbed')) break;
+  const placeFallback = (prop: string, candidates: readonly RoomDef[], spec: Spec): void => {
+    if (covers.some((c) => c.prop === prop)) return;
+    // 置けるまで候補室を順に試す（最初の候補室が扉・スポーン・他の家具で埋まっていても必須家具を欠かさない）
+    for (const room of candidates) {
+      placeSpec(covers, map, room, spec, rng, 1);
+      if (covers.some((c) => c.prop === prop)) break;
     }
+  };
+
+  if (motif.id === 'hospital') {
+    placeFallback(
+      'hbed',
+      rooms.filter((r) => !r.outdoor && r !== toilet && Math.min(r.width, r.depth) >= 2.6),
+      { prop: 'hbed', width: 2.0, depth: 1.3, height: 0.85, place: 'wall' },
+    );
   }
-  if (!covers.some((c) => c.prop === 'piano') && motif.id === 'clubhouse') {
-    const room = hall ?? rooms.find((r) => !r.outdoor && Math.min(r.width, r.depth) >= 3);
-    if (room) placeSpec(covers, map, room, { prop: 'piano', width: 1.45, depth: 0.7, height: 1.28, place: 'wall' }, rng, 1);
+  if (motif.id === 'clubhouse') {
+    const rest = rooms.filter((r) => r !== hall && r !== toilet && !r.outdoor && !r.id.includes('stair') && Math.min(r.width, r.depth) >= 3);
+    placeFallback('piano', hall ? [hall, ...rest] : rest, { prop: 'piano', width: 1.45, depth: 0.7, height: 1.28, place: 'wall' });
   }
-  if (motif.id === 'embassy' && !covers.some((c) => c.prop === 'banquet_table')) {
-    const room = hall ?? rooms.find((r) => !r.outdoor && r !== toilet && Math.min(r.width, r.depth) >= 3);
-    if (room) placeSpec(covers, map, room, { prop: 'banquet_table', width: 2.2, depth: 0.95, height: 0.78, place: 'center' }, rng, 1);
+  if (motif.id === 'embassy') {
+    const rest = rooms.filter((r) => r !== hall && r !== toilet && !r.outdoor && !r.id.includes('stair') && Math.min(r.width, r.depth) >= 3);
+    placeFallback('banquet_table', hall ? [hall, ...rest] : rest, { prop: 'banquet_table', width: 2.2, depth: 0.95, height: 0.78, place: 'center' });
   }
-  if (motif.id === 'japanese_house' && !covers.some((c) => c.prop === 'bed')) {
-    const room = rooms.find((r) => !r.outdoor && r !== toilet && /bedroom|private/.test(r.id))
-      ?? rooms.find((r) => !r.outdoor && r !== toilet && Math.min(r.width, r.depth) >= 2.4);
-    if (room) placeSpec(covers, map, room, { prop: 'bed', width: 2.0, depth: 1.4, height: 0.6, place: 'wall' }, rng, 1);
+  if (motif.id === 'japanese_house') {
+    const bedrooms = rooms.filter((r) => !r.outdoor && r !== toilet && /bedroom|private/.test(r.id));
+    const others = rooms.filter(
+      (r) => !r.outdoor && r !== toilet && !/bedroom|private/.test(r.id) && !r.id.includes('stair') && Math.min(r.width, r.depth) >= 2.4,
+    );
+    placeFallback('bed', [...bedrooms, ...others], { prop: 'bed', width: 2.0, depth: 1.4, height: 0.6, place: 'wall' });
   }
 
   if (floors && hall) carveAtrium(rooms, floors, covers, map, hall);
