@@ -23,6 +23,7 @@ import {
   stepToward,
   type XZ,
 } from '../../ai/shared/SquadRoute';
+import type { StandoffView } from '../../ai/shared/Standoff';
 
 /** 戦闘系ステートが参照するプレイヤー情報（Perception の PerceptionTarget と構造互換） */
 export interface CombatTarget {
@@ -90,6 +91,8 @@ export interface CombatContext {
   ambushChanceMul?: () => number;
   /** ブービートラップが仕掛けられたドアか（容疑者は自分で仕掛けた罠を避ける） */
   isDoorTrapped?: (doorId: string) => boolean;
+  /** 籠城の膠着（屋内外をまたぐ視線では交戦を始めない）。未設定/null なら膠着なし */
+  standoff?: () => StandoffView | null;
 }
 
 const BODY_RADIUS = 0.3;

@@ -39,6 +39,7 @@ import type { Subtitle } from '../../../ui/Subtitle';
 import type { BarricadeInfo } from '../Fortify';
 import type { SwatHunter } from './SwatHunter';
 import type { RoutePlan } from './swatRoutePlanner';
+import type { StandoffView } from '../../../ai/shared/Standoff';
 
 /**
  * 容疑者モードの SWAT 戦闘パラメータ既定値（基準値は EnemySwatProfile.ts）。
@@ -257,6 +258,8 @@ export interface SwatSpawn {
 }
 
 export interface SwatTeamDeps {
+  /** 籠城の膠着（屋内外をまたぐ視線では交戦を始めない）。未設定/null なら膠着なし */
+  standoff?: () => StandoffView | null;
   hearing?: SwatHearingConfig;
   intel?: SwatIntelConfig;
   gear?: SquadInventoryConfig;

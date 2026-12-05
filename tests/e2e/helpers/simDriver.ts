@@ -226,6 +226,8 @@ export function createSwatHarness(opts: {
   /** 味方容疑者（SWAT の射撃対象）と、拘束対象（投降・拘束済み） */
   suspects?: SwatTeamDeps['suspects'];
   restrainables?: SwatTeamDeps['restrainables'];
+  /** 籠城の膠着（省略時は膠着なし） */
+  standoff?: SwatTeamDeps['standoff'];
 }): SwatHarness {
   const dom = installDomShim(opts.urlSearch ?? '');
   const bus = createGameEventBus();
@@ -274,6 +276,7 @@ export function createSwatHarness(opts: {
     tearGas,
     suspects: opts.suspects,
     restrainables: opts.restrainables,
+    standoff: opts.standoff,
   };
 
   const team = new SwatTeam(deps);

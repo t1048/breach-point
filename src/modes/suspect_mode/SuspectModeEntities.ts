@@ -19,6 +19,7 @@ import { Accomplice, type GasSample } from './Accomplice';
 import { AccomplicePerception } from './AccomplicePerception';
 import type { AllyTarget, CombatTarget } from './SuspectModeCombat';
 import { SuspectModeHostage } from './SuspectModeHostage';
+import type { StandoffView } from '../../ai/shared/Standoff';
 
 export interface GasField {
   exposureAt(pos: THREE.Vector3): number;
@@ -48,6 +49,7 @@ export class SuspectModeEntities {
   private disposed = false;
   private tearGas: GasField | null = null;
   private isDoorTrappedFn: ((doorId: string) => boolean) | null = null;
+  private standoff: StandoffView | null = null;
   private readonly gasProbe = new THREE.Vector3();
   private readonly chestTmp: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly recentGasClouds: { pos: Vec3; radius: number; remainingSec: number }[] = [];
@@ -93,6 +95,7 @@ export class SuspectModeEntities {
                 stairs: nav?.stairs,
                 rooms,
                 isDoorTrapped: (doorId) => this.isDoorTrappedFn?.(doorId) === true,
+                standoff: () => this.standoff,
               }
             : null,
           textures,
@@ -188,6 +191,11 @@ export class SuspectModeEntities {
 
   setTearGas(tg: GasField | null): void {
     this.tearGas = tg;
+  }
+
+  /** 籠城の膠着を接続（窓越しに見えただけでは撃ち始めない） */
+  attachStandoff(view: StandoffView | null): void {
+    this.standoff = view;
   }
 
   attachDarkness(d: DarknessView): void {

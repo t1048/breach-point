@@ -221,6 +221,7 @@ export class SwatTeam implements SwatTeamHost {
       stairs: d.stairs,
       rooms: d.rooms,
       allies: d.suspects,
+      standoff: () => d.standoff?.() ?? null,
     };
     this.combatCtx = ctx;
     this.intel = new SwatIntel(d.intel ?? DEFAULT_SWAT_INTEL, (pos) => this.coverage.indoorRoomAt(pos.x, pos.z, pos.y));

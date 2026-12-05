@@ -41,6 +41,9 @@ export type RoeViolationKind =
   | 'playerInjury'
   | 'civilianGassed';
 
+/** 籠城の膠着が破れたきっかけ（rules/Standoff.ts） */
+export type StandoffBreakReason = 'gunfire' | 'entry' | 'breach' | 'flash' | 'gas' | 'trap';
+
 export interface GameEvents {
   noise: { pos: Vec3; radius: number; kind: NoiseKind; source?: NoiseSource };
   warningCall: { pos: Vec3; dir: Vec3 };
@@ -104,6 +107,8 @@ export interface GameEvents {
   civilianGassed: { id: string };
   /** ドアのブービートラップが起爆した（SWAT モード） */
   doorTrapDetonated: { doorId: string; pos: Vec3 };
+  /** 籠城の膠着が破れた（窓越しの睨み合いから交戦に移った）。1 ミッションに 1 回だけ */
+  standoffBroken: { reason: StandoffBreakReason };
   /**
    * 人質処刑の脅迫（SWAT モード）。start=脅迫開始（カウントダウン開始）, prevented=阻止された, executed=処刑された。
    * pos は脅迫している容疑者の位置、roomId は人質のいる部屋（ミニマップ用）。

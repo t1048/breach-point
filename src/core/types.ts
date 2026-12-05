@@ -1931,6 +1931,21 @@ export interface SiegeConfig {
   ai: SiegeAiFatigue;
   /** 突入前交渉のルール（両モード共通） */
   negotiation: SiegeNegotiationConfig;
+  /** 突入開始時の膠着（窓越しに見えても撃ち始めない。両モード共通） */
+  standoff: SiegeStandoffConfig;
+}
+
+/**
+ * 突入開始時の膠着（siege.json の standoff）。何時間も睨み合った双方は、窓越しに相手が見えただけでは撃たない。
+ * 誰かの発砲・ドア破り・閃光弾・催涙ガス・トラップ起爆・SWAT の建物進入で膠着が破れる（rules/Standoff.ts）。
+ */
+export interface SiegeStandoffConfig {
+  /** false なら膠着なし（開始直後から従来どおり交戦する） */
+  enabled: boolean;
+  /** 窓越しに相手を見た容疑者が窓から身を引く距離(m) */
+  shyRetreatM: number;
+  /** 身を引いたまま相手を睨み続ける秒数 */
+  shyHoldSec: number;
 }
 
 /**
