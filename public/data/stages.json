@@ -37,8 +37,8 @@
       "id": "random_embassy",
       "name": "ランダムマップ 大",
       "size": "大",
-      "tagline": "大使館・銀行本店・美術館・研究所・大統領専用機ほか",
-      "description": "大規模な施設。大使館・銀行の本店・病院・オフィスビル・データセンター・美術館・研究所・倉庫などの複合施設のほか、ハイジャックされた駐機中の大統領専用機（最大3デッキ・タラップ突入）になることもある。多数の標的を制圧する長丁場。",
+      "tagline": "大使館・銀行本店・美術館・研究所・大統領専用機・貨物船ほか",
+      "description": "大規模な施設。大使館・銀行の本店・病院・オフィスビル・データセンター・美術館・研究所・倉庫などの複合施設のほか、ハイジャックされた駐機中の大統領専用機（最大3デッキ・タラップ突入）や、岸壁に係留された貨物船（3層・タラップ突入・両舷の側廊から挟撃）になることもある。多数の標的を制圧する長丁場。",
       "generator": "embassy",
       "threat": { "ambushChanceMul": 1.6, "unscoutedReactionMul": 1.2, "trapBonus": 2 },
       "variants": [
@@ -47,7 +47,8 @@
           "weight": 5,
           "motifs": { "embassy": 4, "hospital": 3, "office": 3, "bank": 3, "warehouse": 2, "clubhouse": 1, "residence": 1, "datacenter": 3, "museum": 3, "biolab": 3 }
         },
-        { "generator": "air_force_one", "weight": 1 }
+        { "generator": "air_force_one", "weight": 1 },
+        { "generator": "cargo_ship", "weight": 1 }
       ]
     }
   ]

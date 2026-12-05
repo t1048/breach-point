@@ -41,8 +41,8 @@ const STAGE_EN: Record<string, { name: string; size: string; tagline: string; de
   random_embassy: {
     name: 'Large',
     size: 'Large',
-    tagline: 'Embassies, bank HQs, museums, research labs, presidential jet and more',
-    description: 'A large facility — embassy, bank headquarters, hospital, office tower, data center, art museum, research lab or warehouse compound — or a hijacked presidential jumbo jet parked on the apron (up to 3 decks, airstair breach).',
+    tagline: 'Embassies, bank HQs, museums, labs, presidential jet, cargo ship and more',
+    description: 'A large facility — embassy, bank headquarters, hospital, office tower, data center, art museum, research lab or warehouse compound — a hijacked presidential jumbo jet parked on the apron (up to 3 decks, airstair breach), or a cargo ship moored at the pier (3 decks, gangway breach, pincer entry from both side decks).',
   },
 };
 
@@ -536,6 +536,11 @@ const ROOM_NAME_EN: Record<string, string> = {
   '左舷ウィング': 'Port Bridge Wing',
   '船内階段': 'Ship Stairs',
   'タラップ': 'Gangway',
+  '居住区ロビー': 'Accommodation Lobby',
+  '居住区通路': 'Accommodation Passage',
+  '船用品庫': 'Ship Stores',
+  '一等航海士室': "Chief Mate's Cabin",
+  '機関長室': "Chief Engineer's Cabin",
   // Embassy
   '大広間': 'Grand Hall',
   'レセプションホール': 'Reception Hall',

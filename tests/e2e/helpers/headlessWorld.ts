@@ -41,7 +41,7 @@ export function loadWeaponsData(): WeaponDef[] {
   return cachedWeapons;
 }
 
-export type GeneratorName = 'house_compact' | 'house' | 'embassy' | 'air_force_one' | 'supermarket';
+export type GeneratorName = 'house_compact' | 'house' | 'embassy' | 'air_force_one' | 'supermarket' | 'cargo_ship';
 
 export function loadGeneratorTemplate(name: GeneratorName): GeneratorTemplate {
   const filePath = path.join(DATA_DIR, 'generators', `${name}.json`);

@@ -5,6 +5,7 @@ import { generateAircraft } from './AircraftGenerator';
 import { generateHouse } from './HouseGenerator';
 import { generateModularMap } from './ModularGenerator';
 import { generateSupermarket } from './SupermarketGenerator';
+import { generateCargoShip } from './CargoShipGenerator';
 import { normalizeSeed } from './Rng';
 
 export { normalizeSeed, randomSeed } from './Rng';
@@ -104,6 +105,18 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
     }
     const freezerClause = freezers > 0 ? '横断通路の冷凍ケースと' : '';
     return `長時間の籠城が終盤を迎えたスーパーマーケット事案。背の高い陳列棚が平行に並ぶ売場では${freezerClause}棚の列端が死角になる。正面の風除室か裏手の搬入ドックから踏み込み、売場から${backZones}まで確実にクリアリングせよ。`;
+  }
+
+  if (map.motif === 'cargo_ship') {
+    const containers = map.covers.filter((c) => c.prop === 'container' && (c.y ?? 0) > 0.5).length;
+    const cabins = indoorRooms.filter((r) => /船室|船長室/.test(r.name)).length;
+    const bridgeZones = joinZones([hasRoom(/操舵室/) && '操舵室', hasRoom(/海図室/) && '海図室', hasRoom(/通信室/) && '通信室']);
+    const cargoClause = containers > 0 ? `コンテナ${containers}基が並ぶ貨物甲板` : '貨物甲板';
+    if (variant === 0) {
+      return `岸壁に係留された貨物船で立てこもりが始まってから6時間が経過した。岸壁の封鎖は完了し、船内の乗組員も容疑者も疲弊している。タラップから${cargoClause}へ上がり、甲板階の水密扉か両舷の外階段から居住区の側廊へ回り込んで挟撃せよ。最上層の${bridgeZones}まで3層の船内を順にクリアリングすること。`;
+    }
+    const cabinClause = cabins > 0 ? `${cabins}室の船室が並ぶ` : '';
+    return `長時間の籠城が終盤を迎えた貨物船事案。${cabinClause}居住区の中央通路は狭く、水密扉の向こうは死角が多い。両舷の側廊から同時に踏み込み、船内階段を上がって${bridgeZones}を制圧し、乗組員を全員確保せよ。`;
   }
 
   const hasBasement = indoorRooms.some((r) => (r.floorY ?? 0) < -0.5);
@@ -367,6 +380,12 @@ export function generateMap(
       throw new Error(`[generator:${template.id}] type "supermarket" の生成には doors.json の扉高 (doorLeafHeight) が必要です`);
     }
     return reconcileBriefingSummary(generateSupermarket(template, normSeed, mapId, doorLeafHeight));
+  }
+  if (template.type === 'cargo_ship') {
+    if (doorLeafHeight === undefined) {
+      throw new Error(`[generator:${template.id}] type "cargo_ship" の生成には doors.json の扉高 (doorLeafHeight) が必要です`);
+    }
+    return reconcileBriefingSummary(generateCargoShip(template, normSeed, mapId, doorLeafHeight));
   }
   const raw = (() => {
     switch (template.type) {

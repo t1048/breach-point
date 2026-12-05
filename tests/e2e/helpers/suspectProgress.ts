@@ -11,7 +11,7 @@ import { createSwatHarness, type SwatHarness } from './simDriver';
  * 受け身の容疑者が、突入地点から最も遠い（扉でしか出入りできない）部屋に籠もり、
  * その部屋の扉をすべて施錠した状態で、SWAT が（ブリーチして）部屋を順に掃討し辿り着けるかを固定 dt で回す。
  */
-export type Tpl = 'house_compact' | 'house' | 'embassy' | 'air_force_one' | 'supermarket';
+export type Tpl = 'house_compact' | 'house' | 'embassy' | 'air_force_one' | 'supermarket' | 'cargo_ship';
 
 /** 決定論的なシード。単層 / B1 / 2F / 3 層・階段コア 1〜2 基を各ジェネレータで混ぜてある */
 export const CASES: Record<Tpl, number[]> = {
@@ -20,9 +20,10 @@ export const CASES: Record<Tpl, number[]> = {
   embassy: [2, 4, 9, 12, 5, 10, 24, 33],
   air_force_one: [1, 2, 3, 4],
   supermarket: [1, 2, 3, 4],
+  cargo_ship: [1, 2, 3, 4],
 };
 /** 容疑者の部屋に辿り着く（または視認する）までの許容秒数。小は 150 秒、中（最大 3 層）は 185 秒、大使館は 200 秒、専用機は 220 秒 */
-export const CONTACT_LIMIT: Record<Tpl, number> = { house_compact: 150, house: 185, embassy: 200, air_force_one: 220, supermarket: 185 };
+export const CONTACT_LIMIT: Record<Tpl, number> = { house_compact: 150, house: 185, embassy: 200, air_force_one: 220, supermarket: 185, cargo_ship: 220 };
 export const HOLD_SEC = 240;
 export const DT = 0.05;
 /** 交戦・ブリーチ・突入手順の最中を除いて、進捗（確認済みマス・クリア部屋・解錠ドア）が止まってよい上限 */

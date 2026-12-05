@@ -1,0 +1,674 @@
+{
+  "type": "cargo_ship",
+  "id": "cargo_ship",
+  "name": "貨物船",
+  "summaries": [
+    "岸壁に係留された貨物船で立てこもりが始まってから6時間が経過した。タラップから貨物甲板へ上がり、甲板階の水密扉と両舷の側廊から3層の船内を制圧せよ。",
+    "長時間の籠城が終盤を迎えた貨物船事案。狭い船内通路と水密扉の死角に警戒しつつ、船橋まで乗組員を確保せよ。"
+  ],
+  "wallThickness": 0.2,
+  "slabThickness": 0.2,
+  "snap": 0.25,
+  "maxAttempts": 40,
+  "stairs": {
+    "steps": 15,
+    "rise": 0.2,
+    "run": 0.27,
+    "width": 1.1,
+    "gangwayWidth": 1.4,
+    "landing": 2.2,
+    "railHeight": 1.05
+  },
+  "ceilingHeight": 2.8,
+  "hull": {
+    "beam": {
+      "min": 12,
+      "max": 15
+    },
+    "cargoLength": {
+      "min": 20,
+      "max": 28
+    }
+  },
+  "superstructure": {
+    "corridorDepth": {
+      "min": 2.25,
+      "max": 2.75
+    },
+    "promenadeWidth": {
+      "min": 2.0,
+      "max": 2.5
+    },
+    "lobbyDepth": {
+      "min": 2.75,
+      "max": 3.25
+    },
+    "passageWidth": 2.4,
+    "cabinsPerSide": {
+      "min": 2,
+      "max": 3
+    },
+    "cabinLength": {
+      "min": 3.25,
+      "max": 4.25
+    },
+    "wheelhouseDepth": {
+      "min": 3.75,
+      "max": 4.75
+    }
+  },
+  "names": {
+    "pier": "岸壁",
+    "cargoDeck": "貨物甲板",
+    "corridor": "船内通路",
+    "lobby": "居住区ロビー",
+    "passage": "居住区通路",
+    "promenadeStarboard": "右舷側廊",
+    "promenadePort": "左舷側廊",
+    "wingStarboard": "右舷ウィング",
+    "wingPort": "左舷ウィング",
+    "stairLanding": "船内階段"
+  },
+  "deckRooms": {
+    "count": {
+      "min": 3,
+      "max": 4
+    },
+    "defs": [
+      {
+        "id": "engine_control",
+        "name": "機関制御室",
+        "width": {
+          "min": 3,
+          "max": 6
+        },
+        "spawnWeight": 1.6,
+        "floorMaterial": "metal",
+        "weight": 2,
+        "minCount": 1,
+        "maxCount": 1,
+        "furniture": [
+          {
+            "id": "console_bank",
+            "width": 2.2,
+            "depth": 0.8,
+            "height": 1.2,
+            "place": "wall",
+            "chance": 1,
+            "count": {
+              "min": 1,
+              "max": 1
+            }
+          },
+          {
+            "id": "metal_rack",
+            "width": 1.8,
+            "depth": 0.6,
+            "height": 2.0,
+            "place": "wall",
+            "chance": 0.7,
+            "count": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        ]
+      },
+      {
+        "id": "galley",
+        "name": "調理室",
+        "width": {
+          "min": 3,
+          "max": 5
+        },
+        "spawnWeight": 1.4,
+        "floorMaterial": "tile",
+        "weight": 2,
+        "minCount": 1,
+        "maxCount": 1,
+        "furniture": [
+          {
+            "id": "kitchen_counter",
+            "width": 1.9,
+            "depth": 0.75,
+            "height": 0.92,
+            "place": "wall",
+            "chance": 1,
+            "count": {
+              "min": 1,
+              "max": 2
+            }
+          },
+          {
+            "id": "fridge",
+            "width": 0.9,
+            "depth": 0.75,
+            "height": 1.9,
+            "place": "wall",
+            "chance": 0.8,
+            "count": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        ]
+      },
+      {
+        "id": "mess",
+        "name": "乗組員食堂",
+        "width": {
+          "min": 4,
+          "max": 6
+        },
+        "spawnWeight": 1.8,
+        "floorMaterial": "tile",
+        "weight": 2,
+        "minCount": 0,
+        "maxCount": 1,
+        "furniture": [
+          {
+            "id": "dining_table",
+            "width": 2.0,
+            "depth": 1.0,
+            "height": 0.76,
+            "place": "center",
+            "chance": 1,
+            "count": {
+              "min": 1,
+              "max": 2
+            }
+          },
+          {
+            "id": "sideboard",
+            "width": 1.6,
+            "depth": 0.5,
+            "height": 0.9,
+            "place": "wall",
+            "chance": 0.6,
+            "count": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        ]
+      },
+      {
+        "id": "ship_toilet",
+        "name": "船内トイレ",
+        "width": {
+          "min": 2.6,
+          "max": 3
+        },
+        "spawnWeight": 0.6,
+        "floorMaterial": "tile",
+        "weight": 1,
+        "minCount": 0,
+        "maxCount": 1,
+        "furniture": [
+          {
+            "id": "toilet",
+            "width": 0.5,
+            "depth": 0.7,
+            "height": 0.8,
+            "place": "wall",
+            "chance": 1,
+            "count": {
+              "min": 1,
+              "max": 1
+            }
+          },
+          {
+            "id": "sink",
+            "width": 0.6,
+            "depth": 0.45,
+            "height": 0.9,
+            "place": "wall",
+            "chance": 0.9,
+            "count": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        ]
+      },
+      {
+        "id": "ship_store",
+        "name": "船用品庫",
+        "width": {
+          "min": 3,
+          "max": 5
+        },
+        "spawnWeight": 1.2,
+        "floorMaterial": "metal",
+        "weight": 1.5,
+        "minCount": 0,
+        "maxCount": 1,
+        "furniture": [
+          {
+            "id": "metal_rack",
+            "width": 1.8,
+            "depth": 0.6,
+            "height": 2.0,
+            "place": "wall",
+            "chance": 1,
+            "count": {
+              "min": 1,
+              "max": 2
+            }
+          },
+          {
+            "id": "crates",
+            "width": 1.0,
+            "depth": 0.8,
+            "height": 1.0,
+            "place": "corner",
+            "chance": 0.8,
+            "count": {
+              "min": 1,
+              "max": 2
+            }
+          },
+          {
+            "id": "drums",
+            "width": 1.2,
+            "depth": 0.6,
+            "height": 1.0,
+            "place": "corner",
+            "chance": 0.5,
+            "count": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "cabins": [
+    {
+      "id": "crew_cabin",
+      "name": "船室",
+      "width": {
+        "min": 3,
+        "max": 5
+      },
+      "spawnWeight": 1.5,
+      "floorMaterial": "carpet",
+      "weight": 3,
+      "minCount": 0,
+      "maxCount": 4,
+      "furniture": [
+        {
+          "id": "ship_bunk",
+          "width": 2.0,
+          "depth": 0.95,
+          "height": 1.7,
+          "place": "wall",
+          "chance": 1,
+          "count": {
+            "min": 1,
+            "max": 1
+          }
+        },
+        {
+          "id": "gear_locker",
+          "width": 0.9,
+          "depth": 0.6,
+          "height": 1.9,
+          "place": "wall",
+          "chance": 0.8,
+          "count": {
+            "min": 1,
+            "max": 1
+          }
+        },
+        {
+          "id": "desk",
+          "width": 1.1,
+          "depth": 0.6,
+          "height": 0.75,
+          "place": "wall",
+          "chance": 0.5,
+          "count": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "captain_cabin",
+      "name": "船長室",
+      "width": {
+        "min": 3,
+        "max": 5
+      },
+      "spawnWeight": 1.8,
+      "floorMaterial": "carpet",
+      "weight": 1,
+      "minCount": 1,
+      "maxCount": 1,
+      "furniture": [
+        {
+          "id": "bed",
+          "width": 2.0,
+          "depth": 1.4,
+          "height": 0.55,
+          "place": "wall",
+          "chance": 1,
+          "count": {
+            "min": 1,
+            "max": 1
+          }
+        },
+        {
+          "id": "exec_desk",
+          "width": 1.6,
+          "depth": 0.8,
+          "height": 0.78,
+          "place": "wall",
+          "chance": 1,
+          "count": {
+            "min": 1,
+            "max": 1
+          }
+        },
+        {
+          "id": "bookshelf",
+          "width": 1.2,
+          "depth": 0.4,
+          "height": 1.9,
+          "place": "wall",
+          "chance": 0.6,
+          "count": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "officer_cabin",
+      "name": "一等航海士室",
+      "width": {
+        "min": 3,
+        "max": 5
+      },
+      "spawnWeight": 1.6,
+      "floorMaterial": "carpet",
+      "weight": 1,
+      "minCount": 0,
+      "maxCount": 1,
+      "furniture": [
+        {
+          "id": "ship_bunk",
+          "width": 2.0,
+          "depth": 0.95,
+          "height": 1.7,
+          "place": "wall",
+          "chance": 1,
+          "count": {
+            "min": 1,
+            "max": 1
+          }
+        },
+        {
+          "id": "desk",
+          "width": 1.1,
+          "depth": 0.6,
+          "height": 0.75,
+          "place": "wall",
+          "chance": 1,
+          "count": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "chief_engineer_cabin",
+      "name": "機関長室",
+      "width": {
+        "min": 3,
+        "max": 5
+      },
+      "spawnWeight": 1.6,
+      "floorMaterial": "carpet",
+      "weight": 1,
+      "minCount": 0,
+      "maxCount": 1,
+      "furniture": [
+        {
+          "id": "ship_bunk",
+          "width": 2.0,
+          "depth": 0.95,
+          "height": 1.7,
+          "place": "wall",
+          "chance": 1,
+          "count": {
+            "min": 1,
+            "max": 1
+          }
+        },
+        {
+          "id": "file_cabinet",
+          "width": 1.0,
+          "depth": 0.5,
+          "height": 1.4,
+          "place": "wall",
+          "chance": 0.7,
+          "count": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      ]
+    }
+  ],
+  "bridge": {
+    "wheelhouse": {
+      "id": "wheelhouse",
+      "name": "操舵室",
+      "width": {
+        "min": 3,
+        "max": 8
+      },
+      "spawnWeight": 2.2,
+      "floorMaterial": "metal",
+      "weight": 1,
+      "minCount": 0,
+      "maxCount": 1,
+      "furniture": [
+        {
+          "id": "console",
+          "width": 1.6,
+          "depth": 0.7,
+          "height": 1.1,
+          "place": "wall",
+          "chance": 0.8,
+          "count": {
+            "min": 1,
+            "max": 2
+          }
+        },
+        {
+          "id": "chair",
+          "width": 0.6,
+          "depth": 0.6,
+          "height": 1.0,
+          "place": "center",
+          "chance": 0.6,
+          "count": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      ]
+    },
+    "starboard": {
+      "id": "chart_room",
+      "name": "海図室",
+      "width": {
+        "min": 2.4,
+        "max": 6
+      },
+      "spawnWeight": 1.4,
+      "floorMaterial": "metal",
+      "weight": 1,
+      "minCount": 0,
+      "maxCount": 1,
+      "furniture": [
+        {
+          "id": "table",
+          "width": 1.4,
+          "depth": 1.0,
+          "height": 0.9,
+          "place": "center",
+          "chance": 1,
+          "count": {
+            "min": 1,
+            "max": 1
+          }
+        },
+        {
+          "id": "file_cabinet",
+          "width": 1.0,
+          "depth": 0.5,
+          "height": 1.4,
+          "place": "wall",
+          "chance": 0.7,
+          "count": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      ]
+    },
+    "port": {
+      "id": "radio_room",
+      "name": "通信室",
+      "width": {
+        "min": 2.4,
+        "max": 6
+      },
+      "spawnWeight": 1.4,
+      "floorMaterial": "metal",
+      "weight": 1,
+      "minCount": 0,
+      "maxCount": 1,
+      "furniture": [
+        {
+          "id": "comm_desk",
+          "width": 1.6,
+          "depth": 0.8,
+          "height": 1.0,
+          "place": "wall",
+          "chance": 1,
+          "count": {
+            "min": 1,
+            "max": 1
+          }
+        },
+        {
+          "id": "server_rack",
+          "width": 0.8,
+          "depth": 1.0,
+          "height": 2.0,
+          "place": "wall",
+          "chance": 0.5,
+          "count": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      ]
+    }
+  },
+  "cargo": {
+    "containers": {
+      "min": 4,
+      "max": 7
+    },
+    "container": {
+      "width": 6.1,
+      "depth": 2.44,
+      "height": 2.6
+    },
+    "aisle": 1.5
+  },
+  "pier": {
+    "depth": 16,
+    "containers": {
+      "min": 1,
+      "max": 3
+    },
+    "bollards": {
+      "min": 2,
+      "max": 4
+    }
+  },
+  "window": {
+    "width": 1.0,
+    "height": 0.9,
+    "sill": 1.1,
+    "spacing": 2.2
+  },
+  "site": {
+    "rotationsAllowed": [
+      0,
+      90,
+      180,
+      270
+    ],
+    "mirrorAllowed": true,
+    "margin": 3,
+    "spawnSetback": 8,
+    "allyLateralOffset": 1.15,
+    "allyBackOffset": 0.6,
+    "approachName": "岸壁"
+  },
+  "door": {
+    "width": 1.2,
+    "maxAngle": 105,
+    "margin": 0.2,
+    "swingClearance": 0.35,
+    "lockedChance": 0.3,
+    "maxLocked": 2
+  },
+  "furnitureGap": 0.6,
+  "wallClearance": 0.6,
+  "entities": {
+    "suspects": {
+      "min": 3,
+      "max": 6
+    },
+    "civilians": {
+      "min": 3,
+      "max": 6
+    },
+    "suspectProfiles": [
+      {
+        "profile": "armed_militant",
+        "weight": 3,
+        "max": 6
+      },
+      {
+        "profile": "nervous_robber",
+        "weight": 2,
+        "max": 6
+      },
+      {
+        "profile": "hardcore_leader",
+        "weight": 1,
+        "max": 1
+      }
+    ],
+    "civilianProfile": "frightened_civilian",
+    "minSpawnDistance": 10,
+    "hostagePairChance": 0.5,
+    "clearance": 0.45,
+    "briefingUncertainty": 2,
+    "minEntitySeparation": 1.0
+  }
+}
