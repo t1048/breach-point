@@ -75,23 +75,25 @@ describe('motif dressing quality floor', () => {
     }
   });
 
-  it('gives each facility motif its signature layout on a mid-size building', () => {
-    const want: Partial<Record<MotifId, string>> = {
-      office: 'cubicle_row',
-      warehouse: 'pallet_rack',
-      hospital: 'chair_row',
-      bank: 'teller',
-      clubhouse: 'pool_table',
-      datacenter: 'server_rack',
-      diner: 'booth_seat',
-    };
-    for (const [motif, prop] of Object.entries(want) as [MotifId, string][]) {
+  const signatureLayouts: [MotifId, string][] = [
+    ['office', 'cubicle_row'],
+    ['warehouse', 'pallet_rack'],
+    ['hospital', 'chair_row'],
+    ['bank', 'teller'],
+    ['clubhouse', 'pool_table'],
+    ['datacenter', 'server_rack'],
+    ['diner', 'booth_seat'],
+  ];
+
+  it.each(signatureLayouts)(
+    'gives %s motif its signature layout (%s) on a mid-size building',
+    (motif, prop) => {
       let hits = 0;
       const seeds = [101, 202, 303, 404, 505, 606];
       for (const seed of seeds) if (mapFor('house', motif, seed).covers.some((c) => c.prop === prop)) hits++;
       expect(hits, `${motif}:${prop}`).toBeGreaterThanOrEqual(seeds.length / 2);
-    }
-  });
+    },
+  );
 
   it('keeps row furniture off doorways', () => {
     const rowProps = new Set(['server_rack', 'pallet_rack', 'cubicle_row', 'chair_row']);
