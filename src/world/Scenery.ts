@@ -14,6 +14,10 @@ export const SCENERY_PROPS: ReadonlySet<string> = new Set([
   'pallet', 'container', 'crates', 'toilet', 'sink', 'stall', 'rail', 'wardrobe', 'fridge', 'bathtub',
   'counter', 'tv_board', 'lamp', 'engawa', 'post', 'planter', 'island', 'banquet_table', 'dining_table', 'conf_table',
   'booth_seat', 'kitchen_counter', 'order_counter', 'server_rack', 'noc_console', 'cooling_unit',
+  'car', 'suv', 'patrol_car', 'shoe_cabinet', 'sideboard', 'credence', 'console', 'safe', 'bookshelf', 'file_cabinet',
+  'pillar_display', 'waiting_bench', 'chair_row', 'gear_locker', 'barrier', 'console_bank', 'exec_desk', 'comm_desk',
+  'podium', 'security_desk', 'coffee_table', 'vanity', 'cubicle_row', 'pallet_rack', 'teller_line', 'nurse_station',
+  'pool_table', 'forklift', 'drums', 'jet_engine',
 ]);
 
 type Builder = (g: THREE.Group, def: BoxDef, mat: SceneMat) => void;
@@ -443,8 +447,8 @@ function lamp(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
  */
 function booth_seat(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
-  const vinyl = mat('fabric', 0xffffff);
-  const cushion = mat('linen', 0xd8d0c4);
+  const vinyl = mat('fabric', 0xa83c34);
+  const cushion = mat('fabric', 0xc8584c);
   const frame = mat('wood', 0x6a4a32);
   const top = mat('marble', 0xe2dcd0);
   const chrome = mat('metal', 0xc8ccd0);
@@ -497,7 +501,7 @@ function order_counter(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   const top = mat('marble', 0xe2dcd0);
   const steel = mat('metal', 0xc4c8cc);
   const dark = mat('metal', 0x2e3238);
-  const red = mat('linen', 0xc8443a);
+  const red = mat('fabric', 0xc8443a);
   box(g, front, w * 0.98, h * 0.88, d * 0.86, 0, h * 0.44, 0);
   box(g, red, w * 0.98, h * 0.1, 0.02, 0, h * 0.7, d * 0.44);
   box(g, steel, w * 0.98, 0.04, 0.03, 0, h * 0.08, d * 0.44);
@@ -586,7 +590,506 @@ function cooling_unit(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   }
   box(g, dark, w * 0.3, h * 0.12, 0.02, w * 0.25, h * 0.84, d / 2 + 0.005);
   box(g, panel, w * 0.2, h * 0.06, 0.01, w * 0.25, h * 0.85, d / 2 + 0.017);
-  box(g, mat('linen', 0xd8b830), w * 0.16, 0.05, 0.012, -w * 0.3, h * 0.86, d / 2 + 0.008);
+  box(g, mat('fabric', 0xd8b830), w * 0.16, 0.05, 0.012, -w * 0.3, h * 0.86, d / 2 + 0.008);
+}
+
+// ---------------------------------------------------------------- 既存テンプレート家具（以前は素の箱で描いていたもの）
+
+/** 乗用車・SUV・パトカー。ローカル X が車長。車輪・窓・灯火を部品で描く。 */
+function vehicle(kind: 'car' | 'suv' | 'patrol'): Builder {
+  return (g, def, mat) => {
+    const { width: w, height: h, depth: d } = def;
+    const paint = kind === 'patrol' ? mat('metal', 0x1e2228) : kind === 'suv' ? mat('metal', 0x4a5560) : mat('metal', 0x8a3a34);
+    const white = mat('metal', 0xd8dcde);
+    const glass = mat('glass', 0x6a7c8c, 0.75);
+    const tire = mat('metal', 0x1c1c1e);
+    const rim = mat('metal', 0x9aa0a6);
+    const trim = mat('metal', 0x2a2e34);
+    const bodyH = h * (kind === 'suv' ? 0.5 : 0.44);
+    const clear = h * 0.16;
+    box(g, paint, w * 0.98, bodyH, d * 0.96, 0, clear + bodyH / 2, 0);
+    if (kind === 'patrol') box(g, white, w * 0.5, bodyH * 0.7, d * 0.97, -w * 0.02, clear + bodyH * 0.45, 0);
+    // キャビン（前後で長さを変える）
+    const cabL = w * (kind === 'suv' ? 0.62 : 0.5);
+    const cabH = h - clear - bodyH - 0.02;
+    const cabX = kind === 'suv' ? -w * 0.08 : -w * 0.04;
+    box(g, paint, cabL, cabH * 0.16, d * 0.84, cabX, h - cabH * 0.08, 0);
+    box(g, glass, cabL * 0.96, cabH * 0.84, d * 0.86, cabX, clear + bodyH + cabH * 0.42, 0);
+    for (const s of [-1, 1]) box(g, trim, 0.05, cabH * 0.84, d * 0.87, cabX + s * cabL * 0.12, clear + bodyH + cabH * 0.42, 0);
+    // 車輪
+    const r = Math.min(clear * 1.9, h * 0.24);
+    for (const x of [-w * 0.32, w * 0.32]) {
+      for (const z of [-1, 1]) {
+        cyl(g, tire, r, 0.22, x, r, z * (d / 2 - 0.1), 'z');
+        cyl(g, rim, r * 0.55, 0.23, x, r, z * (d / 2 - 0.1), 'z');
+      }
+    }
+    // 灯火とバンパー
+    box(g, trim, 0.06, bodyH * 0.3, d * 0.94, w / 2 - 0.02, clear + bodyH * 0.2, 0);
+    box(g, trim, 0.06, bodyH * 0.3, d * 0.94, -w / 2 + 0.02, clear + bodyH * 0.2, 0);
+    for (const z of [-d * 0.34, d * 0.34]) {
+      box(g, mat('glass', 0xf0ecd8, 0.9), 0.03, bodyH * 0.18, d * 0.16, w / 2 - 0.005, clear + bodyH * 0.65, z);
+      box(g, mat('glass', 0xc83a30, 0.9), 0.03, bodyH * 0.18, d * 0.16, -w / 2 + 0.005, clear + bodyH * 0.65, z);
+    }
+    if (kind === 'patrol') {
+      box(g, trim, cabL * 0.36, 0.06, d * 0.6, cabX, h + 0.01, 0);
+      box(g, mat('glass', 0xc83a30, 0.85), cabL * 0.16, 0.07, d * 0.26, cabX, h + 0.05, -d * 0.16);
+      box(g, mat('glass', 0x3a5ac8, 0.85), cabL * 0.16, 0.07, d * 0.26, cabX, h + 0.05, d * 0.16);
+    }
+  };
+}
+
+/** 扉付きの収納（下駄箱・サイドボード・クレデンザ）。doors 枚の扉と取っ手。 */
+function cabinet(doors: number, legs: boolean, top: number): Builder {
+  return (g, def, mat) => {
+    const { width: w, height: h, depth: d } = def;
+    const wood = mat('wood', 0xffffff);
+    const face = mat('wood', 0xc8a878);
+    const pull = mat('metal', 0xb8a070);
+    const legH = legs ? Math.min(0.14, h * 0.15) : 0.04;
+    box(g, wood, w, h - legH, d * 0.94, 0, legH + (h - legH) / 2, -d * 0.03);
+    box(g, mat('wood', top), w * 1.02, 0.035, d, 0, h - 0.017, 0);
+    const n = Math.max(1, doors);
+    const dw = (w * 0.94) / n;
+    for (let i = 0; i < n; i++) {
+      const x = -w * 0.47 + dw * (i + 0.5);
+      box(g, face, dw - 0.02, (h - legH) * 0.82, 0.02, x, legH + (h - legH) * 0.47, d / 2 - 0.02);
+      box(g, pull, 0.02, 0.1, 0.025, x + (i % 2 === 0 ? dw * 0.36 : -dw * 0.36), legH + (h - legH) * 0.6, d / 2);
+    }
+    if (legs) {
+      for (const x of [-1, 1]) for (const z of [-1, 1]) box(g, mat('wood', 0x4a3428), 0.05, legH, 0.05, x * (w / 2 - 0.06), legH / 2, z * (d / 2 - 0.06));
+    } else {
+      box(g, mat('wood', 0x4a3428), w * 0.98, legH, d * 0.9, 0, legH / 2, -d * 0.05);
+    }
+  };
+}
+
+/** 玄関脇のコンソール台。引き出しと花瓶。 */
+function consoleTable(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const wood = mat('wood', 0xffffff);
+  box(g, wood, w, 0.04, d, 0, h - 0.02, 0);
+  box(g, wood, w * 0.92, h * 0.16, d * 0.86, 0, h * 0.86, 0);
+  box(g, mat('metal', 0xb8a070), 0.08, 0.02, 0.02, 0, h * 0.86, d * 0.44);
+  for (const x of [-1, 1]) for (const z of [-1, 1]) box(g, wood, 0.045, h * 0.8, 0.045, x * (w / 2 - 0.05), h * 0.4, z * (d / 2 - 0.05));
+  box(g, wood, w * 0.86, 0.025, d * 0.8, 0, h * 0.16, 0);
+  cyl(g, mat('plaster', 0x5a7a8a), 0.06, 0.2, w * 0.28, h + 0.1, 0);
+}
+
+/** 金庫。厚い扉・ダイヤル・ハンドル・蝶番。 */
+function safeBox(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const body = mat('metal', 0x4e565e);
+  const door = mat('metal', 0x5e666e);
+  const brass = mat('metal', 0xb8a070);
+  box(g, body, w, h * 0.94, d * 0.9, 0, h * 0.5, -d * 0.04);
+  box(g, mat('metal', 0x30363c), w * 1.02, h * 0.05, d, 0, h * 0.025, 0);
+  box(g, door, w * 0.82, h * 0.8, 0.05, 0, h * 0.5, d / 2 - 0.02);
+  cyl(g, brass, 0.08, 0.04, w * 0.12, h * 0.58, d / 2 + 0.01, 'z');
+  box(g, brass, 0.2, 0.03, 0.03, w * 0.12, h * 0.42, d / 2 + 0.02);
+  for (const y of [0.25, 0.75]) box(g, body, 0.05, 0.12, 0.06, -w * 0.42, h * y, d / 2);
+}
+
+/** 本棚。棚板ごとに色違いの本を並べる。 */
+function bookshelf(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const wood = mat('wood', 0xffffff);
+  const covers = [0x7a3a32, 0x3a5a6a, 0x5a6a3a, 0x8a7448, 0x4a4058].map((c) => mat('fabric', c));
+  box(g, wood, 0.04, h, d, -w / 2 + 0.02, h / 2, 0);
+  box(g, wood, 0.04, h, d, w / 2 - 0.02, h / 2, 0);
+  box(g, wood, w, 0.02, d, 0, h / 2, -d / 2 + 0.01);
+  const shelves = 5;
+  for (let i = 0; i <= shelves; i++) box(g, wood, w - 0.06, 0.03, d * 0.96, 0, (h * i) / shelves + (i === shelves ? -0.015 : 0.015), 0);
+  for (let i = 0; i < shelves; i++) {
+    const y0 = (h * i) / shelves + 0.03;
+    const sh = h / shelves - 0.06;
+    let x = -w / 2 + 0.06;
+    let k = i * 3;
+    while (x < w / 2 - 0.14) {
+      const bw = 0.04 + ((k * 7) % 5) * 0.012;
+      const bh = sh * (0.68 + ((k * 3) % 4) * 0.07);
+      box(g, covers[k % covers.length]!, bw, bh, d * 0.7, x + bw / 2, y0 + bh / 2, d * 0.08);
+      x += bw + 0.006;
+      k++;
+      if (k % 9 === 0) x += 0.12;
+    }
+  }
+}
+
+/** スチール書類キャビネット（4 段）を幅に応じて並べる。 */
+function fileCabinet(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const steel = mat('metal', 0x9aa2a8);
+  const dark = mat('metal', 0x50565c);
+  const units = Math.max(1, Math.round(w / 0.47));
+  const uw = w / units;
+  const drawers = h > 1.4 ? 4 : 3;
+  for (let i = 0; i < units; i++) {
+    const x = -w / 2 + uw * (i + 0.5);
+    box(g, steel, uw - 0.012, h, d * 0.96, x, h / 2, -d * 0.02);
+    for (let k = 0; k < drawers; k++) {
+      const y = (h * (k + 0.5)) / drawers;
+      box(g, steel, uw * 0.9, h / drawers - 0.03, 0.02, x, y, d / 2 - 0.01);
+      box(g, dark, uw * 0.3, 0.025, 0.025, x, y + h / drawers * 0.22, d / 2 + 0.005);
+      box(g, mat('plaster', 0xe2ddd0), uw * 0.22, 0.04, 0.005, x, y - 0.02, d / 2 + 0.002);
+    }
+  }
+}
+
+/** 展示台。台座＋ガラスケース＋中の展示物。 */
+function pillarDisplay(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const stone = mat('marble', 0xffffff);
+  const brass = mat('metal', 0xb8a070);
+  const baseH = h * 0.66;
+  box(g, stone, w * 0.86, baseH, d * 0.86, 0, baseH / 2, 0);
+  box(g, stone, w, 0.05, d, 0, 0.025, 0);
+  box(g, brass, w * 0.9, 0.03, d * 0.9, 0, baseH + 0.015, 0);
+  box(g, mat('glass', 0xdde8ee, 0.32), w * 0.8, h - baseH - 0.04, d * 0.8, 0, baseH + (h - baseH) / 2, 0);
+  box(g, brass, w * 0.82, 0.02, d * 0.82, 0, h - 0.01, 0);
+  cyl(g, mat('plaster', 0x8a6a4a), Math.min(w, d) * 0.14, (h - baseH) * 0.5, 0, baseH + (h - baseH) * 0.3, 0);
+  box(g, brass, w * 0.36, 0.06, 0.01, 0, baseH * 0.7, d * 0.435);
+}
+
+/** 連結式の待合椅子（ビーム脚に座面が並ぶ）。 */
+function chairRow(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const seat = mat('fabric', 0xffffff);
+  const steel = mat('metal', 0x8a929a);
+  const n = Math.max(2, Math.round(w / 0.56));
+  const sw = w / n;
+  box(g, steel, w * 0.98, 0.05, 0.06, 0, h * 0.4, -d * 0.05);
+  for (const x of [-w * 0.42, w * 0.42]) {
+    box(g, steel, 0.05, h * 0.4, 0.05, x, h * 0.2, -d * 0.05);
+    box(g, steel, 0.06, 0.03, d * 0.8, x, 0.015, -d * 0.05);
+  }
+  for (let i = 0; i < n; i++) {
+    const x = -w / 2 + sw * (i + 0.5);
+    box(g, seat, sw - 0.06, 0.06, d * 0.7, x, h * 0.5, d * 0.06);
+    box(g, seat, sw - 0.06, h * 0.42, 0.05, x, h * 0.76, -d * 0.4);
+    if (i > 0) box(g, steel, 0.03, 0.04, d * 0.5, x - sw / 2, h * 0.68, d * 0.02);
+  }
+}
+
+/** 装備ロッカー（通気スリット付きの縦長扉）。 */
+function gearLocker(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const steel = mat('metal', 0x5a6a5c);
+  const dark = mat('metal', 0x2e3630);
+  const units = Math.max(2, Math.round(w / 0.4));
+  const uw = w / units;
+  box(g, steel, w, h, d * 0.94, 0, h / 2, -d * 0.03);
+  for (let i = 0; i < units; i++) {
+    const x = -w / 2 + uw * (i + 0.5);
+    box(g, steel, uw - 0.02, h * 0.9, 0.02, x, h * 0.5, d / 2 - 0.01);
+    for (let k = 0; k < 4; k++) box(g, dark, uw * 0.5, 0.015, 0.01, x, h * (0.78 + k * 0.035), d / 2 + 0.002);
+    box(g, dark, 0.025, 0.12, 0.03, x + uw * 0.32, h * 0.5, d / 2 + 0.01);
+  }
+}
+
+/** 車止め・警備バリケード（台形断面のコンクリート＋反射帯）。 */
+function barrier(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const conc = mat('concrete', 0xc8c4bc);
+  box(g, conc, w, h * 0.25, d, 0, h * 0.125, 0);
+  box(g, conc, w, h * 0.3, d * 0.7, 0, h * 0.4, 0);
+  box(g, conc, w, h * 0.45, d * 0.42, 0, h * 0.775, 0);
+  box(g, mat('fabric', 0xd8a030), w * 0.96, h * 0.08, 0.01, 0, h * 0.75, d * 0.215);
+  box(g, mat('fabric', 0xd8a030), w * 0.96, h * 0.08, 0.01, 0, h * 0.75, -d * 0.215);
+}
+
+/** 監視・通信コンソール列。傾斜した操作面とモニター。 */
+function consoleBank(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const body = mat('metal', 0x5a626a);
+  const dark = mat('metal', 0x24282e);
+  const screen = mat('glass', 0x4a7ea0, 0.92);
+  if (screen instanceof THREE.MeshStandardMaterial) {
+    screen.emissive = new THREE.Color(0x3a6a8a);
+    screen.emissiveIntensity = 0.45;
+  }
+  box(g, body, w, h * 0.7, d * 0.7, 0, h * 0.35, -d * 0.12);
+  box(g, dark, w, 0.04, d * 0.4, 0, h * 0.72, d * 0.16);
+  const n = Math.max(2, Math.round(w / 0.7));
+  for (let i = 0; i < n; i++) {
+    const x = -w / 2 + (w / n) * (i + 0.5);
+    box(g, dark, w / n - 0.08, h * 0.26, 0.04, x, h * 0.86, -d * 0.3);
+    box(g, screen, w / n - 0.12, h * 0.2, 0.01, x, h * 0.86, -d * 0.275);
+    for (let k = 0; k < 4; k++) box(g, mat('glass', k % 2 ? 0x7ad8a0 : 0xe8b860, 0.9), 0.03, 0.01, 0.03, x - 0.12 + k * 0.08, h * 0.745, d * 0.2);
+  }
+}
+
+/** 執務机。天板・袖・幕板、卓上ランプと書類。 */
+function execDesk(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const wood = mat('wood', 0xffffff);
+  const dark = mat('wood', 0x4a3020);
+  const brass = mat('metal', 0xb8a070);
+  box(g, wood, w, 0.06, d, 0, h - 0.03, 0);
+  box(g, mat('fabric', 0x2e4a3a), w * 0.5, 0.008, d * 0.5, 0, h + 0.004, d * 0.05);
+  for (const s of [-1, 1]) {
+    box(g, wood, w * 0.28, h - 0.06, d * 0.92, s * w * 0.34, (h - 0.06) / 2, 0);
+    for (let k = 0; k < 3; k++) box(g, brass, 0.08, 0.015, 0.02, s * w * 0.34, (h - 0.06) * (0.2 + k * 0.3), -d * 0.47);
+  }
+  box(g, dark, w * 0.42, (h - 0.06) * 0.6, 0.03, 0, h * 0.6, d * 0.44);
+  cyl(g, brass, 0.012, 0.32, w * 0.36, h + 0.16, d * 0.25);
+  cyl(g, mat('glass', 0x3a6a4a, 0.85), 0.09, 0.08, w * 0.36, h + 0.33, d * 0.25);
+  box(g, mat('plaster', 0xe8e2d4), 0.24, 0.02, 0.3, -w * 0.22, h + 0.01, 0);
+}
+
+/** 通信卓。デスク＋無線機ラック＋ハンドセット。 */
+function commDesk(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const steel = mat('metal', 0x8a929a);
+  const dark = mat('metal', 0x2a2e34);
+  box(g, steel, w, 0.04, d, 0, h - 0.02, 0);
+  for (const x of [-1, 1]) box(g, steel, 0.05, h - 0.04, d * 0.9, x * (w / 2 - 0.03), (h - 0.04) / 2, 0);
+  box(g, dark, w * 0.6, 0.3, d * 0.5, -w * 0.1, h + 0.15, -d * 0.2);
+  for (let k = 0; k < 3; k++) {
+    box(g, mat('glass', 0x7ad8a0, 0.9), 0.06, 0.02, 0.01, -w * 0.3 + k * 0.12, h + 0.24, d * 0.055);
+    cyl(g, steel, 0.02, 0.02, -w * 0.3 + k * 0.12, h + 0.1, d * 0.06, 'z');
+  }
+  box(g, dark, 0.06, 0.18, 0.05, w * 0.32, h + 0.09, d * 0.1);
+  box(g, dark, w * 0.34, 0.02, 0.16, w * 0.12, h + 0.01, d * 0.22);
+}
+
+/** 演台。前面に紋章、上面は傾斜した原稿台。 */
+function podium(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const wood = mat('wood', 0xffffff);
+  box(g, wood, w * 0.9, h * 0.1, d * 0.9, 0, h * 0.05, 0);
+  box(g, wood, w * 0.7, h * 0.78, d * 0.66, 0, h * 0.49, 0);
+  box(g, wood, w, 0.06, d * 0.8, 0, h - 0.05, -d * 0.04);
+  cyl(g, mat('metal', 0xb8a070), w * 0.16, 0.02, 0, h * 0.55, d * 0.34, 'z');
+  cyl(g, mat('fabric', 0x2a4a7a), w * 0.12, 0.022, 0, h * 0.55, d * 0.34, 'z');
+  cyl(g, mat('metal', 0x2a2e34), 0.01, 0.3, w * 0.25, h + 0.1, -d * 0.2);
+}
+
+/** 警備受付カウンター。腰高の前板、天板の奥にモニター。 */
+function securityDesk(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const front = mat('wood', 0xffffff);
+  const top = mat('marble', 0xffffff);
+  const dark = mat('metal', 0x24282e);
+  box(g, front, w, h * 0.94, d * 0.3, 0, h * 0.47, d * 0.35);
+  box(g, top, w * 1.02, 0.05, d * 0.36, 0, h, d * 0.35);
+  box(g, front, w * 0.96, 0.04, d * 0.66, 0, h * 0.74, -d * 0.15);
+  for (const x of [-1, 1]) box(g, front, 0.05, h * 0.74, d * 0.66, x * (w / 2 - 0.03), h * 0.37, -d * 0.15);
+  for (const x of [-w * 0.22, w * 0.18]) {
+    box(g, dark, 0.48, 0.3, 0.04, x, h * 0.74 + 0.2, -d * 0.3);
+    box(g, mat('glass', 0x4a6a80, 0.9), 0.44, 0.26, 0.01, x, h * 0.74 + 0.2, -d * 0.275);
+  }
+  box(g, mat('metal', 0xb8a070), w * 0.3, 0.06, 0.01, 0, h * 0.62, d / 2 + 0.003);
+}
+
+/** ローテーブル（ガラス天板・金属フレーム）。 */
+function coffeeTable(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const metal = mat('metal', 0x8a7a5a);
+  box(g, mat('glass', 0xcfdde4, 0.45), w, 0.02, d, 0, h - 0.01, 0);
+  box(g, metal, w, 0.03, 0.03, 0, h - 0.035, d / 2 - 0.015);
+  box(g, metal, w, 0.03, 0.03, 0, h - 0.035, -d / 2 + 0.015);
+  for (const x of [-1, 1]) for (const z of [-1, 1]) box(g, metal, 0.03, h - 0.03, 0.03, x * (w / 2 - 0.02), (h - 0.03) / 2, z * (d / 2 - 0.02));
+  box(g, mat('wood', 0xffffff), w * 0.9, 0.025, d * 0.85, 0, h * 0.25, 0);
+  box(g, mat('fabric', 0x7a3a32), 0.22, 0.03, 0.3, -w * 0.2, h + 0.015, 0);
+}
+
+/** 洗面化粧台。天板にボウル、奥に鏡。 */
+function vanity(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const wood = mat('wood', 0xffffff);
+  const ceramic = mat('plaster', 0xdfe0da);
+  box(g, wood, w, h * 0.88, d * 0.9, 0, h * 0.44, -d * 0.05);
+  box(g, mat('marble', 0xffffff), w * 1.02, 0.04, d, 0, h * 0.9, 0);
+  const n = w >= 1.4 ? 2 : 1;
+  for (let i = 0; i < n; i++) {
+    const x = n === 1 ? 0 : (i - 0.5) * w * 0.5;
+    cyl(g, ceramic, Math.min(0.2, d * 0.32), 0.06, x, h * 0.92 + 0.02, d * 0.05);
+    cyl(g, mat('metal', 0xd5dbe2), 0.014, 0.18, x, h * 0.92 + 0.09, -d * 0.32);
+    box(g, mat('glass', 0xcfdde4, 0.55), Math.min(0.6, w / n - 0.1), 0.6, 0.02, x, h + 0.45, -d / 2 + 0.01);
+  }
+}
+
+// ---------------------------------------------------------------- 施設モチーフの作り込み用（列配置・目玉家具）
+
+/** 背中合わせのワークステーション列。中央に背の高いパーテーション、両側に机と椅子。 */
+function cubicleRow(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const panel = mat('panel', 0xb8c4cc);
+  const cap = mat('metal', 0x5d6b7a);
+  const top = mat('wood', 0xffffff);
+  const dark = mat('metal', 0x24282e);
+  const chairC = mat('fabric', 0x46505a);
+  const deskH = 0.74;
+  box(g, panel, w, h * 0.96, 0.06, 0, h * 0.48, 0);
+  box(g, cap, w * 1.01, 0.03, 0.08, 0, h - 0.015, 0);
+  const seats = Math.max(1, Math.round(w / 1.4));
+  const sw = w / seats;
+  for (let i = 0; i <= seats; i++) {
+    const x = -w / 2 + sw * i;
+    box(g, panel, 0.05, h * 0.82, d * 0.7, Math.max(-w / 2 + 0.025, Math.min(w / 2 - 0.025, x)), h * 0.41, 0);
+  }
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < seats; i++) {
+      const x = -w / 2 + sw * (i + 0.5);
+      const z = side * d * 0.2;
+      box(g, top, sw - 0.08, 0.035, d * 0.34, x, deskH, z);
+      box(g, dark, 0.46, 0.28, 0.03, x + sw * 0.1, deskH + 0.17, side * 0.09);
+      box(g, mat('glass', 0x4a6a80, 0.9), 0.42, 0.24, 0.005, x + sw * 0.1, deskH + 0.17, side * 0.107);
+      box(g, dark, 0.3, 0.02, 0.12, x + sw * 0.1, deskH + 0.03, z + side * 0.04);
+      // 椅子（箱の外へは出さない）
+      box(g, chairC, 0.44, 0.07, 0.4, x - sw * 0.12, 0.46, side * (d / 2 - 0.22));
+      box(g, chairC, 0.42, 0.42, 0.05, x - sw * 0.12, 0.74, side * (d / 2 - 0.03));
+      cyl(g, dark, 0.025, 0.4, x - sw * 0.12, 0.22, side * (d / 2 - 0.22));
+    }
+  }
+}
+
+/** 重量パレットラック。オレンジのビーム・青い支柱、段ごとにパレット荷。 */
+function palletRack(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const upright = mat('metal', 0x3a5a8a);
+  const beam = mat('metal', 0xd8742a);
+  const pallet = mat('wood', 0xc8a070);
+  const loads = [mat('fabric', 0xb89a70), mat('corrugated', 0xffffff), mat('fabric', 0x8a9aa8), mat('plaster', 0xd8d2c4)];
+  const bays = Math.max(1, Math.round(w / 1.4));
+  const bw = w / bays;
+  const levels = 3;
+  for (let i = 0; i <= bays; i++) {
+    const x = -w / 2 + bw * i;
+    const cx = Math.max(-w / 2 + 0.04, Math.min(w / 2 - 0.04, x));
+    for (const z of [-1, 1]) box(g, upright, 0.07, h, 0.07, cx, h / 2, z * (d / 2 - 0.035));
+    for (let k = 1; k < 6; k++) box(g, upright, 0.03, 0.03, d - 0.08, cx, (h * k) / 6, 0);
+  }
+  for (let lv = 0; lv < levels; lv++) {
+    const y = lv === 0 ? 0.12 : (h * lv) / levels;
+    for (const z of [-1, 1]) box(g, beam, w, 0.1, 0.05, 0, y, z * (d / 2 - 0.035));
+    for (let i = 0; i < bays; i++) {
+      if ((i * 5 + lv * 3) % 7 === 3) continue; // ところどころ空き棚
+      const x = -w / 2 + bw * (i + 0.5);
+      box(g, pallet, bw * 0.8, 0.12, d * 0.86, x, y + 0.11, 0);
+      const lh = Math.min(h / levels - 0.35, 0.7 + ((i + lv) % 3) * 0.12);
+      box(g, loads[(i + lv * 2) % loads.length]!, bw * 0.74, lh, d * 0.8, x, y + 0.17 + lh / 2, 0);
+    }
+  }
+}
+
+/** 銀行の窓口列。一定間隔の窓口ブース（防弾ガラス・番号札・受け渡し口）。 */
+function tellerLine(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const stone = mat('marble', 0xffffff);
+  const metal = mat('metal', 0xd8dee6);
+  const glass = mat('glass', 0xd5e4f0, 0.34);
+  const slot = mat('metal', 0x2a3038);
+  const wood = mat('wood', 0xffffff);
+  const deskH = 1.05;
+  box(g, mat('wood', 0x8a6440), w, deskH * 0.94, d * 0.9, 0, deskH * 0.47, 0);
+  box(g, stone, w * 1.01, deskH * 0.1, d * 0.92, 0, deskH * 0.06, 0);
+  for (let k = 1; k < Math.max(2, Math.round(w / 1.3)); k++) box(g, mat('wood', 0x5a4028), 0.04, deskH * 0.8, 0.02, -w / 2 + (w * k) / Math.max(2, Math.round(w / 1.3)), deskH * 0.5, d * 0.455);
+  box(g, wood, w * 1.01, 0.06, d, 0, deskH, 0);
+  const n = Math.max(1, Math.round(w / 1.3));
+  const uw = w / n;
+  for (let i = 0; i <= n; i++) {
+    const x = Math.max(-w / 2 + 0.03, Math.min(w / 2 - 0.03, -w / 2 + uw * i));
+    box(g, metal, 0.05, h - deskH, 0.06, x, deskH + (h - deskH) / 2, 0);
+  }
+  for (let i = 0; i < n; i++) {
+    const x = -w / 2 + uw * (i + 0.5);
+    box(g, glass, uw - 0.06, h - deskH - 0.1, 0.02, x, deskH + (h - deskH) / 2 + 0.04, 0);
+    box(g, slot, uw * 0.4, 0.05, d * 0.5, x, deskH + 0.03, d * 0.1);
+    box(g, mat('fabric', 0x1a3a72), 0.16, 0.12, 0.02, x, h - 0.08, 0.04);
+    box(g, mat('plaster', 0xe8e4da), 0.1, 0.08, 0.005, x, h - 0.08, 0.052);
+  }
+  box(g, metal, w, 0.04, 0.08, 0, h - 0.02, 0);
+}
+
+/** ナースステーション。L 字の受付カウンターとモニター・カルテ棚。 */
+function nurseStation(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const panel = mat('panel', 0xd5e0dc);
+  const top = mat('marble', 0xffffff);
+  const green = mat('fabric', 0x3a8a6a);
+  const dark = mat('metal', 0x2e3438);
+  box(g, panel, w, h * 0.96, 0.12, 0, h * 0.48, d / 2 - 0.06);
+  box(g, top, w * 1.02, 0.04, 0.3, 0, h, d / 2 - 0.12);
+  box(g, green, w * 0.98, 0.08, 0.01, 0, h * 0.8, d / 2 + 0.002);
+  box(g, panel, 0.12, h * 0.96, d * 0.8, -w / 2 + 0.06, h * 0.48, 0);
+  box(g, top, w * 0.96, 0.04, d * 0.5, 0, 0.74, -d * 0.05);
+  for (const x of [-w * 0.2, w * 0.2]) {
+    box(g, dark, 0.46, 0.3, 0.04, x, 0.94, -d * 0.12);
+    box(g, mat('glass', 0x4a7a6a, 0.9), 0.42, 0.26, 0.01, x, 0.94, -d * 0.095);
+  }
+  box(g, mat('metal', 0xb7c6ce), w * 0.28, 0.4, 0.3, w * 0.34, 0.95, -d * 0.3);
+}
+
+/** ビリヤード台。緑ラシャ・木枠・脚・ボール。 */
+function poolTable(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const wood = mat('wood', 0xffffff);
+  const felt = mat('fabric', 0x2e7a50);
+  for (const x of [-1, 1]) for (const z of [-1, 1]) box(g, wood, 0.12, h * 0.8, 0.12, x * (w / 2 - 0.14), h * 0.4, z * (d / 2 - 0.14));
+  box(g, wood, w * 0.94, h * 0.18, d * 0.9, 0, h * 0.8, 0);
+  box(g, felt, w * 0.86, 0.02, d * 0.78, 0, h * 0.9, 0);
+  box(g, wood, w, 0.09, 0.08, 0, h * 0.93, d / 2 - 0.04);
+  box(g, wood, w, 0.09, 0.08, 0, h * 0.93, -d / 2 + 0.04);
+  box(g, wood, 0.08, 0.09, d, w / 2 - 0.04, h * 0.93, 0);
+  box(g, wood, 0.08, 0.09, d, -w / 2 + 0.04, h * 0.93, 0);
+  const colors = [0xe8e4da, 0xd8b830, 0x2a4a9a, 0xc83a30, 0x6a2a8a, 0xd8742a];
+  colors.forEach((c, i) => cyl(g, mat('plaster', c), 0.03, 0.06, -w * 0.15 + (i % 3) * 0.08, h * 0.93, (Math.floor(i / 3) - 0.5) * 0.08));
+  cyl(g, mat('wood', 0xc8a878), 0.012, w * 0.6, w * 0.05, h * 0.93, d * 0.2, 'x');
+}
+
+/** フォークリフト。ローカル +X がフォーク側。 */
+function forklift(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const body = mat('metal', 0xd8a030);
+  const dark = mat('metal', 0x2a2e34);
+  const tire = mat('metal', 0x1c1c1e);
+  const bodyL = w * 0.62;
+  box(g, body, bodyL, h * 0.36, d * 0.9, -w * 0.15, h * 0.26, 0);
+  box(g, dark, bodyL * 0.36, h * 0.3, d * 0.86, -w * 0.38, h * 0.32, 0);
+  for (const z of [-1, 1]) {
+    box(g, dark, 0.05, h * 0.52, 0.05, -w * 0.38, h * 0.7, z * d * 0.4);
+    box(g, dark, 0.05, h * 0.52, 0.05, w * 0.02, h * 0.7, z * d * 0.4);
+  }
+  box(g, dark, bodyL * 0.72, 0.05, d * 0.86, -w * 0.18, h * 0.96, 0);
+  box(g, mat('fabric', 0x2a2e34), 0.3, 0.32, 0.4, -w * 0.18, h * 0.6, 0);
+  for (const z of [-0.25, 0.25]) box(g, dark, 0.08, h * 0.96, 0.08, w * 0.2, h * 0.48, z * d);
+  for (const z of [-0.2, 0.2]) box(g, dark, w * 0.3, 0.04, 0.1, w * 0.35, 0.08, z * d);
+  for (const x of [-w * 0.3, w * 0.08]) for (const z of [-1, 1]) cyl(g, tire, 0.16, 0.18, x, 0.16, z * (d / 2 - 0.09), 'z');
+}
+
+/** ドラム缶の固まり（2×2）。 */
+function drums(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const cols = [0x2a5a8a, 0x8a3a2a, 0x2a5a8a, 0x5a6a3a];
+  const r = Math.min(w, d) * 0.24;
+  let i = 0;
+  for (const x of [-1, 1]) {
+    for (const z of [-1, 1]) {
+      const m = mat('metal', cols[i++ % cols.length]!);
+      cyl(g, m, r, h, x * w * 0.25, h / 2, z * d * 0.25);
+      for (const y of [0.33, 0.66]) cyl(g, mat('metal', 0x3a3e44), r * 1.03, 0.025, x * w * 0.25, h * y, z * d * 0.25);
+    }
+  }
+}
+
+/** 主翼下のジェットエンジン。ローカル X が機首方向（-X が吸気口）。当たりの箱に収まる円筒ナセル。 */
+function jetEngine(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const skin = mat('metal', 0xd8dce0);
+  const dark = mat('metal', 0x2a2e34);
+  const r = Math.min(h, d) * 0.46;
+  const cy = r + 0.02;
+  cyl(g, skin, r, w * 0.8, w * 0.02, cy, 0, 'x');
+  cyl(g, skin, r * 0.82, w * 0.12, w * 0.46, cy, 0, 'x');
+  cyl(g, dark, r * 0.5, w * 0.1, w * 0.5 - 0.02, cy, 0, 'x');
+  // 吸気口（縁と奥のファン）
+  cyl(g, mat('metal', 0xb8bec4), r * 1.02, 0.08, -w * 0.38, cy, 0, 'x');
+  cyl(g, dark, r * 0.9, 0.04, -w * 0.38 + 0.08, cy, 0, 'x');
+  cyl(g, mat('metal', 0x8a9298), r * 0.22, 0.12, -w * 0.38 + 0.12, cy, 0, 'x');
+  // パイロン（翼へ伸びる支柱）
+  box(g, skin, w * 0.5, h - cy - r * 0.6, 0.16, w * 0.05, (h + cy + r * 0.6) / 2, 0);
 }
 
 const BUILDERS: Record<string, Builder> = {
@@ -595,6 +1098,13 @@ const BUILDERS: Record<string, Builder> = {
   toilet, sink, stall, rail, wardrobe, fridge, bathtub, counter, tv_board: desk, lamp, engawa, post,
   planter, island: counter, banquet_table: table, dining_table: table, conf_table: table,
   booth_seat, kitchen_counter, order_counter, server_rack, noc_console, cooling_unit,
+  car: vehicle('car'), suv: vehicle('suv'), patrol_car: vehicle('patrol'),
+  shoe_cabinet: cabinet(2, false, 0x8a6a4a), sideboard: cabinet(3, true, 0x6a4a32), credence: cabinet(4, false, 0x5a3e2a),
+  console: consoleTable, safe: safeBox, bookshelf, file_cabinet: fileCabinet, pillar_display: pillarDisplay,
+  waiting_bench: chairRow, chair_row: chairRow, gear_locker: gearLocker, barrier, console_bank: consoleBank,
+  exec_desk: execDesk, comm_desk: commDesk, podium, security_desk: securityDesk, coffee_table: coffeeTable, vanity,
+  cubicle_row: cubicleRow, pallet_rack: palletRack, teller_line: tellerLine, nurse_station: nurseStation,
+  pool_table: poolTable, forklift, drums, jet_engine: jetEngine,
 };
 
 /** 小道具メッシュ。未知の prop は null（呼び出し側が箱のまま描く）。原点は足元中心。 */
