@@ -39,6 +39,11 @@ const HALL_NAME: Record<MotifId, string> = {
   air_force_one: '会議室',
   diner: 'メインダイニング',
   datacenter: 'メインサーバーホール',
+  motel: 'フロントロビー',
+  museum: 'メインギャラリー',
+  biolab: 'メイン実験ホール',
+  supermarket: '売場',
+  cargo_ship: '貨物甲板',
 };
 
 const TOILET_NAME: Record<MotifId, string> = {
@@ -53,6 +58,11 @@ const TOILET_NAME: Record<MotifId, string> = {
   air_force_one: '化粧室',
   diner: '化粧室',
   datacenter: 'トイレ',
+  motel: '共用トイレ',
+  museum: '化粧室',
+  biolab: 'トイレ',
+  supermarket: '従業員トイレ',
+  cargo_ship: '船内トイレ',
 };
 
 const HALL_FLOOR: Record<MotifId, string> = {
@@ -67,6 +77,11 @@ const HALL_FLOOR: Record<MotifId, string> = {
   air_force_one: 'carpet',
   diner: 'tile',
   datacenter: 'tile',
+  motel: 'carpet',
+  museum: 'marble',
+  biolab: 'linoleum',
+  supermarket: 'tile',
+  cargo_ship: 'metal',
 };
 
 const BOOTH: Spec = { prop: 'booth_seat', width: 1.75, depth: 1.25, height: 1.15, place: 'wall' };
@@ -81,6 +96,16 @@ const PALLET_RACK_WALL: Spec = { prop: 'pallet_rack', width: 2.8, depth: 1.1, he
 const SERVER_RACK_WALL: Spec = { prop: 'server_rack', width: 1.8, depth: 1.0, height: 2.1, place: 'wall' };
 const NOC_CONSOLE: Spec = { prop: 'noc_console', width: 2.0, depth: 0.85, height: 1.2, place: 'wall' };
 const COOLING_UNIT: Spec = { prop: 'cooling_unit', width: 1.6, depth: 0.85, height: 1.95, place: 'wall' };
+const RECEPTION_DESK: Spec = { prop: 'reception_desk', width: 2.4, depth: 0.9, height: 1.6, place: 'wall' };
+const VENDING: Spec = { prop: 'vending_machine', width: 0.95, depth: 0.8, height: 1.85, place: 'wall' };
+const WASHERS: Spec = { prop: 'laundry_washer', width: 2.1, depth: 0.7, height: 0.9, place: 'wall' };
+const GUEST_BED: Spec = { prop: 'bed', width: 2.0, depth: 1.5, height: 0.6, place: 'wall' };
+const WARDROBE: Spec = { prop: 'wardrobe', width: 1.0, depth: 0.6, height: 1.9, place: 'wall' };
+const DISPLAY_CASE: Spec = { prop: 'display_case', width: 1.4, depth: 0.8, height: 1.25, place: 'wall' };
+const PEDESTAL: Spec = { prop: 'pedestal', width: 0.7, depth: 0.7, height: 1.4, place: 'center' };
+const LAB_BENCH_WALL: Spec = { prop: 'lab_bench', width: 2.0, depth: 0.9, height: 1.45, place: 'wall' };
+const FUME_HOOD: Spec = { prop: 'fume_hood', width: 1.6, depth: 0.9, height: 2.2, place: 'wall' };
+const BIO_TANK: Spec = { prop: 'bio_tank', width: 1.1, depth: 1.1, height: 2.0, place: 'wall' };
 
 /** 広い部屋が空になったときに足す、遮蔽になる高さの小道具（先頭から試す） */
 const FILLERS: Partial<Record<MotifId, readonly Spec[]>> = {
@@ -93,9 +118,12 @@ const FILLERS: Partial<Record<MotifId, readonly Spec[]>> = {
   japanese_house: [{ prop: 'wardrobe', width: 1.2, depth: 0.6, height: 1.9, place: 'wall' }],
   diner: [BOOTH, KITCHEN_COUNTER],
   datacenter: [SERVER_RACK_WALL, COOLING_UNIT],
+  motel: [VENDING, WARDROBE],
+  museum: [DISPLAY_CASE, { prop: 'shelf', width: 1.6, depth: 0.5, height: 1.85, place: 'wall' }],
+  biolab: [FUME_HOOD, BIO_TANK],
 };
 
-const WARM_HALL_LAMP: ReadonlySet<MotifId> = new Set<MotifId>(['clubhouse', 'bank', 'embassy', 'japanese_house', 'diner', 'residence']);
+const WARM_HALL_LAMP: ReadonlySet<MotifId> = new Set<MotifId>(['clubhouse', 'bank', 'embassy', 'japanese_house', 'diner', 'residence', 'motel']);
 
 const ROOM_PROPS: Record<MotifId, Partial<Record<RoomRole, Spec[]>>> = {
   hospital: {
@@ -250,6 +278,41 @@ const ROOM_PROPS: Record<MotifId, Partial<Record<RoomRole, Spec[]>>> = {
     social: [NOC_CONSOLE, SERVER_RACK_WALL],
     circ: [{ prop: 'bench', width: 1.4, depth: 0.5, height: 0.82, place: 'wall' }],
   },
+  motel: {
+    // 客室: ベッド・テレビ台・クローゼット（客室ごとに同じ構成）
+    private: [GUEST_BED, { prop: 'tv_board', width: 1.4, depth: 0.45, height: 0.6, place: 'wall' }, WARDROBE],
+    social: [GUEST_BED, { prop: 'tv_board', width: 1.4, depth: 0.45, height: 0.6, place: 'wall' }],
+    service: [WASHERS, { prop: 'shelf', width: 1.5, depth: 0.5, height: 1.85, place: 'wall' }],
+    work: [
+      { prop: 'desk', width: 1.4, depth: 0.7, height: 0.75, place: 'wall' },
+      { prop: 'chair', width: 0.5, depth: 0.5, height: 0.9, place: 'center' },
+      FILE_CABINET,
+    ],
+    secure: [{ prop: 'shelf', width: 1.5, depth: 0.5, height: 1.85, place: 'wall' }, { prop: 'shelf', width: 1.5, depth: 0.5, height: 1.85, place: 'wall' }],
+    circ: [VENDING, { prop: 'planter', width: 0.7, depth: 0.7, height: 0.6, place: 'wall' }],
+  },
+  museum: {
+    social: [DISPLAY_CASE, PEDESTAL, { prop: 'bench', width: 1.6, depth: 0.55, height: 0.48, place: 'center' }],
+    circ: [PEDESTAL, { prop: 'bench', width: 1.5, depth: 0.5, height: 0.48, place: 'wall' }],
+    secure: [
+      { prop: 'crates', width: 1.2, depth: 0.9, height: 1.2, place: 'wall' },
+      { prop: 'shelf', width: 1.8, depth: 0.6, height: 2.0, place: 'wall' },
+    ],
+    service: [{ prop: 'crates', width: 1.3, depth: 1.0, height: 1.1, place: 'wall' }, { prop: 'pallet', width: 1.2, depth: 0.85, height: 0.16, place: 'center' }],
+    work: [{ prop: 'table', width: 1.8, depth: 0.9, height: 0.85, place: 'center' }, { prop: 'shelf', width: 1.5, depth: 0.5, height: 1.85, place: 'wall' }],
+    private: [{ prop: 'desk', width: 1.4, depth: 0.7, height: 0.75, place: 'wall' }, BOOKSHELF],
+    outdoor: [PEDESTAL, { prop: 'planter', width: 0.85, depth: 0.85, height: 0.75, place: 'wall' }],
+  },
+  biolab: {
+    work: [FUME_HOOD, LAB_BENCH_WALL],
+    social: [BIO_TANK, FUME_HOOD],
+    secure: [BIO_TANK, { prop: 'medcab', width: 0.95, depth: 0.42, height: 1.75, place: 'wall' }],
+    service: [BIO_TANK, DRUMS],
+    private: [{ prop: 'desk', width: 1.4, depth: 0.7, height: 0.75, place: 'wall' }, BOOKSHELF],
+    circ: [{ prop: 'medcab', width: 0.95, depth: 0.42, height: 1.75, place: 'wall' }],
+  },
+  supermarket: {},
+  cargo_ship: {},
 };
 
 function rectOf(r: RoomDef): Rect {
@@ -967,6 +1030,12 @@ const RACK_ROWS: RowLayout = { prop: 'server_rack', depth: 1.0, height: 2.1, ais
 const PALLET_ROWS: RowLayout = { prop: 'pallet_rack', depth: 1.1, height: 2.6, aisle: 1.8, endClear: 1.4, unit: 1.4, maxLen: 5.6, minLen: 2.8, maxRows: 3, flip: false };
 const CUBICLE_ROWS: RowLayout = { prop: 'cubicle_row', depth: 1.6, height: 1.3, aisle: 1.15, endClear: 1.0, unit: 1.4, maxLen: 5.6, minLen: 2.8, maxRows: 3, flip: false };
 const CHAIR_ROWS: RowLayout = { prop: 'chair_row', depth: 0.62, height: 0.85, aisle: 1.2, endClear: 1.1, unit: 0.56, maxLen: 3.4, minLen: 1.68, maxRows: 3, flip: false };
+/** 展示室中央の仮設パーティション壁（1 本）。両脇に回り込み動線を残す。 */
+const GALLERY_WALL_ROW: RowLayout = { prop: 'gallery_wall', depth: 0.2, height: 2.2, aisle: 2.0, endClear: 1.4, unit: 0.8, maxLen: 4.0, minLen: 1.6, maxRows: 1, flip: false };
+/** 展示ケースの列 */
+const DISPLAY_ROWS: RowLayout = { prop: 'display_case', depth: 0.8, height: 1.25, aisle: 1.7, endClear: 1.3, unit: 1.2, maxLen: 3.6, minLen: 1.2, maxRows: 2, flip: false };
+/** 島型実験台の列 */
+const LAB_ROWS: RowLayout = { prop: 'lab_bench', depth: 1.2, height: 1.45, aisle: 1.3, endClear: 1.15, unit: 0.6, maxLen: 3.6, minLen: 1.8, maxRows: 3, flip: false };
 
 /**
  * 長辺に平行な列家具を等間隔に並べる。列の両端には横断通路を残し、列を足すたびに
@@ -1073,7 +1142,9 @@ export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
     placeToiletFixtures(covers, map, toilet);
   }
 
-  const limit: Record<string, number> = { bed: 3, hbed: 8, curtain: 8, ivstand: 4, nurse_station: 1, teller_line: 1, chair_row: 8, cubicle_row: 8, pallet_rack: 12, pool_table: 1, forklift: 1, drums: 4, coffee_table: 4, file_cabinet: 8, exec_desk: 3, bookshelf: 3, podium: 1, safe: 2, conf_table: 3, gear_locker: 3, piano: 1, bar: 1, sofa: 2, teller: 1, vault: 1, stretcher: 1, medcab: 1, container: 2, shelf: 2, desk: 3, chair: 4, partition: 2, low_table: 3, engawa: 2, planter: 2, banquet_table: 2, bench: 3, booth_seat: 6, kitchen_counter: 4, order_counter: 1, fridge: 2, table: 4, server_rack: 14, noc_console: 2, cooling_unit: 4 };
+  const limit: Record<string, number> = { bed: 3, hbed: 8, curtain: 8, ivstand: 4, nurse_station: 1, teller_line: 1, chair_row: 8, cubicle_row: 8, pallet_rack: 12, pool_table: 1, forklift: 1, drums: 4, coffee_table: 4, file_cabinet: 8, exec_desk: 3, bookshelf: 3, podium: 1, safe: 2, conf_table: 3, gear_locker: 3, piano: 1, bar: 1, sofa: 2, teller: 1, vault: 1, stretcher: 1, medcab: 1, container: 2, shelf: 2, desk: 3, chair: 4, partition: 2, low_table: 3, engawa: 2, planter: 2, banquet_table: 2, bench: 3, booth_seat: 6, kitchen_counter: 4, order_counter: 1, fridge: 2, table: 4, server_rack: 14, noc_console: 2, cooling_unit: 4, reception_desk: 1, vending_machine: 3, laundry_washer: 2, tv_board: 8, wardrobe: 8, display_case: 10, pedestal: 6, gallery_wall: 3, lab_bench: 10, fume_hood: 4, bio_tank: 4, crates: 3, pallet: 2 };
+  // モーテルは客室ごとにベッドを置く
+  if (motif.id === 'motel') limit.bed = 10;
   if (motif.id === 'datacenter') {
     // 室ごとの小道具より先に、サーバー室（ホール）とラック区画にラック列を並べる。ホールを最優先に、残りは大きい順。
     const rackRooms = rooms
@@ -1112,6 +1183,27 @@ export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
     placeRowsInRooms(covers, map, rooms.filter((r) => indoorFree(r) && r !== hall && roleOf(r.id) === 'social'), undefined, rng, CHAIR_ROWS, 4, 2);
     if (hall) placeSpec(covers, map, hall, { prop: 'podium', width: 1.0, depth: 0.7, height: 1.15, place: 'wall' }, rng, 1);
   }
+  if (motif.id === 'motel' && hall) {
+    // フロントロビー: 受付カウンターを先に壁へ、自販機とベンチ
+    placeSpec(covers, map, hall, RECEPTION_DESK, rng, 1);
+    placeSpec(covers, map, hall, VENDING, rng, limit.vending_machine ?? 3);
+  }
+  if (motif.id === 'museum') {
+    // メインギャラリー: 中央に仮設壁、壁沿いに展示ケース。ほかの展示室は展示ケースの列。
+    if (hall) {
+      placeRows(covers, map, hall, rng, GALLERY_WALL_ROW, 1);
+      for (let i = 0; i < 3; i++) placeSpec(covers, map, hall, DISPLAY_CASE, rng, limit.display_case ?? 10);
+      placeSpec(covers, map, hall, PEDESTAL, rng, limit.pedestal ?? 6);
+    }
+    const galleries = rooms.filter((r) => indoorFree(r) && r !== hall && (roleOf(r.id) === 'social' || roleOf(r.id) === 'circ') && !/corridor|hall_/.test(r.id));
+    placeRowsInRooms(covers, map, galleries, undefined, rng, DISPLAY_ROWS, 6, 2);
+    placeRowsInRooms(covers, map, galleries.filter((r) => Math.min(r.width, r.depth) >= 5.5), undefined, rng, GALLERY_WALL_ROW, 2, 1);
+  }
+  if (motif.id === 'biolab') {
+    // 実験室とクリーンルーム: 島型実験台の列。ホールの壁際にはドラフトチャンバー。
+    placeRowsInRooms(covers, map, byRole('work', 'social'), hall, rng, LAB_ROWS, 8, 2);
+    if (hall) placeSpec(covers, map, hall, FUME_HOOD, rng, limit.fume_hood ?? 4);
+  }
   if (motif.id === 'clubhouse') {
     // ビリヤード台はラウンジか、広い個室・応接室に 1 台
     const cand = [hall, ...rooms.filter((r) => indoorFree(r) && r !== hall && Math.min(r.width, r.depth) >= 3.6)].filter((r): r is RoomDef => !!r);
@@ -1122,7 +1214,7 @@ export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
   }
   for (const room of rooms) {
     if (room.id.includes('stair') || room === toilet) continue;
-    if (room.outdoor && motif.id !== 'japanese_house' && motif.id !== 'embassy' && motif.id !== 'diner') continue;
+    if (room.outdoor && motif.id !== 'japanese_house' && motif.id !== 'embassy' && motif.id !== 'diner' && motif.id !== 'museum') continue;
     const role = roleOf(room.id);
     const specs = ROOM_PROPS[motif.id][role] ?? [];
     for (const spec of specs) placeSpec(covers, map, room, spec, rng, limit[spec.prop] ?? 2);
@@ -1198,6 +1290,22 @@ export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
   if (motif.id === 'datacenter') {
     const rest = rooms.filter((r) => r !== hall && r !== toilet && !r.outdoor && !r.id.includes('stair') && Math.min(r.width, r.depth) >= 2.4);
     placeFallback('server_rack', hall ? [hall, ...rest] : rest, SERVER_RACK_WALL);
+  }
+  if (motif.id === 'motel') {
+    const rest = rooms.filter((r) => r !== hall && r !== toilet && !r.outdoor && !r.id.includes('stair') && Math.min(r.width, r.depth) >= 2.6);
+    placeFallback('reception_desk', hall ? [hall, ...rest] : rest, RECEPTION_DESK);
+    placeFallback('reception_desk', hall ? [hall, ...rest] : rest, { ...RECEPTION_DESK, width: 1.8, height: 1.4 });
+    placeFallback('bed', rest.filter((r) => roleOf(r.id) === 'private' || roleOf(r.id) === 'social'), GUEST_BED);
+  }
+  if (motif.id === 'museum') {
+    const rest = rooms.filter((r) => r !== hall && r !== toilet && !r.outdoor && !r.id.includes('stair') && Math.min(r.width, r.depth) >= 2.4);
+    placeFallback('display_case', hall ? [hall, ...rest] : rest, DISPLAY_CASE);
+    placeFallback('display_case', hall ? [hall, ...rest] : rest, { ...DISPLAY_CASE, width: 1.0, depth: 0.7 });
+  }
+  if (motif.id === 'biolab') {
+    const rest = rooms.filter((r) => r !== hall && r !== toilet && !r.outdoor && !r.id.includes('stair') && Math.min(r.width, r.depth) >= 2.4);
+    placeFallback('lab_bench', hall ? [hall, ...rest] : rest, LAB_BENCH_WALL);
+    placeFallback('lab_bench', hall ? [hall, ...rest] : rest, { ...LAB_BENCH_WALL, width: 1.4, depth: 0.8 });
   }
   if (motif.id === 'japanese_house') {
     const bedrooms = rooms.filter((r) => !r.outdoor && r !== toilet && /bedroom|private/.test(r.id));

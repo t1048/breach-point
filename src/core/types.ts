@@ -155,7 +155,7 @@ export interface BriefingDef {
 }
 
 /** ランダム生成マップの施設モチーフ。シードから一意に決まり、見た目と部屋の出方を変える。 */
-export const MOTIF_IDS = ['hospital', 'clubhouse', 'bank', 'office', 'warehouse', 'embassy', 'residence', 'japanese_house', 'air_force_one', 'diner', 'datacenter'] as const;
+export const MOTIF_IDS = ['hospital', 'clubhouse', 'bank', 'office', 'warehouse', 'embassy', 'residence', 'japanese_house', 'air_force_one', 'diner', 'datacenter', 'motel', 'museum', 'biolab', 'supermarket', 'cargo_ship'] as const;
 export type MotifId = (typeof MOTIF_IDS)[number];
 
 export interface MapData {
@@ -739,8 +739,166 @@ export interface AircraftGeneratorTemplate {
   entities: ModularEntitiesDef;
 }
 
+// ---------- Dedicated generators (supermarket / cargo ship) ----------
+
+/** 専用生成器の部屋候補。width は並び方向の長さ（m）。 */
+export interface DedicatedRoomDef {
+  id: string;
+  name: string;
+  width: NumRange;
+  spawnWeight: number;
+  floorMaterial?: string;
+  weight: number;
+  minCount: number;
+  maxCount: number;
+  furniture: ModularFurnitureDef[];
+}
+
+/** 専用生成器の敷地・突入側の設定 */
+export interface DedicatedSiteDef {
+  rotationsAllowed: OrthogonalRotation[];
+  mirrorAllowed: boolean;
+  margin: number;
+  spawnSetback: number;
+  allyLateralOffset: number;
+  allyBackOffset: number;
+  approachName: string;
+}
+
+export interface DedicatedDoorDef {
+  width: number;
+  maxAngle: number;
+  margin: number;
+  swingClearance: number;
+  lockedChance: number;
+  maxLocked: number;
+}
+
+/** スーパーマーケット（ワンフロア売場＋レジ帯＋バックヤード）の生成テンプレート */
+export interface SupermarketGeneratorTemplate {
+  type: 'supermarket';
+  id: string;
+  name: string;
+  summaries: string[];
+  wallThickness: number;
+  slabThickness: number;
+  /** 床から天井までの有効高 */
+  ceilingHeight: number;
+  snap: ModularSnap;
+  maxAttempts: number;
+  building: {
+    width: NumRange;
+    /** 正面の風除室帯の奥行 */
+    frontDepth: NumRange;
+    vestibuleWidth: NumRange;
+    salesDepth: NumRange;
+    corridorDepth: NumRange;
+    backDepth: NumRange;
+  };
+  names: { vestibule: string; sales: string; corridor: string; rearLane: string };
+  salesFloor: {
+    spawnWeight: number;
+    /** 外周通路（壁と棚の間） */
+    perimeterAisle: number;
+    /** 正面壁からレジ列までの通路 */
+    frontAisle: number;
+    aisleWidth: NumRange;
+    shelf: { depth: number; height: number };
+    wallShelf: { depth: number; height: number; chance: number };
+    checkout: { count: NumRange; length: number; width: number; height: number; gap: number; backGap: number };
+    crossAisle: { width: number; minShelfLen: number };
+    freezer: { chance: number; width: number; depth: number; height: number };
+    clutter: { count: NumRange; width: number; depth: number; height: number };
+  };
+  frontSideRooms: DedicatedRoomDef[];
+  corridorSpawnWeight: number;
+  backRooms: { dock: DedicatedRoomDef; others: DedicatedRoomDef[]; count: NumRange };
+  lot: { frontDepth: number; rearDepth: number; cars: NumRange; cartBays: NumRange };
+  site: DedicatedSiteDef;
+  door: DedicatedDoorDef & { dockWidth: number; entranceWidth: number };
+  window: { width: number; height: number; sill: number; spacing: number };
+  furnitureGap: number;
+  wallClearance: number;
+  entities: ModularEntitiesDef;
+}
+
+/**
+ * 岸壁に係留された貨物船（3 デッキ）の生成テンプレート。
+ * 貨物甲板（コンテナ・岸壁からのタラップ）→ 居住区（中央通路・両舷の屋外側廊・水密扉）→ 船橋（操舵室・ウィング）。
+ */
+export interface CargoShipGeneratorTemplate {
+  type: 'cargo_ship';
+  id: string;
+  name: string;
+  summaries: string[];
+  wallThickness: number;
+  slabThickness: number;
+  snap: ModularSnap;
+  maxAttempts: number;
+  /** デッキ間の階段（タラップ・外階段・船内階段で共通）。デッキ間の高さ = steps × rise */
+  stairs: { steps: number; rise: number; run: number; width: number; gangwayWidth: number; landing: number; railHeight: number };
+  hull: {
+    beam: NumRange;
+    /** 貨物甲板（上部構造の前方）の長さ */
+    cargoLength: NumRange;
+  };
+  superstructure: {
+    /** 1 層目（甲板階）の前面通路の奥行 */
+    corridorDepth: NumRange;
+    /** 2 層目の両舷側廊の幅 */
+    promenadeWidth: NumRange;
+    /** 2 層目の前面ロビー（両舷の水密扉を結ぶ横通路）の奥行 */
+    lobbyDepth: NumRange;
+    /** 2 層目の中央通路の幅 */
+    passageWidth: number;
+    /** 中央通路の片側に並ぶ船室の数 */
+    cabinsPerSide: NumRange;
+    cabinLength: NumRange;
+    /** 3 層目の操舵室の奥行 */
+    wheelhouseDepth: NumRange;
+  };
+  names: {
+    pier: string;
+    cargoDeck: string;
+    corridor: string;
+    lobby: string;
+    passage: string;
+    promenadeStarboard: string;
+    promenadePort: string;
+    wingStarboard: string;
+    wingPort: string;
+    stairLanding: string;
+  };
+  /** 甲板階（1 層目）の部屋（機関制御室・調理室・乗組員食堂…） */
+  deckRooms: { count: NumRange; defs: DedicatedRoomDef[] };
+  /** 居住区（2 層目）の船室 */
+  cabins: DedicatedRoomDef[];
+  /** 船橋（3 層目）: 操舵室と両脇の 2 室 */
+  bridge: { wheelhouse: DedicatedRoomDef; starboard: DedicatedRoomDef; port: DedicatedRoomDef };
+  cargo: {
+    containers: NumRange;
+    container: { width: number; depth: number; height: number };
+    /** コンテナ同士・構造物との通路幅 */
+    aisle: number;
+  };
+  pier: { depth: number; containers: NumRange; bollards: NumRange };
+  window: { width: number; height: number; sill: number; spacing: number };
+  site: DedicatedSiteDef;
+  door: DedicatedDoorDef;
+  furnitureGap: number;
+  wallClearance: number;
+  /** 室内の有効高（床から天井）。デッキ間の高さ − スラブ厚以下 */
+  ceilingHeight: number;
+  entities: ModularEntitiesDef;
+}
+
 /** 生成テンプレート（validateGeneratorTemplate の戻り値・generator/index.ts の generateMap の入力）。 */
-export type GeneratorTemplate = HouseGeneratorTemplate | ModularGeneratorTemplate | AircraftGeneratorTemplate;
+export type GeneratorTemplate =
+  | HouseGeneratorTemplate
+  | ModularGeneratorTemplate
+  | AircraftGeneratorTemplate
+  | SupermarketGeneratorTemplate
+  | CargoShipGeneratorTemplate;
 /** GeneratorTemplate の別名（WP-1 からの互換） */
 export type AnyGeneratorTemplate = GeneratorTemplate;
 

@@ -4,6 +4,8 @@ import { applyMotifScenes } from '../MotifScenes';
 import { generateAircraft } from './AircraftGenerator';
 import { generateHouse } from './HouseGenerator';
 import { generateModularMap } from './ModularGenerator';
+import { generateSupermarket } from './SupermarketGenerator';
+import { generateCargoShip } from './CargoShipGenerator';
 import { normalizeSeed } from './Rng';
 
 export { normalizeSeed, randomSeed } from './Rng';
@@ -89,6 +91,32 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
     const lowerClause = hasLowerDeck && hasCargoHold ? 'や下部デッキの貨物室' : hasLowerDeck ? 'や下部デッキ' : '';
     const hostageClause = hasPressHostage ? '報道席の人質をはじめとする' : '';
     return `包囲網の中で6時間目の膠着を迎えた大統領専用機（${deckSummary}）。${upperClause}${lowerClause}にも警戒しつつ、${hostageClause}機内の人質を全員確保せよ。`;
+  }
+
+  if (map.motif === 'supermarket') {
+    const hasCold = hasRoom(/冷蔵室/);
+    const hasOffice = hasRoom(/店長事務所/);
+    const freezers = map.covers.filter((c) => c.prop === 'freezer_case').length;
+    const lanes = map.covers.filter((c) => c.prop === 'checkout_lane').length;
+    const backZones = joinZones([hasRoom(/搬入ドック/) && '搬入ドック', hasCold && '冷蔵室', hasOffice && '店長事務所', hasRoom(/在庫/) && '在庫バックヤード']);
+    const laneClause = lanes > 0 ? `${lanes}列のレジ` : 'レジ帯';
+    if (variant === 0) {
+      return `深夜のスーパーマーケットで立てこもりが始まってから6時間が経過した。駐車場側と裏口の包囲は完了し、双方とも消耗している。正面からは${laneClause}前の開けた射線、裏手の搬入口からは${backZones}を抜ける静かな接近になる。${exteriorCount}方向の突入路を見極め、陳列棚の通路を一本ずつ制圧せよ。`;
+    }
+    const freezerClause = freezers > 0 ? '横断通路の冷凍ケースと' : '';
+    return `長時間の籠城が終盤を迎えたスーパーマーケット事案。背の高い陳列棚が平行に並ぶ売場では${freezerClause}棚の列端が死角になる。正面の風除室か裏手の搬入ドックから踏み込み、売場から${backZones}まで確実にクリアリングせよ。`;
+  }
+
+  if (map.motif === 'cargo_ship') {
+    const containers = map.covers.filter((c) => c.prop === 'container' && (c.y ?? 0) > 0.5).length;
+    const cabins = indoorRooms.filter((r) => /船室|船長室/.test(r.name)).length;
+    const bridgeZones = joinZones([hasRoom(/操舵室/) && '操舵室', hasRoom(/海図室/) && '海図室', hasRoom(/通信室/) && '通信室']);
+    const cargoClause = containers > 0 ? `コンテナ${containers}基が並ぶ貨物甲板` : '貨物甲板';
+    if (variant === 0) {
+      return `岸壁に係留された貨物船で立てこもりが始まってから6時間が経過した。岸壁の封鎖は完了し、船内の乗組員も容疑者も疲弊している。タラップから${cargoClause}へ上がり、甲板階の水密扉か両舷の外階段から居住区の側廊へ回り込んで挟撃せよ。最上層の${bridgeZones}まで3層の船内を順にクリアリングすること。`;
+    }
+    const cabinClause = cabins > 0 ? `${cabins}室の船室が並ぶ` : '';
+    return `長時間の籠城が終盤を迎えた貨物船事案。${cabinClause}居住区の中央通路は狭く、水密扉の向こうは死角が多い。両舷の側廊から同時に踏み込み、船内階段を上がって${bridgeZones}を制圧し、乗組員を全員確保せよ。`;
   }
 
   const hasBasement = indoorRooms.some((r) => (r.floorY ?? 0) < -0.5);
@@ -251,6 +279,50 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
       const keyClause = hasNoc && hasUps ? '監視室・電源室' : hasNoc ? '監視室' : hasUps ? '電源室' : '各区画';
       return `長時間の包囲で膠着したデータセンター事案（${storyDesc}）。背の高いサーバーラックの列端と${keyClause}の死角を警戒し、${multiEntry ? `${exteriorCount}方向から` : `${approachName}から`}区画ごとに制圧せよ。`;
     }
+    case 'motel': {
+      const guestRooms = rooms.filter((r) => /客室|ゲストルーム/.test(r.name) && !/廊下|階段|バス/.test(r.name)).length;
+      const roomClause = guestRooms >= 2 ? `${guestRooms}室の客室` : '客室';
+      const zones = joinZones([
+        hasRoom(/フロントロビー/) && 'フロントロビー',
+        hasRoom(/客室廊下/) && '客室廊下',
+        guestRooms > 0 && roomClause,
+        hasRoom(/リネン室/) && 'リネン室',
+      ]);
+      if (variant === 0) {
+        return `幹線道路沿いのモーテルで籠城が始まってから6時間が経過した（${storyDesc}）。封鎖は完了し双方とも消耗している。${entryVerb}、${zones}を一室ずつクリアリングして宿泊客を確保せよ。`;
+      }
+      return `長時間の立てこもりが終盤を迎えたモーテル事案（${storyDesc}）。同じ造りの${roomClause}が続く廊下で、扉の向こうと角部屋からの飛び出しに警戒し、${entryFrom}一室ずつ制圧せよ。`;
+    }
+    case 'museum': {
+      const hasVault = hasRoom(/収蔵庫/);
+      const zones = joinZones([
+        hasRoom(/メインギャラリー/) && 'メインギャラリー',
+        hasRoom(/展示室/) && '展示室',
+        hasRoom(/回廊/) && '回廊',
+        hasVault && '収蔵庫',
+        hasRoom(/修復室|学芸員室/) && '学芸区画',
+      ]);
+      if (variant === 0) {
+        return `閉館後の美術館で立てこもりが始まってから6時間が経過した（${storyDesc}）。${entryVerb}、展示ケースと仮設壁を遮蔽にしながら${zones}を順に制圧せよ。`;
+      }
+      const vaultClause = hasVault ? '奥の収蔵庫の暗がりと' : '';
+      return `長時間の籠城が終盤を迎えた美術館事案（${storyDesc}）。見通しの良いギャラリーの遠い射線と、${vaultClause}仮設壁の裏に警戒し、${entryFrom}制圧せよ。`;
+    }
+    case 'biolab': {
+      const hasStore = hasRoom(/検体保管庫/);
+      const zones = joinZones([
+        hasRoom(/メイン実験ホール/) && '実験ホール',
+        hasRoom(/実験室/) && '実験室',
+        hasRoom(/クリーンルーム/) && 'クリーンルーム',
+        hasStore && '検体保管庫',
+        hasRoom(/機械室/) && '機械室',
+      ]);
+      if (variant === 0) {
+        return `民間の研究施設が占拠され、隔離包囲から6時間が経過した（${storyDesc}）。${entryVerb}、実験台とドラフトチャンバーが密集する${zones}を一室ずつクリアリングして研究員を救出せよ。`;
+      }
+      const storeClause = hasStore ? '検体保管庫の奥や' : '';
+      return `長時間の隔離包囲で膠着した研究所事案（${storyDesc}）。島型実験台が作る死角と${storeClause}排気装置の陰での近距離交戦に備え、${entryFrom}制圧せよ。`;
+    }
     case 'residence':
     default: {
       const zones = joinZones([
@@ -302,6 +374,18 @@ export function generateMap(
       throw new Error(`[generator:${template.id}] type "aircraft" の生成には doors.json の扉高 (doorLeafHeight) が必要です`);
     }
     return reconcileBriefingSummary(generateAircraft(template, normSeed, mapId, doorLeafHeight));
+  }
+  if (template.type === 'supermarket') {
+    if (doorLeafHeight === undefined) {
+      throw new Error(`[generator:${template.id}] type "supermarket" の生成には doors.json の扉高 (doorLeafHeight) が必要です`);
+    }
+    return reconcileBriefingSummary(generateSupermarket(template, normSeed, mapId, doorLeafHeight));
+  }
+  if (template.type === 'cargo_ship') {
+    if (doorLeafHeight === undefined) {
+      throw new Error(`[generator:${template.id}] type "cargo_ship" の生成には doors.json の扉高 (doorLeafHeight) が必要です`);
+    }
+    return reconcileBriefingSummary(generateCargoShip(template, normSeed, mapId, doorLeafHeight));
   }
   const raw = (() => {
     switch (template.type) {

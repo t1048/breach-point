@@ -81,5 +81,38 @@
     "stageId": "random_embassy",
     "generatorId": "air_force_one",
     "seed": 9664
+  },
+  {
+    "label": "小規模・モーテル（固定シード）",
+    "stageId": "random_small",
+    "generatorId": "house_compact",
+    "motifId": "motel",
+    "seed": 3301
+  },
+  {
+    "label": "中規模・美術館（固定シード）",
+    "stageId": "random_house",
+    "generatorId": "house",
+    "motifId": "museum",
+    "seed": 4417
+  },
+  {
+    "label": "中規模・研究所（固定シード）",
+    "stageId": "random_house",
+    "generatorId": "house",
+    "motifId": "biolab",
+    "seed": 4523
+  },
+  {
+    "label": "中規模・スーパーマーケット（固定シード）",
+    "stageId": "random_house",
+    "generatorId": "supermarket",
+    "seed": 5150
+  },
+  {
+    "label": "大規模・貨物船（固定シード）",
+    "stageId": "random_embassy",
+    "generatorId": "cargo_ship",
+    "seed": 7707
   }
 ]

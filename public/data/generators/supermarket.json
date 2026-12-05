@@ -1,0 +1,205 @@
+{
+  "type": "supermarket",
+  "id": "supermarket",
+  "name": "スーパーマーケット",
+  "summaries": [
+    "深夜のスーパーマーケットに容疑者らが立てこもり、包囲から6時間が経過した。正面のレジ帯と裏手の搬入口のどちらから踏み込むかを見極め、陳列棚の通路を一本ずつ制圧せよ。",
+    "長時間の籠城が終盤を迎えたスーパーマーケット事案。背の高い陳列棚が並ぶ売場と、奥のバックヤードの死角に警戒して人質を確保せよ。"
+  ],
+  "wallThickness": 0.2,
+  "slabThickness": 0.2,
+  "ceilingHeight": 3.4,
+  "snap": 0.25,
+  "maxAttempts": 40,
+  "building": {
+    "width": { "min": 20, "max": 28 },
+    "frontDepth": { "min": 3.0, "max": 3.75 },
+    "vestibuleWidth": { "min": 4.5, "max": 6 },
+    "salesDepth": { "min": 13, "max": 18 },
+    "corridorDepth": { "min": 2.0, "max": 2.5 },
+    "backDepth": { "min": 4.5, "max": 6.0 }
+  },
+  "names": {
+    "vestibule": "風除室",
+    "sales": "売場",
+    "corridor": "従業員通路",
+    "rearLane": "裏手搬入路"
+  },
+  "salesFloor": {
+    "spawnWeight": 6,
+    "perimeterAisle": 1.75,
+    "frontAisle": 1.9,
+    "aisleWidth": { "min": 1.9, "max": 2.3 },
+    "shelf": { "depth": 1.0, "height": 1.85 },
+    "wallShelf": { "depth": 0.6, "height": 2.0, "chance": 0.6 },
+    "checkout": { "count": { "min": 3, "max": 5 }, "length": 2.6, "width": 0.9, "height": 1.05, "gap": 1.2, "backGap": 1.9 },
+    "crossAisle": { "width": 3.25, "minShelfLen": 2.5 },
+    "freezer": { "chance": 0.55, "width": 1.6, "depth": 0.9, "height": 0.95 },
+    "clutter": { "count": { "min": 1, "max": 3 }, "width": 0.8, "depth": 0.8, "height": 0.9 }
+  },
+  "frontSideRooms": [
+    {
+      "id": "service_counter",
+      "name": "サービスカウンター",
+      "width": { "min": 4, "max": 20 },
+      "spawnWeight": 1.5,
+      "floorMaterial": "tile",
+      "weight": 2,
+      "maxCount": 1,
+      "furniture": [
+        { "id": "counter", "width": 2.2, "depth": 0.7, "height": 1.05, "place": "wall", "chance": 1, "count": { "min": 1, "max": 1 } },
+        { "id": "shelf", "width": 1.4, "depth": 0.45, "height": 1.8, "place": "wall", "chance": 0.8, "count": { "min": 1, "max": 1 } }
+      ]
+    },
+    {
+      "id": "cart_storage",
+      "name": "カート置き場",
+      "width": { "min": 4, "max": 20 },
+      "spawnWeight": 0.8,
+      "floorMaterial": "concrete",
+      "weight": 1.5,
+      "maxCount": 1,
+      "furniture": [
+        { "id": "cart_bay", "width": 2.4, "depth": 0.9, "height": 1.0, "place": "wall", "chance": 1, "count": { "min": 1, "max": 2 } }
+      ]
+    },
+    {
+      "id": "bakery_corner",
+      "name": "惣菜コーナー",
+      "width": { "min": 4, "max": 20 },
+      "spawnWeight": 1.5,
+      "floorMaterial": "tile",
+      "weight": 1.5,
+      "maxCount": 1,
+      "furniture": [
+        { "id": "kitchen_counter", "width": 1.9, "depth": 0.75, "height": 0.92, "place": "wall", "chance": 1, "count": { "min": 1, "max": 2 } },
+        { "id": "freezer_case", "width": 1.6, "depth": 0.9, "height": 0.95, "place": "wall", "chance": 0.7, "count": { "min": 1, "max": 1 } }
+      ]
+    }
+  ],
+  "corridorSpawnWeight": 0.6,
+  "backRooms": {
+    "count": { "min": 3, "max": 5 },
+    "dock": {
+      "id": "loading_dock",
+      "name": "搬入ドック",
+      "width": { "min": 6, "max": 10 },
+      "spawnWeight": 2,
+      "floorMaterial": "concrete",
+      "minCount": 1,
+      "maxCount": 1,
+      "furniture": [
+        { "id": "pallet_rack", "width": 2.8, "depth": 1.1, "height": 2.6, "place": "wall", "chance": 0.8, "count": { "min": 1, "max": 1 } },
+        { "id": "container", "width": 1.35, "depth": 0.95, "height": 1.25, "place": "wall", "chance": 1, "count": { "min": 1, "max": 2 } },
+        { "id": "pallet", "width": 1.2, "depth": 0.85, "height": 0.16, "place": "center", "chance": 0.8, "count": { "min": 1, "max": 2 } }
+      ]
+    },
+    "others": [
+      {
+        "id": "stockroom",
+        "name": "在庫バックヤード",
+        "width": { "min": 4, "max": 8 },
+        "spawnWeight": 1.8,
+        "floorMaterial": "concrete",
+        "weight": 2,
+        "maxCount": 1,
+        "furniture": [
+          { "id": "metal_rack", "width": 1.8, "depth": 0.6, "height": 2.0, "place": "wall", "chance": 1, "count": { "min": 1, "max": 3 } },
+          { "id": "crates", "width": 1.0, "depth": 0.8, "height": 1.0, "place": "corner", "chance": 0.8, "count": { "min": 1, "max": 2 } }
+        ]
+      },
+      {
+        "id": "cold_room",
+        "name": "冷蔵室",
+        "width": { "min": 3, "max": 4.5 },
+        "spawnWeight": 1.2,
+        "floorMaterial": "metal",
+        "minCount": 1,
+        "weight": 1.5,
+        "maxCount": 1,
+        "furniture": [
+          { "id": "metal_rack", "width": 1.5, "depth": 0.55, "height": 1.9, "place": "wall", "chance": 1, "count": { "min": 1, "max": 2 } }
+        ]
+      },
+      {
+        "id": "manager_office",
+        "name": "店長事務所",
+        "width": { "min": 3, "max": 4.5 },
+        "spawnWeight": 2,
+        "floorMaterial": "linoleum",
+        "minCount": 1,
+        "weight": 1.5,
+        "maxCount": 1,
+        "furniture": [
+          { "id": "desk", "width": 1.4, "depth": 0.7, "height": 0.75, "place": "wall", "chance": 1, "count": { "min": 1, "max": 1 } },
+          { "id": "file_cabinet", "width": 1.0, "depth": 0.5, "height": 1.4, "place": "wall", "chance": 0.8, "count": { "min": 1, "max": 1 } },
+          { "id": "safe", "width": 0.8, "depth": 0.7, "height": 1.2, "place": "corner", "chance": 0.6, "count": { "min": 1, "max": 1 } }
+        ]
+      },
+      {
+        "id": "staff_toilet",
+        "name": "従業員トイレ",
+        "width": { "min": 2.25, "max": 2.75 },
+        "spawnWeight": 0.4,
+        "floorMaterial": "tile",
+        "weight": 0.8,
+        "maxCount": 1,
+        "furniture": [
+          { "id": "toilet", "width": 0.5, "depth": 0.7, "height": 0.8, "place": "wall", "chance": 1, "count": { "min": 1, "max": 1 } },
+          { "id": "sink", "width": 0.6, "depth": 0.45, "height": 0.9, "place": "wall", "chance": 1, "count": { "min": 1, "max": 1 } }
+        ]
+      },
+      {
+        "id": "break_room",
+        "name": "従業員休憩室",
+        "width": { "min": 3, "max": 4.5 },
+        "spawnWeight": 1.5,
+        "floorMaterial": "linoleum",
+        "weight": 1,
+        "maxCount": 1,
+        "furniture": [
+          { "id": "table", "width": 1.4, "depth": 0.8, "height": 0.74, "place": "center", "chance": 1, "count": { "min": 1, "max": 1 } },
+          { "id": "gear_locker", "width": 1.2, "depth": 0.5, "height": 1.9, "place": "wall", "chance": 0.8, "count": { "min": 1, "max": 1 } }
+        ]
+      }
+    ]
+  },
+  "lot": { "frontDepth": 13, "rearDepth": 6, "cars": { "min": 2, "max": 5 }, "cartBays": { "min": 1, "max": 2 } },
+  "site": {
+    "rotationsAllowed": [0, 90, 180, 270],
+    "mirrorAllowed": true,
+    "margin": 3,
+    "spawnSetback": 9,
+    "allyLateralOffset": 1.15,
+    "allyBackOffset": 0.6,
+    "approachName": "店前駐車場"
+  },
+  "door": {
+    "width": 1.2,
+    "dockWidth": 1.6,
+    "entranceWidth": 1.6,
+    "maxAngle": 105,
+    "margin": 0.2,
+    "swingClearance": 0.35,
+    "lockedChance": 0.3,
+    "maxLocked": 2
+  },
+  "window": { "width": 1.8, "height": 1.5, "sill": 0.95, "spacing": 2.6 },
+  "furnitureGap": 0.6,
+  "wallClearance": 0.6,
+  "entities": {
+    "suspects": { "min": 3, "max": 6 },
+    "civilians": { "min": 3, "max": 6 },
+    "suspectProfiles": [
+      { "profile": "armed_militant", "weight": 3, "max": 6 },
+      { "profile": "nervous_robber", "weight": 3, "max": 6 },
+      { "profile": "hardcore_leader", "weight": 1, "max": 1 }
+    ],
+    "civilianProfile": "frightened_civilian",
+    "minSpawnDistance": 10,
+    "hostagePairChance": 0.5,
+    "clearance": 0.45,
+    "briefingUncertainty": 2,
+    "minEntitySeparation": 1.0
+  }
+}

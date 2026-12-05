@@ -49,6 +49,12 @@ import type {
   AircraftBlockDef,
   AircraftBlockKind,
   AircraftGeneratorTemplate,
+  DedicatedDoorDef,
+  DedicatedRoomDef,
+  DedicatedSiteDef,
+  ModularEntitiesDef,
+  SupermarketGeneratorTemplate,
+  CargoShipGeneratorTemplate,
   AircraftRoomDef,
   AircraftSeatingDef,
   ModularFurnitureDef,
@@ -88,6 +94,7 @@ import { DEFAULT_SWAT_HEARING, DEFAULT_SWAT_INTEL, MOTIF_IDS } from './types';
 import { generateMap, pickStageVariant, verifyFallbackFeasibility } from '../world/generator';
 
 import { DataError } from './DataError';
+import { STEP_HEIGHT } from '../world/Walk';
 
 /** JSON の取得失敗・検証失敗を表すエラー（定義は ./DataError。生成器と循環 import なしに共有するため独立ファイル）。 */
 export { DataError };
@@ -554,9 +561,11 @@ function parseSpecialArea(r: Reader, o: Record<string, unknown>, key: string): S
 export function validateGeneratorTemplate(raw: unknown, source = 'generator'): AnyGeneratorTemplate {
   const r = new Reader(source);
   const o = r.obj(raw, '');
-  const type = r.oneOf(o, 'type', '', ['house', 'modular', 'aircraft'] as const);
+  const type = r.oneOf(o, 'type', '', ['house', 'modular', 'aircraft', 'supermarket', 'cargo_ship'] as const);
   if (type === 'modular') return validateModularTemplate(r, o);
   if (type === 'aircraft') return validateAircraftTemplate(r, o);
+  if (type === 'supermarket') return validateSupermarketTemplate(r, o);
+  if (type === 'cargo_ship') return validateCargoShipTemplate(r, o);
   return validateHouseTemplate(r, o);
 }
 
@@ -1400,6 +1409,300 @@ function validateAircraftTemplate(r: Reader, o: Record<string, unknown>): Aircra
 }
 
 /** 生成テンプレートが参照する ai_profiles の存在確認。 */
+// ---------- Dedicated generators ----------
+
+const DEDICATED_ROOM_ID_RE = /^[a-z0-9_]+$/;
+
+function parseDedicatedRoom(r: Reader, v: unknown, path: string, minWidth: number): DedicatedRoomDef {
+  const e = r.obj(v, path);
+  const id = r.str(e, 'id', path);
+  if (!DEDICATED_ROOM_ID_RE.test(id)) r.fail(`${path}.id`, '英小文字・数字・アンダースコアのみ使用できます');
+  const minCount = e.minCount === undefined ? 0 : int(r, e, 'minCount', path, 0, 10);
+  const maxCount = e.maxCount === undefined ? 1 : int(r, e, 'maxCount', path, 1, 10);
+  if (minCount > maxCount) r.fail(path, 'minCount は maxCount 以下である必要があります');
+  const fm = optStr(r, e, 'floorMaterial', path);
+  return {
+    id,
+    name: r.str(e, 'name', path),
+    width: numRange(r, e, 'width', path, minWidth - DIM_TOL, 60),
+    spawnWeight: r.num(e, 'spawnWeight', path, 0),
+    ...(fm !== undefined ? { floorMaterial: fm } : {}),
+    weight: e.weight === undefined ? 1 : r.num(e, 'weight', path, 0),
+    minCount,
+    maxCount,
+    furniture: parseModularFurniture(r, e.furniture, `${path}.furniture`),
+  };
+}
+
+function parseDedicatedSite(r: Reader, o: Record<string, unknown>): DedicatedSiteDef {
+  const st = r.obj(o.site, 'site');
+  const rotationsAllowed = r.arr(st.rotationsAllowed, 'site.rotationsAllowed', 1).map((x, i) => {
+    if (typeof x !== 'number' || !(ORTHO_ROTATIONS as readonly number[]).includes(x)) {
+      r.fail(`site.rotationsAllowed[${i}]`, '0 | 90 | 180 | 270 のいずれかが必要です');
+    }
+    return x as OrthogonalRotation;
+  });
+  if (new Set(rotationsAllowed).size !== rotationsAllowed.length) r.fail('site.rotationsAllowed', '重複があります');
+  return {
+    rotationsAllowed,
+    mirrorAllowed: r.bool(st, 'mirrorAllowed', 'site'),
+    margin: r.num(st, 'margin', 'site', 0, 50),
+    spawnSetback: r.num(st, 'spawnSetback', 'site', 1, 50),
+    allyLateralOffset: r.num(st, 'allyLateralOffset', 'site', 0.5, 10),
+    allyBackOffset: r.num(st, 'allyBackOffset', 'site', 0.2, 10),
+    approachName: r.str(st, 'approachName', 'site'),
+  };
+}
+
+function parseDedicatedDoor(r: Reader, o: Record<string, unknown>): DedicatedDoorDef {
+  const dr = r.obj(o.door, 'door');
+  return {
+    width: r.num(dr, 'width', 'door', MIN_DOOR_WIDTH, 3),
+    maxAngle: r.num(dr, 'maxAngle', 'door', 90, 130),
+    margin: r.num(dr, 'margin', 'door', 0.15, 2),
+    swingClearance: r.num(dr, 'swingClearance', 'door', 0.3, 5),
+    lockedChance: r.num(dr, 'lockedChance', 'door', 0, 1),
+    maxLocked: int(r, dr, 'maxLocked', 'door', 0, 50),
+  };
+}
+
+function parseDedicatedEntities(r: Reader, o: Record<string, unknown>): ModularEntitiesDef {
+  const ent = r.obj(o.entities, 'entities');
+  const suspectProfiles = r.arr(ent.suspectProfiles, 'entities.suspectProfiles', 1).map((d, i) => {
+    const p = `entities.suspectProfiles[${i}]`;
+    const e = r.obj(d, p);
+    return { profile: r.str(e, 'profile', p), weight: r.num(e, 'weight', p, 0), max: int(r, e, 'max', p, 0, 40) };
+  });
+  const suspects = intRange(r, ent, 'suspects', 'entities', 1, 40);
+  const sumMax = suspectProfiles.reduce((a, sp) => a + sp.max, 0);
+  if (sumMax < suspects.max) r.fail('entities.suspectProfiles', `max の合計 ${sumMax} が suspects.max ${suspects.max} 未満です`);
+  return {
+    suspects,
+    civilians: intRange(r, ent, 'civilians', 'entities', 0, 40),
+    suspectProfiles,
+    civilianProfile: r.str(ent, 'civilianProfile', 'entities'),
+    minSpawnDistance: r.num(ent, 'minSpawnDistance', 'entities', 0),
+    hostagePairChance: r.num(ent, 'hostagePairChance', 'entities', 0, 1),
+    clearance: r.num(ent, 'clearance', 'entities', 0.1, 2),
+    briefingUncertainty: r.num(ent, 'briefingUncertainty', 'entities', 0, 10),
+    minEntitySeparation: r.num(ent, 'minEntitySeparation', 'entities', 0.1, 20),
+  };
+}
+
+function parseSnap(r: Reader, o: Record<string, unknown>): ModularSnap {
+  const snapRaw = r.num(o, 'snap', '', 0, 1);
+  if (snapRaw !== 0.25 && snapRaw !== 0.5) r.fail('snap', `0.25 | 0.5 のいずれかが必要です (現在 ${snapRaw})`);
+  return snapRaw;
+}
+
+function validateCargoShipTemplate(r: Reader, o: Record<string, unknown>): CargoShipGeneratorTemplate {
+  const wallThickness = r.num(o, 'wallThickness', '', 0.1, 0.4);
+  const slabThickness = r.num(o, 'slabThickness', '', 0.1, 0.4);
+  const door = parseDedicatedDoor(r, o);
+  const doorPassMin = door.width + wallThickness + 2 * door.margin;
+  const so = r.obj(o.stairs, 'stairs');
+  const stairs = {
+    steps: int(r, so, 'steps', 'stairs', 6, 24),
+    rise: r.num(so, 'rise', 'stairs', 0.1, 0.25),
+    run: r.num(so, 'run', 'stairs', 0.2, 0.4),
+    width: r.num(so, 'width', 'stairs', 0.9, 2),
+    gangwayWidth: r.num(so, 'gangwayWidth', 'stairs', 0.9, 3),
+    landing: r.num(so, 'landing', 'stairs', doorPassMin - DIM_TOL, 4),
+    railHeight: r.num(so, 'railHeight', 'stairs', 0.9, 1.4),
+  };
+  const deckH = stairs.steps * stairs.rise;
+  const ceilingHeight = r.num(o, 'ceilingHeight', '', MIN_STORY_CLEARANCE, 6);
+  if (ceilingHeight > deckH - slabThickness + DIM_TOL) r.fail('ceilingHeight', `デッキ間の高さ ${deckH} − スラブ厚を超えています`);
+  const ho = r.obj(o.hull, 'hull');
+  const hull = { beam: numRange(r, ho, 'beam', 'hull', 9, 30), cargoLength: numRange(r, ho, 'cargoLength', 'hull', 12, 80) };
+  const su = r.obj(o.superstructure, 'superstructure');
+  const superstructure = {
+    corridorDepth: numRange(r, su, 'corridorDepth', 'superstructure', door.width + 1.0 - DIM_TOL, 5),
+    promenadeWidth: numRange(r, su, 'promenadeWidth', 'superstructure', stairs.width + 0.6, 4),
+    lobbyDepth: numRange(r, su, 'lobbyDepth', 'superstructure', doorPassMin - DIM_TOL, 6),
+    passageWidth: r.num(su, 'passageWidth', 'superstructure', stairs.width + 1.0, 4),
+    cabinsPerSide: intRange(r, su, 'cabinsPerSide', 'superstructure', 1, 6),
+    cabinLength: numRange(r, su, 'cabinLength', 'superstructure', Math.max(2.4, doorPassMin) - DIM_TOL, 10),
+    wheelhouseDepth: numRange(r, su, 'wheelhouseDepth', 'superstructure', 2.4, 8),
+  };
+  // 外階段は貨物甲板の上で上部構造の前面へ上がる。側廊の幅に収まること
+  if (stairs.width > superstructure.promenadeWidth.min - 0.4 + DIM_TOL) r.fail('stairs.width', '外階段が側廊の幅に収まりません');
+  const n = r.obj(o.names, 'names');
+  const nameKeys = ['pier', 'cargoDeck', 'corridor', 'lobby', 'passage', 'promenadeStarboard', 'promenadePort', 'wingStarboard', 'wingPort', 'stairLanding'] as const;
+  const names = Object.fromEntries(nameKeys.map((k) => [k, r.str(n, k, 'names')])) as CargoShipGeneratorTemplate['names'];
+  const dro = r.obj(o.deckRooms, 'deckRooms');
+  const deckRooms = {
+    count: intRange(r, dro, 'count', 'deckRooms', 2, 8),
+    defs: r.arr(dro.defs, 'deckRooms.defs', 2).map((d, i) => parseDedicatedRoom(r, d, `deckRooms.defs[${i}]`, 2.4)),
+  };
+  const bo = r.obj(o.bridge, 'bridge');
+  const bridge = {
+    wheelhouse: parseDedicatedRoom(r, bo.wheelhouse, 'bridge.wheelhouse', 2.4),
+    starboard: parseDedicatedRoom(r, bo.starboard, 'bridge.starboard', 2.4),
+    port: parseDedicatedRoom(r, bo.port, 'bridge.port', 2.4),
+  };
+  const co = r.obj(o.cargo, 'cargo');
+  const cc = r.obj(co.container, 'cargo.container');
+  const cargo = {
+    containers: intRange(r, co, 'containers', 'cargo', 0, 30),
+    container: {
+      width: r.num(cc, 'width', 'cargo.container', 1, 13),
+      depth: r.num(cc, 'depth', 'cargo.container', 1, 3),
+      height: r.num(cc, 'height', 'cargo.container', 1, 3),
+    },
+    aisle: r.num(co, 'aisle', 'cargo', 1.2, 6),
+  };
+  const po = r.obj(o.pier, 'pier');
+  const pier = {
+    depth: r.num(po, 'depth', 'pier', 6, 40),
+    containers: intRange(r, po, 'containers', 'pier', 0, 10),
+    bollards: intRange(r, po, 'bollards', 'pier', 0, 10),
+  };
+  const wn = r.obj(o.window, 'window');
+  const winHeight = r.num(wn, 'height', 'window', 0.3, 2.5);
+  const winSill = r.num(wn, 'sill', 'window', STEP_HEIGHT + 0.2, 2);
+  if (winSill + winHeight > ceilingHeight - 0.1 + DIM_TOL) r.fail('window', `sill + height = ${winSill + winHeight} が天井高を超えます`);
+  const site = parseDedicatedSite(r, o);
+  const flightLen = stairs.steps * stairs.run;
+  if (site.spawnSetback + flightLen > pier.depth - 1 + DIM_TOL) r.fail('site.spawnSetback', 'スポーンはタラップの先の岸壁（pier.depth）の内側が必要です');
+  return {
+    type: 'cargo_ship',
+    id: r.str(o, 'id', ''),
+    name: r.str(o, 'name', ''),
+    summaries: strList(r, o.summaries, 'summaries', 1),
+    wallThickness,
+    slabThickness,
+    snap: parseSnap(r, o),
+    maxAttempts: int(r, o, 'maxAttempts', '', 1, 200),
+    stairs,
+    hull,
+    superstructure,
+    names,
+    deckRooms,
+    cabins: r.arr(o.cabins, 'cabins', 2).map((d, i) => parseDedicatedRoom(r, d, `cabins[${i}]`, 2.4)),
+    bridge,
+    cargo,
+    pier,
+    window: { width: r.num(wn, 'width', 'window', 0.3, 4), height: winHeight, sill: winSill, spacing: r.num(wn, 'spacing', 'window', 0.5, 20) },
+    site,
+    door,
+    furnitureGap: r.num(o, 'furnitureGap', '', 0, 2),
+    wallClearance: r.num(o, 'wallClearance', '', 0, 2),
+    ceilingHeight,
+    entities: parseDedicatedEntities(r, o),
+  };
+}
+
+function validateSupermarketTemplate(r: Reader, o: Record<string, unknown>): SupermarketGeneratorTemplate {
+  const wallThickness = r.num(o, 'wallThickness', '', 0.1, 0.4);
+  const ceilingHeight = r.num(o, 'ceilingHeight', '', MIN_STORY_CLEARANCE, 6);
+  const baseDoor = parseDedicatedDoor(r, o);
+  const dr = r.obj(o.door, 'door');
+  const door = {
+    ...baseDoor,
+    dockWidth: r.num(dr, 'dockWidth', 'door', MIN_DOOR_WIDTH, 3),
+    entranceWidth: r.num(dr, 'entranceWidth', 'door', MIN_DOOR_WIDTH, 3),
+  };
+  const doorPassMin = Math.max(door.width, door.dockWidth, door.entranceWidth) + wallThickness + 2 * door.margin;
+  const b = r.obj(o.building, 'building');
+  const building = {
+    width: numRange(r, b, 'width', 'building', 14, 60),
+    frontDepth: numRange(r, b, 'frontDepth', 'building', 2.5, 10),
+    vestibuleWidth: numRange(r, b, 'vestibuleWidth', 'building', doorPassMin - DIM_TOL, 12),
+    salesDepth: numRange(r, b, 'salesDepth', 'building', 9, 40),
+    corridorDepth: numRange(r, b, 'corridorDepth', 'building', 1.5, 5),
+    backDepth: numRange(r, b, 'backDepth', 'building', 2.5, 12),
+  };
+  if (building.width.min - building.vestibuleWidth.max < 8 - DIM_TOL) r.fail('building.width', '風除室の左右に 4m 以上ずつの小部屋が必要です');
+  const n = r.obj(o.names, 'names');
+  const names = {
+    vestibule: r.str(n, 'vestibule', 'names'),
+    sales: r.str(n, 'sales', 'names'),
+    corridor: r.str(n, 'corridor', 'names'),
+    rearLane: r.str(n, 'rearLane', 'names'),
+  };
+  const sfo = r.obj(o.salesFloor, 'salesFloor');
+  const box3 = (v: unknown, p: string): { width: number; depth: number; height: number } => {
+    const e = r.obj(v, p);
+    return { width: r.num(e, 'width', p, 0.2, 6), depth: r.num(e, 'depth', p, 0.2, 6), height: r.num(e, 'height', p, 0.1, 4) };
+  };
+  const shelfO = r.obj(sfo.shelf, 'salesFloor.shelf');
+  const wallShelfO = r.obj(sfo.wallShelf, 'salesFloor.wallShelf');
+  const coO = r.obj(sfo.checkout, 'salesFloor.checkout');
+  const crossO = r.obj(sfo.crossAisle, 'salesFloor.crossAisle');
+  const frO = r.obj(sfo.freezer, 'salesFloor.freezer');
+  const clO = r.obj(sfo.clutter, 'salesFloor.clutter');
+  const aisleWidth = numRange(r, sfo, 'aisleWidth', 'salesFloor', 1.6, 4);
+  const clutter = { count: intRange(r, clO, 'count', 'salesFloor.clutter', 0, 10), ...box3(clO, 'salesFloor.clutter') };
+  if (aisleWidth.min - clutter.width < 0.9 - DIM_TOL) r.fail('salesFloor.clutter.width', '散乱物を置いても通路幅 0.9m 以上を残す必要があります');
+  const salesFloor = {
+    spawnWeight: r.num(sfo, 'spawnWeight', 'salesFloor', 0),
+    perimeterAisle: r.num(sfo, 'perimeterAisle', 'salesFloor', 1.4, 5),
+    frontAisle: r.num(sfo, 'frontAisle', 'salesFloor', 1.6, 6),
+    aisleWidth,
+    shelf: { depth: r.num(shelfO, 'depth', 'salesFloor.shelf', 0.4, 2), height: r.num(shelfO, 'height', 'salesFloor.shelf', 0.8, 3) },
+    wallShelf: {
+      depth: r.num(wallShelfO, 'depth', 'salesFloor.wallShelf', 0.3, 1.2),
+      height: r.num(wallShelfO, 'height', 'salesFloor.wallShelf', 0.8, 3),
+      chance: r.num(wallShelfO, 'chance', 'salesFloor.wallShelf', 0, 1),
+    },
+    checkout: {
+      count: intRange(r, coO, 'count', 'salesFloor.checkout', 1, 12),
+      length: r.num(coO, 'length', 'salesFloor.checkout', 1, 5),
+      width: r.num(coO, 'width', 'salesFloor.checkout', 0.5, 2),
+      height: r.num(coO, 'height', 'salesFloor.checkout', 0.6, 2),
+      gap: r.num(coO, 'gap', 'salesFloor.checkout', 0.9, 4),
+      backGap: r.num(coO, 'backGap', 'salesFloor.checkout', 1.2, 6),
+    },
+    crossAisle: { width: r.num(crossO, 'width', 'salesFloor.crossAisle', 1.6, 6), minShelfLen: r.num(crossO, 'minShelfLen', 'salesFloor.crossAisle', 1.2, 20) },
+    freezer: { chance: r.num(frO, 'chance', 'salesFloor.freezer', 0, 1), ...box3(frO, 'salesFloor.freezer') },
+    clutter,
+  };
+  const br = r.obj(o.backRooms, 'backRooms');
+  const lotO = r.obj(o.lot, 'lot');
+  const wn = r.obj(o.window, 'window');
+  const winHeight = r.num(wn, 'height', 'window', 0.3, 2.5);
+  // 腰壁が段差許容以下だと、経路探索が窓を歩いて通れる開口とみなしてしまう
+  const winSill = r.num(wn, 'sill', 'window', STEP_HEIGHT + 0.2, 2);
+  if (winSill + winHeight > ceilingHeight - 0.1 + DIM_TOL) r.fail('window', `sill + height = ${winSill + winHeight} が天井高を超えます`);
+  const site = parseDedicatedSite(r, o);
+  const lot = {
+    frontDepth: r.num(lotO, 'frontDepth', 'lot', 4, 40),
+    rearDepth: r.num(lotO, 'rearDepth', 'lot', 3, 30),
+    cars: intRange(r, lotO, 'cars', 'lot', 0, 12),
+    cartBays: intRange(r, lotO, 'cartBays', 'lot', 0, 4),
+  };
+  if (site.spawnSetback > lot.frontDepth + DIM_TOL) r.fail('site.spawnSetback', 'スポーンは正面駐車場（lot.frontDepth）の内側が必要です');
+  return {
+    type: 'supermarket',
+    id: r.str(o, 'id', ''),
+    name: r.str(o, 'name', ''),
+    summaries: strList(r, o.summaries, 'summaries', 1),
+    wallThickness,
+    slabThickness: r.num(o, 'slabThickness', '', 0.1, 0.4),
+    ceilingHeight,
+    snap: parseSnap(r, o),
+    maxAttempts: int(r, o, 'maxAttempts', '', 1, 200),
+    building,
+    names,
+    salesFloor,
+    frontSideRooms: r.arr(o.frontSideRooms, 'frontSideRooms', 2).map((d, i) => parseDedicatedRoom(r, d, `frontSideRooms[${i}]`, 3)),
+    corridorSpawnWeight: r.num(o, 'corridorSpawnWeight', '', 0),
+    backRooms: {
+      dock: parseDedicatedRoom(r, br.dock, 'backRooms.dock', doorPassMin),
+      others: r.arr(br.others, 'backRooms.others', 1).map((d, i) => parseDedicatedRoom(r, d, `backRooms.others[${i}]`, doorPassMin)),
+      count: intRange(r, br, 'count', 'backRooms', 1, 8),
+    },
+    lot,
+    site,
+    door,
+    window: { width: r.num(wn, 'width', 'window', 0.3, 4), height: winHeight, sill: winSill, spacing: r.num(wn, 'spacing', 'window', 0.5, 20) },
+    furnitureGap: r.num(o, 'furnitureGap', '', 0, 3),
+    wallClearance: r.num(o, 'wallClearance', '', 0, 3),
+    entities: parseDedicatedEntities(r, o),
+  };
+}
+
 export function validateGeneratorReferences(tpl: AnyGeneratorTemplate, profiles: AIProfile[]): void {
   const ids = new Set(profiles.map((p) => p.id));
   const src = `generator:${tpl.id}`;
@@ -2804,7 +3107,7 @@ export const DataLoader = {
       verifyModularFallback(tpl, doorLeafHeight);
       return validateMap(generateMap(tpl, seed, stage.id, doorLeafHeight, picked.motif), `generator:${tpl.id}#${seed}`);
     }
-    if (tpl.type === 'aircraft') {
+    if (tpl.type === 'aircraft' || tpl.type === 'supermarket' || tpl.type === 'cargo_ship') {
       const doorLeafHeight = modularDoorLeafHeight(doorConfig);
       return validateMap(generateMap(tpl, seed, stage.id, doorLeafHeight), `generator:${tpl.id}#${seed}`);
     }

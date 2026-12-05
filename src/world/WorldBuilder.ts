@@ -4,7 +4,7 @@ import { disposeObject } from '../core/dispose';
 import type { TextureLibrary, TextureName } from './Materials';
 import { addMotifDecals } from './Decals';
 import { buildScenery } from './Scenery';
-import { motifById, roleOf, type MotifDef } from './Motif';
+import { DEDICATED_MOTIF_IDS, motifById, roleOf, type MotifDef } from './Motif';
 import { buildItem, buildWindow } from './Props';
 import { isLegacyGroundMap, registerGroundPolicy, type StairMark } from './Walk';
 import { subtractRects, type Rect } from './generator/Layout';
@@ -151,11 +151,12 @@ export class WorldBuilder {
     this.motif = map.motif && map.motif !== 'residence' ? motifById(map.motif) : null;
     this.root.name = `world:${map.id}`;
     this.buildFloorAndCeiling();
-    // 機内は外板・内装パネルを生成器が個別に決めているので従来どおり 1 箱 1 材質
-    if (map.motif === 'air_force_one') this.buildBoxes(map.walls, 'wall', this.motif?.interiorTex ?? 'plaster', 0xc8c0b0);
+    // 専用生成器（機内・スーパー・貨物船）は外板・内装・床材を生成器が箱ごとに決めているので 1 箱 1 材質
+    const perBox = map.motif !== undefined && DEDICATED_MOTIF_IDS.has(map.motif);
+    if (perBox) this.buildBoxes(map.walls, 'wall', this.motif?.interiorTex ?? 'plaster', 0xc8c0b0);
     else this.buildRoomAwareWalls();
     this.buildCovers();
-    if (map.motif === 'air_force_one') this.buildBoxes(map.floors, 'floor', this.motif?.groundTex ?? 'wood', 0x8a6844);
+    if (perBox) this.buildBoxes(map.floors, 'floor', this.motif?.groundTex ?? 'wood', 0x8a6844);
     else this.buildFloorSlabs();
     this.buildStairs();
     const propPool = new Map<string, THREE.MeshStandardMaterial>();

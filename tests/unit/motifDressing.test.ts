@@ -57,7 +57,7 @@ describe('motif dressing quality floor', () => {
     const missing: string[] = [];
     for (const id of ['house_compact', 'house', 'embassy', 'air_force_one']) {
       for (const f of templateFurnitureIds(id)) {
-        const motifs: MotifId[] = ['residence', 'japanese_house', 'hospital', 'clubhouse', 'bank', 'office', 'warehouse', 'embassy', 'diner', 'datacenter'];
+        const motifs: MotifId[] = ['residence', 'japanese_house', 'hospital', 'clubhouse', 'bank', 'office', 'warehouse', 'embassy', 'diner', 'datacenter', 'motel', 'museum', 'biolab'];
         for (const m of motifs) {
           const remapped = remapFurnitureForMotif([{ id: f, width: 1, depth: 1, height: 1, place: 'wall', count: { min: 1, max: 1 } }], m);
           for (const r of remapped) if (!SCENERY_PROPS.has(r.id)) missing.push(`${id}:${f}→${r.id} (${m})`);
@@ -83,6 +83,9 @@ describe('motif dressing quality floor', () => {
     ['clubhouse', 'pool_table'],
     ['datacenter', 'server_rack'],
     ['diner', 'booth_seat'],
+    ['motel', 'reception_desk'],
+    ['museum', 'gallery_wall'],
+    ['biolab', 'lab_bench'],
   ];
 
   it.each(signatureLayouts)(
@@ -96,9 +99,9 @@ describe('motif dressing quality floor', () => {
   );
 
   it('keeps row furniture off doorways', () => {
-    const rowProps = new Set(['server_rack', 'pallet_rack', 'cubicle_row', 'chair_row']);
+    const rowProps = new Set(['server_rack', 'pallet_rack', 'cubicle_row', 'chair_row', 'gallery_wall', 'lab_bench']);
     for (const gen of TEMPLATES) {
-      for (const motif of ['office', 'warehouse', 'hospital', 'datacenter'] as MotifId[]) {
+      for (const motif of ['office', 'warehouse', 'hospital', 'datacenter', 'museum', 'biolab'] as MotifId[]) {
         for (const seed of [7, 1234, 98765]) {
           const map = mapFor(gen, motif, seed);
           for (const row of map.covers.filter((c) => c.prop && rowProps.has(c.prop))) {
@@ -116,7 +119,7 @@ describe('motif dressing quality floor', () => {
 
   it('does not leave home furniture in facility motifs built from house templates', () => {
     const homeOnly = new Set(['bed', 'bathtub', 'tv_board', 'shoe_cabinet', 'low_table', 'island']);
-    for (const motif of ['office', 'bank', 'hospital', 'warehouse', 'datacenter', 'diner'] as MotifId[]) {
+    for (const motif of ['office', 'bank', 'hospital', 'warehouse', 'datacenter', 'diner', 'museum', 'biolab'] as MotifId[]) {
       for (const seed of [11, 22, 33]) {
         const found = mapFor('house', motif, seed).covers.filter((c) => c.prop && homeOnly.has(c.prop)).map((c) => c.prop);
         expect(found, `${motif}#${seed}`).toEqual([]);

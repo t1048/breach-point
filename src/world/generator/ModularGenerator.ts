@@ -303,6 +303,21 @@ function fallbackCoversForMotif(motifId: MotifId): Omit<FurnitureDef, 'count'>[]
         { id: 'server_rack', width: 1.2, depth: 0.9, height: 2.0, place: 'wall', chance: 1 },
         { id: 'table', width: 1.4, depth: 0.85, height: 0.76, place: 'center', chance: 1 },
       ];
+    case 'motel':
+      return [
+        { id: 'bed', width: 2.0, depth: 1.5, height: 0.6, place: 'wall', chance: 1 },
+        { id: 'wardrobe', width: 1.0, depth: 0.6, height: 1.9, place: 'wall', chance: 1 },
+      ];
+    case 'museum':
+      return [
+        { id: 'display_case', width: 1.4, depth: 0.8, height: 1.25, place: 'center', chance: 1 },
+        { id: 'pedestal', width: 0.7, depth: 0.7, height: 1.4, place: 'center', chance: 1 },
+      ];
+    case 'biolab':
+      return [
+        { id: 'lab_bench', width: 2.0, depth: 0.9, height: 1.45, place: 'wall', chance: 1 },
+        { id: 'table', width: 1.4, depth: 0.85, height: 0.85, place: 'center', chance: 1 },
+      ];
     case 'hospital':
       return [
         { id: 'medcab', width: 1.0, depth: 0.5, height: 1.6, place: 'wall', chance: 1 },
