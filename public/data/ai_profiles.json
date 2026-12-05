@@ -36,7 +36,7 @@
         "hesitateRetreatSpeed": 0.8,
         "hesitateRetreatMax": 2.5,
         "hesitateShakeDeg": 4,
-        "moveSpeed": 2.7,
+        "moveSpeed": 2.3,
         "fireInterval": 0.45,
         "shotsPerPeek": 3,
         "magazineSize": 8,
@@ -134,7 +134,7 @@
         "hesitateRetreatSpeed": 0.8,
         "hesitateRetreatMax": 2.5,
         "hesitateShakeDeg": 4,
-        "moveSpeed": 3.0,
+        "moveSpeed": 2.55,
         "fireInterval": 0.3,
         "shotsPerPeek": 5,
         "magazineSize": 12,
@@ -228,7 +228,7 @@
       "civilian": {
         "gunshotHearScale": 1.0,
         "occludedScale": 0.5,
-        "panicFleeSpeed": 1.9,
+        "panicFleeSpeed": 1.6,
         "panicFleeSec": 1.2,
         "securedTint": 6742931
       }
@@ -269,7 +269,7 @@
         "hesitateRetreatSpeed": 0.8,
         "hesitateRetreatMax": 2.5,
         "hesitateShakeDeg": 4,
-        "moveSpeed": 2.9,
+        "moveSpeed": 2.45,
         "fireInterval": 0.36,
         "shotsPerPeek": 4,
         "magazineSize": 10,

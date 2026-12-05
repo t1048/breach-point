@@ -29,6 +29,13 @@
       "moraleDamage": 18, "noiseRadius": 52, "pellets": 8, "moveSpeedMul": 0.96, "unlockLevel": 4
     },
     {
+      "id": "pistol", "name": "拳銃", "category": "secondary", "slot": 2, "faction": "swat",
+      "damage": 26, "fireRate": 5, "magazineSize": 15, "reloadTime": 1.5, "range": 30,
+      "hipSpread": 0.65, "adsSpread": 0.55, "adsMoveSpeedMultiplier": 1.0, "moveSpreadPenalty": 1.2,
+      "recoilPitch": 1.3, "recoilYawRange": 0.35, "recoilRecovery": 9,
+      "moraleDamage": 0, "noiseRadius": 30, "moveSpeedMul": 1.18, "stance": "car", "unlockLevel": 1
+    },
+    {
       "id": "pepperball", "name": "ペッパーボール銃", "category": "nonlethal", "slot": 2,
       "damage": 0, "fireRate": 3, "magazineSize": 12, "reloadTime": 2.5, "range": 25,
       "hipSpread": 0.5, "adsSpread": 0.5, "adsMoveSpeedMultiplier": 1.0, "moveSpreadPenalty": 2.0,
@@ -62,6 +69,13 @@
       "hipSpread": 1.1, "adsSpread": 0.65, "adsMoveSpeedMultiplier": 0.95, "moveSpreadPenalty": 2.8,
       "recoilPitch": 1.25, "recoilYawRange": 0.55, "recoilRecovery": 5.5,
       "moraleDamage": 0, "noiseRadius": 44, "moveSpeedMul": 0.96, "unlockLevel": 4
+    },
+    {
+      "id": "suspect_pistol", "name": "拳銃", "category": "secondary", "slot": 2, "faction": "suspect",
+      "damage": 24, "fireRate": 4.5, "magazineSize": 12, "reloadTime": 1.8, "range": 26, "reserveMagazines": 3,
+      "hipSpread": 1.6, "adsSpread": 1.4, "adsMoveSpeedMultiplier": 1.0, "moveSpreadPenalty": 2.4,
+      "recoilPitch": 1.8, "recoilYawRange": 0.7, "recoilRecovery": 6.5,
+      "moraleDamage": 0, "noiseRadius": 30, "moveSpeedMul": 1.18, "unlockLevel": 1
     },
     {
       "id": "flashbang", "name": "フラッシュバン", "category": "throwable", "slot": 3,

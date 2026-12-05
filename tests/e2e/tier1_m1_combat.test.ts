@@ -463,7 +463,7 @@ describe('Tier 1 — M1 Combat Overhaul (F1–F5)', () => {
       expect(pEnd).toBeCloseTo(1.0, 2);
     });
 
-    it('F4.4: SWAT_COMBAT.moveSpeed ramps moderately toward 2.48 m/s at high pressure', () => {
+    it('F4.4: SWAT_COMBAT.moveSpeed ramps moderately toward 2.1 m/s at high pressure', () => {
       const h = track(
         createSwatHarness({
           map: makeSingleRoomMap(),
@@ -475,7 +475,7 @@ describe('Tier 1 — M1 Combat Overhaul (F1–F5)', () => {
       const baseSpeed = SWAT_COMBAT.moveSpeed;
       h.step(PRESSURE_RAMP_SEC + 2, 0.05);
       expect(h.team.combatProfile.moveSpeed).toBeGreaterThan(baseSpeed);
-      expect(h.team.combatProfile.moveSpeed).toBeCloseTo(2.48, 2);
+      expect(h.team.combatProfile.moveSpeed).toBeCloseTo(2.1, 2);
     });
 
     it('F4.5: Downed SWAT unit adds PRESSURE_PER_DOWN bonus to team pressure', () => {

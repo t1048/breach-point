@@ -11,9 +11,9 @@
   "arrest": { "range": 2.3, "coneDeg": 75, "holdSec": 2.0, "evidenceRange": 2.2, "evidenceHoldSec": 0.7, "arrestText": "F長押し: 容疑者拘束", "evidenceText": "F長押し: 証拠品押収", "civilianRange": 2.3, "civilianHoldSec": 1.5, "civilianText": "F長押し: 人質確保", "radioReportChance": 0.38 },
   "warning": { "range": 15, "coneDeg": 90, "cooldown": 2, "subtitleSec": 2.5, "text": "警察だ！武器を捨てろ！", "noiseRadius": 25 },
   "lean": { "maxOffset": 0.5, "maxRollDeg": 12, "outSec": 0.38, "returnSec": 0.30, "headRadius": 0.15 },
-  "speeds": { "run": 2.95, "quiet": 1.45, "crouch": 1.25 },
+  "speeds": { "run": 2.5, "quiet": 1.25, "crouch": 1.05 },
   "footstep": {
-    "interval": { "run": 0.48, "quiet": 0.78, "crouch": 0.82 },
+    "interval": { "run": 0.56, "quiet": 0.9, "crouch": 0.97 },
     "radius": { "run": 12, "quiet": 3, "crouch": 3 }
   },
   "wounds": {

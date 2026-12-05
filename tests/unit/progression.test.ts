@@ -511,4 +511,19 @@ describe('Weapon filtering for slot-1 progression safety', () => {
     expect(suspectList.map((w) => w.id)).toEqual(['machine_pistol']);
     expect(suspectList[0]!.reserveMagazines).toBe(5);
   });
+
+  it('keeps the always-carried sidearm in both modes while narrowing the primary', async () => {
+    const { swatWeapons, suspectWeapons } = await import('../../src/modes/suspect_mode/SuspectMode');
+    const mockDefs = [
+      { id: 'rifle', name: 'カービン', category: 'primary', slot: 1, faction: 'swat' },
+      { id: 'smg', name: 'SMG', category: 'primary', slot: 1, faction: 'swat' },
+      { id: 'pistol', name: '拳銃', category: 'secondary', slot: 2, faction: 'swat' },
+      { id: 'pepperball', name: 'ペッパー', category: 'nonlethal', slot: 2 },
+      { id: 'machine_pistol', name: '改造拳銃', category: 'primary', slot: 1, faction: 'suspect', reserveMagazines: 3 },
+      { id: 'suspect_smg', name: 'SMG', category: 'primary', slot: 1, faction: 'suspect', reserveMagazines: 3 },
+      { id: 'suspect_pistol', name: '拳銃', category: 'secondary', slot: 2, faction: 'suspect', reserveMagazines: 3 },
+    ] as never;
+    expect(swatWeapons(mockDefs, 'smg').map((w) => w.id)).toEqual(['smg', 'pistol', 'pepperball']);
+    expect(suspectWeapons(mockDefs, undefined, 'suspect_smg').map((w) => w.id)).toEqual(['suspect_smg', 'suspect_pistol']);
+  });
 });

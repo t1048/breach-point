@@ -89,8 +89,8 @@ describe('SwatTeam — F2 Flinch Ramp, F3 Vulnerability Rush, F4 Perception/Spee
     expect(SHIELD_COMBAT.flinchSec).toBeCloseTo(0.06, 4);
     expect(team.combatProfile.flinchSec).toBeCloseTo(0.35, 4);
     expect(team.shieldCombatProfile.flinchSec).toBeCloseTo(0.06, 4);
-    expect(team.combatProfile.moveSpeed).toBeCloseTo(2.35, 4);
-    expect(team.shieldCombatProfile.moveSpeed).toBeCloseTo(1.95, 4);
+    expect(team.combatProfile.moveSpeed).toBeCloseTo(2.0, 4);
+    expect(team.shieldCombatProfile.moveSpeed).toBeCloseTo(1.65, 4);
     expect(team.reactionSec).toBeCloseTo(0.35, 4);
 
     team.beginAssault();
@@ -102,8 +102,8 @@ describe('SwatTeam — F2 Flinch Ramp, F3 Vulnerability Rush, F4 Perception/Spee
     expect(team.currentPressure).toBeCloseTo(1, 3);
     expect(team.combatProfile.flinchSec).toBeCloseTo(0.09, 3);
     expect(team.shieldCombatProfile.flinchSec).toBeCloseTo(0.05, 3);
-    expect(team.combatProfile.moveSpeed).toBeCloseTo(2.48, 3);
-    expect(team.shieldCombatProfile.moveSpeed).toBeCloseTo(2.2, 3);
+    expect(team.combatProfile.moveSpeed).toBeCloseTo(2.1, 3);
+    expect(team.shieldCombatProfile.moveSpeed).toBeCloseTo(1.87, 3);
     expect(team.reactionSec).toBeCloseTo(0.16, 3);
     // Module-level baseline exports remain untouched
     expect(SWAT_COMBAT.flinchSec).toBeCloseTo(0.35, 4);
@@ -115,8 +115,8 @@ describe('SwatTeam — F2 Flinch Ramp, F3 Vulnerability Rush, F4 Perception/Spee
     const { team: team2 } = makeTestSwatTeam();
     expect(team2.combatProfile.flinchSec).toBeCloseTo(0.35, 4);
     expect(team2.shieldCombatProfile.flinchSec).toBeCloseTo(0.06, 4);
-    expect(team2.combatProfile.moveSpeed).toBeCloseTo(2.35, 4);
-    expect(team2.shieldCombatProfile.moveSpeed).toBeCloseTo(1.95, 4);
+    expect(team2.combatProfile.moveSpeed).toBeCloseTo(2.0, 4);
+    expect(team2.shieldCombatProfile.moveSpeed).toBeCloseTo(1.65, 4);
     team2.dispose();
   });
 

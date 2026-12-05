@@ -110,7 +110,7 @@ export function prepareSuspectMode(map: MapData): SuspectModeSetup {
   };
 }
 
-/** 容疑者が使える武器（primaryWeaponId 指定時はその 1 本のみ携行し、数字キーでの未解放循環を防ぐ） */
+/** 容疑者が使える武器（primaryWeaponId 指定時は主武器をその 1 本に絞り、数字キーでの未解放循環を防ぐ。副武器の拳銃は常に携行） */
 export function suspectWeapons(
   defs: readonly WeaponDef[],
   reserveMagazines?: number,
@@ -119,8 +119,9 @@ export function suspectWeapons(
   const own = defs.filter((w) => w.faction === 'suspect' && w.category !== 'throwable');
   let list = own.length > 0 ? own : defs.filter((w) => w.category === 'primary');
   if (primaryWeaponId) {
-    const picked = list.filter((w) => w.id === primaryWeaponId);
-    if (picked.length > 0) list = picked;
+    // 主武器だけ絞り込み、副武器（拳銃）は常に携行する
+    const picked = list.filter((w) => w.category !== 'primary' || w.id === primaryWeaponId);
+    if (picked.some((w) => w.category === 'primary')) list = picked;
   }
   if (reserveMagazines === undefined) return list;
   return list.map((w) => (w.reserveMagazines !== undefined ? { ...w, reserveMagazines } : w));

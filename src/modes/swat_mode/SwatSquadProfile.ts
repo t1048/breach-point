@@ -12,7 +12,7 @@ export const BASE_SWAT_COMBAT: Readonly<CombatParams> = Object.freeze({
   hesitateRetreatSpeed: 0.8,
   hesitateRetreatMax: 1.5,
   hesitateShakeDeg: 0,
-  moveSpeed: 2.35,
+  moveSpeed: 2.0,
   fireInterval: 0.2,
   shotsPerPeek: 4,
   magazineSize: 30,
@@ -52,7 +52,7 @@ export const BASE_SWAT_MOBILITY: Readonly<MobilityParams> = Object.freeze({
  */
 export const BASE_SHIELD_COMBAT: Readonly<CombatParams> = Object.freeze({
   ...BASE_SWAT_COMBAT,
-  moveSpeed: 1.95,
+  moveSpeed: 1.65,
   fireInterval: 0.32,
   shotsPerPeek: 5,
   magazineSize: 15,
