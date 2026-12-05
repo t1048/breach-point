@@ -5,6 +5,7 @@ import { generateAircraft } from './AircraftGenerator';
 import { generateHouse } from './HouseGenerator';
 import { generateModularMap } from './ModularGenerator';
 import { generateSupermarket } from './SupermarketGenerator';
+import { generateDowntown } from './DowntownGenerator';
 import { generateCargoShip } from './CargoShipGenerator';
 import { normalizeSeed } from './Rng';
 
@@ -122,14 +123,17 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
   const hasBasement = indoorRooms.some((r) => (r.floorY ?? 0) < -0.5);
   const hasUpper = indoorRooms.some((r) => (r.floorY ?? 0) > 1.5);
   const hasMultiFloor = hasBasement || hasUpper;
+  const hasThirdFloor = indoorRooms.some((r) => (r.floorY ?? 0) > 4.5);
   const storyDesc =
     hasBasement && hasUpper
       ? '地下を含む3層構造'
-      : hasUpper
-        ? '二階建て'
-        : hasBasement
-          ? '地下階を備える構成'
-          : '平屋';
+      : hasThirdFloor
+        ? '地上3階建て'
+        : hasUpper
+          ? '二階建て'
+          : hasBasement
+            ? '地下階を備える構成'
+            : '平屋';
   const approachRoom =
     rooms.find((r) => r.outdoor && /(front_approach|approach|porch)/i.test(r.id)) ??
     rooms.find((r) => r.outdoor);
@@ -393,6 +397,12 @@ export function generateMap(
       throw new Error(`[generator:${template.id}] type "supermarket" の生成には doors.json の扉高 (doorLeafHeight) が必要です`);
     }
     return reconcileBriefingSummary(generateSupermarket(template, normSeed, mapId, doorLeafHeight));
+  }
+  if (template.type === 'downtown') {
+    if (doorLeafHeight === undefined) {
+      throw new Error(`[generator:${template.id}] type "downtown" の生成には doors.json の扉高 (doorLeafHeight) が必要です`);
+    }
+    return reconcileBriefingSummary(generateDowntown(template, normSeed, mapId, doorLeafHeight));
   }
   if (template.type === 'cargo_ship') {
     if (doorLeafHeight === undefined) {

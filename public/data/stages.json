@@ -28,9 +28,10 @@
         {
           "generator": "house",
           "weight": 5,
-          "motifs": { "residence": 3, "office": 3, "japanese_house": 2, "clubhouse": 2, "hospital": 2, "bank": 2, "warehouse": 2, "diner": 3, "datacenter": 2, "motel": 3, "museum": 2, "biolab": 2, "downtown": 4 }
+          "motifs": { "residence": 3, "office": 3, "japanese_house": 2, "clubhouse": 2, "hospital": 2, "bank": 2, "warehouse": 2, "diner": 3, "datacenter": 2, "motel": 3, "museum": 2, "biolab": 2 }
         },
-        { "generator": "supermarket", "weight": 1 }
+        { "generator": "supermarket", "weight": 1 },
+        { "generator": "downtown", "weight": 1, "late": true }
       ]
     },
     {

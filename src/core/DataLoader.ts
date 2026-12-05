@@ -55,6 +55,8 @@ import type {
   ModularEntitiesDef,
   SupermarketGeneratorTemplate,
   CargoShipGeneratorTemplate,
+  DowntownFloorDef,
+  DowntownGeneratorTemplate,
   AircraftRoomDef,
   AircraftSeatingDef,
   ModularFurnitureDef,
@@ -479,9 +481,10 @@ export function validateStages(raw: unknown, source = 'stages'): StageEntry[] {
           if (!Object.values(motifs).some((w) => (w ?? 0) > 0)) r.fail(`${vp}.motifs`, '正の重みが 1 つ以上必要です');
           variant.motifs = motifs;
         }
+        if (ve.late !== undefined && r.bool(ve, 'late', vp)) variant.late = true;
         return variant;
       });
-      if (!entry.variants.some((v) => v.weight > 0)) r.fail(`${p}.variants`, '正の重みが 1 つ以上必要です');
+      if (!entry.variants.some((v) => v.weight > 0 && !v.late)) r.fail(`${p}.variants`, '後から足した候補（late）以外に正の重みが 1 つ以上必要です');
     }
     if (e.threat !== undefined) entry.threat = readStageThreat(r, r.obj(e.threat, `${p}.threat`), `${p}.threat`);
     return entry;
@@ -561,11 +564,12 @@ function parseSpecialArea(r: Reader, o: Record<string, unknown>, key: string): S
 export function validateGeneratorTemplate(raw: unknown, source = 'generator'): AnyGeneratorTemplate {
   const r = new Reader(source);
   const o = r.obj(raw, '');
-  const type = r.oneOf(o, 'type', '', ['house', 'modular', 'aircraft', 'supermarket', 'cargo_ship'] as const);
+  const type = r.oneOf(o, 'type', '', ['house', 'modular', 'aircraft', 'supermarket', 'cargo_ship', 'downtown'] as const);
   if (type === 'modular') return validateModularTemplate(r, o);
   if (type === 'aircraft') return validateAircraftTemplate(r, o);
   if (type === 'supermarket') return validateSupermarketTemplate(r, o);
   if (type === 'cargo_ship') return validateCargoShipTemplate(r, o);
+  if (type === 'downtown') return validateDowntownTemplate(r, o);
   return validateHouseTemplate(r, o);
 }
 
@@ -1631,6 +1635,112 @@ function validateCargoShipTemplate(r: Reader, o: Record<string, unknown>): Cargo
     furnitureGap: r.num(o, 'furnitureGap', '', 0, 2),
     wallClearance: r.num(o, 'wallClearance', '', 0, 2),
     ceilingHeight,
+    entities: parseDedicatedEntities(r, o),
+  };
+}
+
+function validateDowntownTemplate(r: Reader, o: Record<string, unknown>): DowntownGeneratorTemplate {
+  const wallThickness = r.num(o, 'wallThickness', '', 0.1, 0.4);
+  const slabThickness = r.num(o, 'slabThickness', '', 0.1, 0.4);
+  const baseDoor = parseDedicatedDoor(r, o);
+  const dr = r.obj(o.door, 'door');
+  const door = { ...baseDoor, entranceWidth: r.num(dr, 'entranceWidth', 'door', MIN_DOOR_WIDTH, 3) };
+  const doorPassMin = door.width + wallThickness + 2 * door.margin;
+  const so = r.obj(o.stairs, 'stairs');
+  const stairs = {
+    steps: int(r, so, 'steps', 'stairs', 10, 24),
+    rise: r.num(so, 'rise', 'stairs', 0.1, 0.25),
+    run: r.num(so, 'run', 'stairs', 0.22, 0.4),
+    width: r.num(so, 'width', 'stairs', 0.9, 1.6),
+    // 階段室の扉は踊り場に付けるので、扉の取れる長さが要る
+    landing: r.num(so, 'landing', 'stairs', doorPassMin - DIM_TOL, 4),
+    railHeight: r.num(so, 'railHeight', 'stairs', 0.9, 1.4),
+  };
+  const storyH = stairs.steps * stairs.rise;
+  const ceilingHeight = r.num(o, 'ceilingHeight', '', MIN_STORY_CLEARANCE, 6);
+  if (ceilingHeight > storyH - slabThickness + DIM_TOL) r.fail('ceilingHeight', `階高 ${storyH} − スラブ厚を超えています`);
+  const b = r.obj(o.building, 'building');
+  const building = {
+    width: numRange(r, b, 'width', 'building', 16, 40),
+    frontDepth: numRange(r, b, 'frontDepth', 'building', 3.5, 10),
+    corridorDepth: numRange(r, b, 'corridorDepth', 'building', door.width + 0.4 - DIM_TOL, 4),
+    rearDepth: numRange(r, b, 'rearDepth', 'building', 2.4, 6),
+    lobbyWidth: numRange(r, b, 'lobbyWidth', 'building', doorPassMin + 2 - DIM_TOL, 20),
+    parapetHeight: r.num(b, 'parapetHeight', 'building', 0, 2),
+  };
+  // 奥の帯に階段 2 列（往路・復路）と手すり、廊下側の通り道 0.9m が収まること
+  const laneNeed = wallThickness + 2 * stairs.width + 0.1 + 0.9;
+  if (building.rearDepth.min < laneNeed - DIM_TOL) r.fail('building.rearDepth', `階段 2 列と通り道に ${laneNeed.toFixed(2)}m 以上が必要です`);
+  // 両端の階段室（踊り場 2 つ＋階段）と、その間に奥の部屋 1 室以上
+  const stairRoomLen = 2 * stairs.landing + stairs.steps * stairs.run;
+  if (building.width.min < 2 * stairRoomLen + doorPassMin - DIM_TOL) r.fail('building.width', `両端の階段室 ${stairRoomLen.toFixed(2)}m ×2 と奥の部屋が収まりません`);
+  if (building.width.min - building.lobbyWidth.max < 2 * 3 - DIM_TOL) r.fail('building.lobbyWidth', 'ロビーの左右に 3m 以上ずつの部屋が必要です');
+  const n = r.obj(o.names, 'names');
+  const nameKeys = ['street', 'rearLane', 'corridor', 'mainStair', 'emergencyStair'] as const;
+  const names = Object.fromEntries(nameKeys.map((k) => [k, r.str(n, k, 'names')])) as DowntownGeneratorTemplate['names'];
+  const to = r.obj(o.teller, 'teller');
+  const teller = {
+    setback: r.num(to, 'setback', 'teller', 1.2, 4),
+    depth: r.num(to, 'depth', 'teller', 0.4, 1.2),
+    height: r.num(to, 'height', 'teller', 0.8, 1.4),
+    gate: r.num(to, 'gate', 'teller', 1.0, 3),
+    segment: r.num(to, 'segment', 'teller', 1.0, 4),
+  };
+  const fo = r.arr(o.floors, 'floors', 3);
+  if (fo.length !== 3) r.fail('floors', '1F・2F・3F の 3 要素が必要です');
+  const floors = fo.map((fv, i): DowntownFloorDef => {
+    const p = `floors[${i}]`;
+    const f = r.obj(fv, p);
+    const fr = r.obj(f.front, `${p}.front`);
+    const rr = r.obj(f.rear, `${p}.rear`);
+    return {
+      front: {
+        count: intRange(r, fr, 'count', `${p}.front`, 1, 8),
+        defs: r.arr(fr.defs, `${p}.front.defs`, 1).map((d, j) => parseDedicatedRoom(r, d, `${p}.front.defs[${j}]`, Math.max(2.4, doorPassMin))),
+      },
+      rear: {
+        count: intRange(r, rr, 'count', `${p}.rear`, 0, 6),
+        defs: r.arr(rr.defs, `${p}.rear.defs`, 1).map((d, j) => parseDedicatedRoom(r, d, `${p}.rear.defs[${j}]`, Math.max(2.0, doorPassMin))),
+      },
+    };
+  }) as DowntownGeneratorTemplate['floors'];
+  const lotO = r.obj(o.lot, 'lot');
+  const lot = { frontDepth: r.num(lotO, 'frontDepth', 'lot', 4, 40), rearDepth: r.num(lotO, 'rearDepth', 'lot', 3, 30) };
+  const parseWindow = (key: 'window' | 'showWindow'): DowntownGeneratorTemplate['window'] => {
+    const wn = r.obj(o[key], key);
+    const height = r.num(wn, 'height', key, 0.3, 2.5);
+    // 腰壁が段差許容以下だと、経路探索が窓を歩いて通れる開口とみなしてしまう
+    const sill = r.num(wn, 'sill', key, STEP_HEIGHT + 0.2, 2);
+    if (sill + height > ceilingHeight - 0.1 + DIM_TOL) r.fail(key, `sill + height = ${sill + height} が天井高を超えます`);
+    return { width: r.num(wn, 'width', key, 0.3, 4), height, sill, spacing: r.num(wn, 'spacing', key, 0.5, 20) };
+  };
+  const site = parseDedicatedSite(r, o);
+  if (site.spawnSetback > lot.frontDepth + DIM_TOL) r.fail('site.spawnSetback', 'スポーンは正面の通り（lot.frontDepth）の内側が必要です');
+  return {
+    type: 'downtown',
+    id: r.str(o, 'id', ''),
+    name: r.str(o, 'name', ''),
+    summaries: strList(r, o.summaries, 'summaries', 1),
+    wallThickness,
+    slabThickness,
+    snap: parseSnap(r, o),
+    maxAttempts: int(r, o, 'maxAttempts', '', 1, 200),
+    ceilingHeight,
+    stairs,
+    building,
+    names,
+    corridorSpawnWeight: r.num(o, 'corridorSpawnWeight', '', 0),
+    lobby: parseDedicatedRoom(r, o.lobby, 'lobby', building.lobbyWidth.min),
+    teller,
+    rearEntry: parseDedicatedRoom(r, o.rearEntry, 'rearEntry', doorPassMin),
+    floors,
+    lot,
+    window: parseWindow('window'),
+    showWindow: parseWindow('showWindow'),
+    site,
+    door,
+    furnitureGap: r.num(o, 'furnitureGap', '', 0, 2),
+    wallClearance: r.num(o, 'wallClearance', '', 0, 2),
     entities: parseDedicatedEntities(r, o),
   };
 }
@@ -3149,7 +3259,7 @@ export const DataLoader = {
       verifyModularFallback(tpl, doorLeafHeight);
       return validateMap(generateMap(tpl, seed, stage.id, doorLeafHeight, picked.motif), `generator:${tpl.id}#${seed}`);
     }
-    if (tpl.type === 'aircraft' || tpl.type === 'supermarket' || tpl.type === 'cargo_ship') {
+    if (tpl.type === 'aircraft' || tpl.type === 'supermarket' || tpl.type === 'cargo_ship' || tpl.type === 'downtown') {
       const doorLeafHeight = modularDoorLeafHeight(doorConfig);
       return validateMap(generateMap(tpl, seed, stage.id, doorLeafHeight), `generator:${tpl.id}#${seed}`);
     }

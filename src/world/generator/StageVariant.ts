@@ -1,4 +1,4 @@
-import { LATE_MOTIF_IDS, type MotifId, type StageEntry } from '../../core/types';
+import { LATE_MOTIF_IDS, type MotifId, type StageEntry, type StageVariant } from '../../core/types';
 import { normalizeSeed } from './Rng';
 
 export interface PickedStageVariant {
@@ -47,6 +47,25 @@ function pickMotif(entries: readonly (readonly [MotifId, number])[], seed: numbe
 }
 
 /**
+ * 重み付きで建物候補を選ぶ。後から足した候補（late）は別ハッシュで重みの割合だけ先に判定し、
+ * 外れたら従来の候補から従来の乱数で選ぶ（既存シードの建物が入れ替わらない）。
+ */
+function pickVariant(pool: readonly StageVariant[], seed: number): StageVariant {
+  const legacy = pool.filter((x) => !x.late);
+  const late = pool.filter((x) => x.late && x.weight > 0);
+  if (late.length > 0) {
+    const total = pool.reduce((s, x) => s + Math.max(0, x.weight), 0);
+    let acc = unit(seed, 0x2f9be6cd) * total;
+    for (const x of late) {
+      acc -= x.weight;
+      if (acc < 0) return x;
+    }
+  }
+  const base = legacy.length > 0 ? legacy : pool;
+  return pickWeighted(base.map((x) => [x, x.weight] as const), unit(seed, 0x5bd1e995)) ?? base[0]!;
+}
+
+/**
  * ステージの建物候補（variants）から、シードで生成器とモチーフを 1 つ決める。
  * 同じシードなら同じ結果。variants が無ければ stage.generator とシード由来のモチーフ。
  * allowedMotifs が指定された場合、許可されたモチーフに絞り込んで選択する（未指定時は従来と完全同一）。
@@ -74,7 +93,7 @@ export function pickStageVariant(
       )
     : variants;
   const pool = eligibleVariants.length > 0 ? eligibleVariants : variants;
-  const v = pickWeighted(pool.map((x) => [x, x.weight] as const), unit(seed, 0x5bd1e995)) ?? pool[0]!;
+  const v = pickVariant(pool, seed);
   if (!v.motifs) return { generator: v.generator };
   const allEntries = Object.entries(v.motifs) as [MotifId, number][];
   const entries = filter ? allEntries.filter(([m]) => filter.has(m)) : allEntries;
