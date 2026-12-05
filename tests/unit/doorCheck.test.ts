@@ -44,6 +44,8 @@ function setup(
     gas?: number;
     entryMode?: 'dynamic' | 'stealth';
     wand?: boolean;
+    /** 扉の向こう（-z 側）に部屋を置く */
+    withRoom?: boolean;
   } = {},
 ) {
   const commands: { deg: number; fast: boolean }[] = [];
@@ -106,14 +108,18 @@ function setup(
     gasLeft: opts.gas ?? 3,
     allies: [ally],
     player: { position: new THREE.Vector3(0, 0, 0) },
-    rooms: [],
+    rooms: opts.withRoom ? [{ id: 'r_in', x: 0, z: -5, width: 6, depth: 6, floorY: 0 }] : [],
+    entities: { suspects: new Map(), civilians: new Map() },
+    bus,
     entryMode: opts.entryMode ?? 'dynamic',
     stealthEntryAllowed: true,
     wandHintAvailable: opts.wand ?? false,
     resetUnitForOrder,
     emitRadio: (_a: AllyUnit, ja: string, en?: string) => radio.push({ ja, en }),
   } as unknown as SquadContext;
-  return { ctx, ally, door, traps, radio, detonations, commands };
+  const reports: { roomId: string | null; source: string }[] = [];
+  bus.on('scoutReport', (e) => reports.push({ roomId: e.roomId, source: e.source }));
+  return { ctx, ally, door, traps, radio, detonations, commands, reports };
 }
 
 function runTick(fn: (dt: number) => boolean, dt = 0.1, max = 400): number {
@@ -152,8 +158,13 @@ describe('ドアチェック（Z #2）: 突入モードと解放状況で確認�
       traps.update(dt);
       return busy;
     });
-    expect(commands).toEqual([{ deg: SAFE_DISARM_PEEK_DEG, fast: true }]);
-    expect(door.angle).toBe(SAFE_DISARM_PEEK_DEG);
+    // 少し開けて覗いたら、確認後に閉じ戻す（遊びの範囲内なので起爆しない）
+    expect(commands).toEqual([
+      { deg: SAFE_DISARM_PEEK_DEG, fast: true },
+      { deg: 0, fast: true },
+    ]);
+    expect(door.angle).toBe(0);
+    traps.update(0.1);
     expect(detonations).toEqual([]);
     expect(traps.isDiscovered(door.id)).toBe(true);
     expect(ctx.doorChecks.get(door.id)).toMatchObject({ trapFound: true, locked: false });
@@ -168,8 +179,41 @@ describe('ドアチェック（Z #2）: 突入モードと解放状況で確認�
     const { ctx, ally, door, traps, commands } = setup({ trapped: true, entryMode: 'stealth', wand: false });
     startCheck(ctx, ally);
     runTick((dt) => tickCheck(ctx, ally, dt));
-    expect(commands).toEqual([{ deg: SAFE_DISARM_PEEK_DEG, fast: false }]);
+    expect(commands).toEqual([
+      { deg: SAFE_DISARM_PEEK_DEG, fast: false },
+      { deg: 0, fast: false },
+    ]);
+    expect(door.angle).toBe(0);
     expect(traps.isDiscovered(door.id)).toBe(true);
+  });
+
+  it('元から開いていた扉は閉じない', () => {
+    const { ctx, ally, door, commands } = setup({ trapped: false, entryMode: 'dynamic' });
+    door.angle = 40;
+    door.targetAngle = 40;
+    startCheck(ctx, ally);
+    runTick((dt) => tickCheck(ctx, ally, dt));
+    expect(commands).toEqual([]);
+    expect(door.angle).toBe(40);
+  });
+
+  it('途中で別の指示に切り替えても、少し開けた扉は閉じ戻す', () => {
+    const { ctx, ally, door, commands } = setup({ trapped: false, entryMode: 'dynamic' });
+    startCheck(ctx, ally);
+    tickCheck(ctx, ally, 0.1);
+    expect(door.angle).toBe(SAFE_DISARM_PEEK_DEG);
+    resetUnitForOrder(ally, 'follow');
+    expect(commands.at(-1)).toEqual({ deg: 0, fast: false });
+    expect(door.angle).toBe(0);
+  });
+
+  it('ステルス + ワンド: 罠と一緒に扉の向こうの部屋も偵察して報告する', () => {
+    const { ctx, ally, radio, reports } = setup({ trapped: false, entryMode: 'stealth', wand: true, withRoom: true });
+    startCheck(ctx, ally);
+    runTick((dt) => tickCheck(ctx, ally, dt));
+    expect(ctx.intel.isScouted('r_in')).toBe(true);
+    expect(reports).toEqual([{ roomId: 'r_in', source: 'ally' }]);
+    expect(radio.some((l) => l.ja.startsWith('ワンド確認'))).toBe(true);
   });
 
   it('ステルス + ワンド: 扉を開けずに扉の下から見て、罠を確実に見つける', () => {

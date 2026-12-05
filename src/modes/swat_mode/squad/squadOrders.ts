@@ -31,6 +31,7 @@ import { assignPortalGroup, findRoomAcrossDoor } from './squadEntry';
 import { applyScoutPreAim, doorKnowledge, startCheck, startDisarm, startLockpick, startMirror } from './squadScout';
 import { findNearestActionableId } from './squadClearing';
 import { beginStairOp, stairOpBusy } from './squadStairs';
+import { SAFE_DISARM_PEEK_DEG } from '../../../world/DoorTraps';
 
 const ORDER_I18N_KEY: Record<SquadOrder, string> = {
   follow: 'follow',
@@ -601,6 +602,12 @@ export function executeOrder(ctx: SquadContext, requested: SquadOrder, orderCtx:
 }
 
 export function resetUnitForOrder(ally: AllyUnit, order: SquadOrder): void {
+  // ドアチェック途中で別指示に切り替わったら、少し開けた扉を閉じ戻してから離れる
+  if (ally.checkOpenedDoor && ally.door) {
+    const d = ally.door;
+    if (d.targetAngle > 1 && d.targetAngle <= SAFE_DISARM_PEEK_DEG + 1) d.command?.(0, false, ally.body.px, ally.body.pz);
+  }
+  ally.checkOpenedDoor = false;
   ally.order = order;
   ally.pathGoal = null;
   ally.path.length = 0;

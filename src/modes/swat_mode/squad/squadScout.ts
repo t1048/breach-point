@@ -232,7 +232,7 @@ export function tickMirror(ctx: SquadContext, ally: AllyUnit, dt: number): boole
   ally.progress = t('ミラー確認中', 'Mirroring Door');
   if (ally.mirrorLeft > 0) return true;
   ally.body.setPose('stand');
-  resolveMirror(ctx, ally, door);
+  resolveMirror(ctx, ally, door, { ja: 'ミラー確認: ', en: 'Mirror check: ' });
   return false;
 }
 
@@ -280,8 +280,9 @@ export function tickCheck(ctx: SquadContext, ally: AllyUnit, dt: number): boolea
     const [ja, en] = pickRadio(wand ? CHECK_START_WAND : CHECK_START_CRACK);
     ctx.emitRadio(ally, ja, en);
     // 少し開けて覗く（施錠ドアはノブが回らず開かない）
+    ally.checkOpenedDoor = false;
     if (!wand && !door.locked && door.angle < SAFE_DISARM_PEEK_DEG - 1 && door.targetAngle < SAFE_DISARM_PEEK_DEG - 1) {
-      door.command?.(SAFE_DISARM_PEEK_DEG, method === 'crackFast', ally.body.px, ally.body.pz);
+      ally.checkOpenedDoor = door.command?.(SAFE_DISARM_PEEK_DEG, method === 'crackFast', ally.body.px, ally.body.pz) !== false;
     }
   }
   ally.checkLeft = Math.max(0, ally.checkLeft - dt);
@@ -301,6 +302,11 @@ export function tickCheck(ctx: SquadContext, ally: AllyUnit, dt: number): boolea
   ally.checkStarted = false;
   ally.checkMethod = undefined;
   ally.body.setPose('stand');
+  // 少し開けて覗いた扉は元どおり閉じる（ワイヤーの遊びの範囲内なので閉じても起爆しない）
+  if (ally.checkOpenedDoor) {
+    ally.checkOpenedDoor = false;
+    door.command?.(0, method === 'crackFast', ally.body.px, ally.body.pz);
+  }
   const trapUnknown = !wand && door.locked;
   const rigged = ctx.traps?.isRigged(door.id) === true;
   const found = rigged && (ctx.traps?.isDiscovered(door.id) === true || !trapUnknown);
@@ -314,6 +320,8 @@ export function tickCheck(ctx: SquadContext, ally: AllyUnit, dt: number): boolea
     `Door check: ${door.locked ? 'Locked' : 'Unlocked'} / ${unknown ? "Trap unknown (can't crack it)" : found ? 'Trap found' : 'No trap'}`,
   );
   ctx.ackLeft = 3.5;
+  // ワンドを扉の下から差し込んでいるので、罠と一緒に中の様子も偵察して報告する
+  if (wand) resolveMirror(ctx, ally, door, { ja: 'ワンド確認: ', en: 'Wand check: ' });
   return false;
 }
 
@@ -423,7 +431,7 @@ export function rollTrapSpot(ctx: SquadContext, ally: AllyUnit, door: Door): boo
   return true;
 }
 
-function resolveMirror(ctx: SquadContext, ally: AllyUnit, door: Door): void {
+function resolveMirror(ctx: SquadContext, ally: AllyUnit, door: Door, prefix: { ja: string; en: string }): void {
   const side = (ally.body.px - door.centerX) * door.normalX + (ally.body.pz - door.centerZ) * door.normalZ >= 0 ? 1 : -1;
   const far = { x: -side * door.normalX, z: -side * door.normalZ };
   const room = findRoomAcrossDoor(ctx, door, side);
@@ -472,7 +480,7 @@ function resolveMirror(ctx: SquadContext, ally: AllyUnit, door: Door): void {
   const armed = all.filter((c) => c.kind === 'suspect' && c.armed).length;
   const unarmed = all.filter((c) => c.kind === 'suspect' && !c.armed).length;
   const civilians = all.filter((c) => c.kind === 'civilian').length;
-  const [ja, en] = contactCallout(armed, unarmed, civilians, { ja: 'ミラー確認: ', en: 'Mirror check: ' });
+  const [ja, en] = contactCallout(armed, unarmed, civilians, prefix);
   ctx.emitRadio(ally, ja, en);
   ctx.bus.emit('scoutReport', { roomId: room?.id ?? null, suspects: armed + unarmed, armed, civilians, source: 'ally' });
 }

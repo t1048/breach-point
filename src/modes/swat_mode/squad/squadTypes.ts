@@ -297,6 +297,8 @@ export interface AllyUnit extends HitTarget {
   checkStarted: boolean;
   /** 進行中のドアチェックの方法（開始時に突入モード・解放状況で決める） */
   checkMethod?: DoorCheckMethod;
+  /** ドアチェックで隊員自身が扉を少し開けたか（終わったら閉じ戻す） */
+  checkOpenedDoor?: boolean;
   /** トラップ解除の残り秒 / 作業を始めたか */
   disarmLeft: number;
   disarmStarted: boolean;

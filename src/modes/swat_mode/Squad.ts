@@ -656,7 +656,19 @@ export class SquadSystem implements SquadContext {
    */
   getScoutFeed(): { allyId: string; callsign: string; door: Door; x: number; z: number; progress: number } | null {
     const total = Math.max(0.001, this.cfg.mirror.durationSec);
+    const checkTotal = Math.max(0.001, this.cfg.doorCheck.durationSec);
     for (const a of this.allies) {
+      // ステルス突入のドアチェック（ワンド）も扉の下から中を覗くので同じ映像を出す
+      if (!a.down && a.checkStarted && a.checkLeft > 0 && a.checkMethod === 'wand' && a.door) {
+        return {
+          allyId: a.id,
+          callsign: a.callsign,
+          door: a.door,
+          x: a.body.px,
+          z: a.body.pz,
+          progress: Math.min(1, Math.max(0, 1 - a.checkLeft / checkTotal)),
+        };
+      }
       if (a.down || !a.mirrorStarted || a.mirrorLeft <= 0 || !a.door) continue;
       return {
         allyId: a.id,
