@@ -794,7 +794,6 @@ export class SwatTeam implements SwatTeamHost {
     this.coverage.tickCoverage(dt, this.started);
     this.separate(dt);
     this.updateOptics();
-    this.obstacles.watchTraps();
     this.coverage.flushPendingHunt();
   }
 
@@ -1154,9 +1153,15 @@ export class SwatTeam implements SwatTeamHost {
     this.obstacles.finishDisarm(h, door, success);
   }
 
-  applyBlast(pos: Vec3, radius: number): void {
+  applyBlast(pos: Vec3, radius: number, maxDamage: number): void {
     this.markPlayerHostile('trap');
-    this.obstacles.applyBlast(pos, radius);
+    this.obstacles.applyBlast(pos, radius, maxDamage);
+  }
+
+  /** ドアトラップの起爆・目視発見の判定に使う生存隊員の位置 */
+  *trapTriggerPositions(): Generator<{ x: number; z: number; footY: number }> {
+    if (!this.started) return;
+    for (const h of this.hunters) if (h.alive) yield { x: h.body.px, z: h.body.pz, footY: h.body.footY };
   }
 
   private firstAlive(): SwatHunter | undefined {

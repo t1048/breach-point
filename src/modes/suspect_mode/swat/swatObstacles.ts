@@ -3,6 +3,7 @@ import { BARRICADE, BLAST_DOWN, BLAST_WARN, TRAP_CLEAR, TRAP_FAIL, TRAP_SPOT, pi
 import type { Vec3 } from '../../../core/types';
 import { hasLineOfSight } from '../../../weapons/Flashbang';
 import type { Door } from '../../../world/Door';
+import { doorSideOf } from '../../../world/TrapModel';
 import type { BarricadeHooks, BarricadeInfo } from '../Fortify';
 import { findObstructingBarricade } from './swatHelpers';
 import type { SwatHunter } from './SwatHunter';
@@ -10,7 +11,6 @@ import {
   TRAP_SPOT_CHANCE,
   TRAP_SPOT_CHANCE_WARY,
   TRAP_SPOT_DIST,
-  TRAP_TRIGGER_DIST,
   type SwatTeamDeps,
   type TrapHooks,
 } from './swatTypes';
@@ -34,7 +34,6 @@ export class SwatObstacles {
   private barricadeRadioCd = 0;
   private traps: TrapHooks | null = null;
   private readonly heldDoors = new Map<string, { wasLocked: boolean; by: SwatHunter | null }>();
-  private readonly detonateScratch: string[] = [];
   private readonly chestScratch: Vec3 = { x: 0, y: 0, z: 0 };
   private trapsSeen = 0;
   trapsDisarmed = 0;
@@ -133,8 +132,9 @@ export class SwatObstacles {
     return !!this.traps?.isTrapped(door.id);
   }
 
-  private canSeeTrapFace(h: SwatHunter, door: Door): boolean {
-    const side = (h.body.px - door.centerX) * door.normalX + (h.body.pz - door.centerZ) * door.normalZ >= 0 ? 1 : -1;
+  /** ドアの手前の面（隙間・扉下）を間近で確かめられるか。 */
+  private canInspectDoor(h: SwatHunter, door: Door): boolean {
+    const side = doorSideOf(door, h.body.px, h.body.pz);
     const dx = door.centerX - h.body.px;
     const dz = door.centerZ - h.body.pz;
     const d = Math.hypot(dx, dz);
@@ -156,7 +156,7 @@ export class SwatObstacles {
       if (!door || door.angle > 2) continue;
       if (Math.abs(door.sillY - h.body.footY) > 0.75) continue;
       if (Math.hypot(door.centerX - h.body.px, door.centerZ - h.body.pz) > TRAP_SPOT_DIST) continue;
-      if (!this.canSeeTrapFace(h, door)) continue;
+      if (!this.canInspectDoor(h, door)) continue;
       const held = this.heldDoors.get(id);
       if (held) {
         if (held.by && held.by.alive && held.by.state === 'disarm') continue;
@@ -166,7 +166,9 @@ export class SwatObstacles {
       }
       if (h.checkedTraps.has(id)) continue;
       h.checkedTraps.add(id);
-      if (Math.random() >= (this.trapsSeen > 0 ? TRAP_SPOT_CHANCE_WARY : TRAP_SPOT_CHANCE)) continue;
+      // 仕掛けの面（守る側）にいれば爆弾が丸見え。反対側からは隙間・扉下を確かめて気付くかの判定
+      const sameSide = traps.trapSide?.(id) === doorSideOf(door, h.body.px, h.body.pz);
+      if (!sameSide && Math.random() >= (this.trapsSeen > 0 ? TRAP_SPOT_CHANCE_WARY : TRAP_SPOT_CHANCE)) continue;
       this.trapsSeen++;
       this.heldDoors.set(id, { wasLocked: door.locked, by: h });
       door.locked = true;
@@ -204,40 +206,14 @@ export class SwatObstacles {
     }
   }
 
-  watchTraps(): void {
-    const traps = this.traps;
-    if (!traps || !this.host.started) return;
-    this.detonateScratch.length = 0;
-    for (const id of traps.trappedDoorIds()) {
-      const door = this.host.doorById(id);
-      if (!door || door.angle <= 2 || this.heldDoors.has(id)) continue;
-      let near = false;
-      for (let i = 0; i < this.host.hunters.length; i++) {
-        const h = this.host.hunters[i]!;
-        if (
-          h.alive &&
-          Math.abs(h.body.footY - door.sillY) < 0.9 &&
-          Math.hypot(h.body.px - door.centerX, h.body.pz - door.centerZ) < TRAP_TRIGGER_DIST
-        ) {
-          near = true;
-          break;
-        }
-      }
-      if (near) this.detonateScratch.push(id);
-    }
-    for (let i = 0; i < this.detonateScratch.length; i++) {
-      traps.detonate(this.detonateScratch[i]!);
-    }
-  }
-
-  applyBlast(pos: Vec3, radius: number): void {
+  applyBlast(pos: Vec3, radius: number, maxDamage: number): void {
     let downed = 0;
     for (const h of this.host.hunters) {
       if (!h.alive) continue;
       const c = h.body.chestPos(this.chestScratch);
       const dist = Math.hypot(c.x - pos.x, c.y - pos.y, c.z - pos.z);
       if (dist < radius && hasLineOfSight(this.host.d.colliders, pos, c)) {
-        const dmg = Math.round(95 * (1 - 0.6 * (dist / radius)));
+        const dmg = Math.round(maxDamage * (1 - 0.6 * (dist / radius)));
         if (h.takeHit(dmg, pos)) {
           this.trapKills++;
           downed++;

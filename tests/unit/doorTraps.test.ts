@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { createGameEventBus } from '../../src/core/events';
 import { validateSquad } from '../../src/core/DataLoader';
@@ -9,7 +10,9 @@ import {
   DoorTrapSystem,
   SAFE_DISARM_MAX_DEG,
   SAFE_DISARM_PEEK_DEG,
+  TRAP_SAME_SIDE_SPOT_DIST,
   applyTrapBlast,
+  defendedSide,
   rigCount,
   type BlastVictim,
 } from '../../src/world/DoorTraps';
@@ -216,5 +219,97 @@ describe('applyTrapBlast: 距離減衰・遮蔽', () => {
     let hit = false;
     applyTrapBlast([wall], { x: 0, y: 1, z: 0 }, 4, 80, [{ chest: () => ({ x: 2, y: 1, z: 0 }), hurt: () => (hit = true) }]);
     expect(hit).toBe(false);
+  });
+});
+
+describe('ブービートラップの共通仕様（SWAT / 容疑者モード共通）', () => {
+  /** モデル内のメッシュのワールド座標（ドア法線方向の符号付き距離）を集める */
+  function normalOffsets(sys: DoorTrapSystem, door: Door): number[] {
+    sys.root.updateMatrixWorld(true);
+    const out: number[] = [];
+    sys.root.traverse((o) => {
+      if (!(o as THREE.Mesh).isMesh) return;
+      const p = o.getWorldPosition(new THREE.Vector3());
+      out.push((p.x - door.centerX) * door.normalX + (p.z - door.centerZ) * door.normalZ);
+    });
+    return out;
+  }
+
+  it('仕掛けは片面だけ（両面に置かない）。指定した面にだけ部品がある', () => {
+    for (const side of [1, -1] as const) {
+      const door = mockDoor('d1', 10, 0);
+      const { sys } = makeSystem([door]);
+      expect(sys.place(door, side)).toBe(true);
+      expect(sys.place(door, side)).toBe(false); // 二重設置しない
+      expect(sys.sideOf('d1')).toBe(side);
+      const offs = normalOffsets(sys, door);
+      expect(offs.length).toBeGreaterThan(0);
+      for (const o of offs) expect(o * side).toBeGreaterThan(0);
+      sys.dispose();
+    }
+  });
+
+  it('rig: SWAT の開始位置から遠い側（守る側）の面に仕掛ける', () => {
+    const door = mockDoor('far', 0, 20); // normal = +Z
+    const { sys } = makeSystem([door]);
+    sys.rig(1, { x: 0, y: 0, z: 0 }, () => 0);
+    expect(sys.sideOf('far')).toBe(1);
+    sys.dispose();
+    const door2 = mockDoor('far', 0, -20);
+    const b = makeSystem([door2]);
+    b.sys.rig(1, { x: 0, y: 0, z: 0 }, () => 0);
+    expect(b.sys.sideOf('far')).toBe(-1);
+    b.sys.dispose();
+  });
+
+  it('defendedSide: 片側が屋外区画なら屋内側', () => {
+    const door = mockDoor('d', 0, 0);
+    const rooms = [
+      { id: 'yard', name: 'yard', x: 0, z: -3, width: 6, depth: 6, outdoor: true },
+      { id: 'hall', name: 'hall', x: 0, z: 3, width: 6, depth: 6 },
+    ];
+    // 開始位置が屋内側に近くても、屋外の反対側（屋内）を守る
+    expect(defendedSide(door, { x: 0, y: 0, z: 30 }, rooms)).toBe(1);
+  });
+
+  it('反対側からは見えない / 仕掛けの面に回り込んで近づくと目視で発見される', () => {
+    const door = mockDoor('d1', 10, 0);
+    const swat = [{ x: 10, z: -1.2, footY: 0 }];
+    const { sys } = makeSystem([door], { swat });
+    sys.place(door, 1);
+    sys.update(0.05);
+    expect(sys.isDiscovered('d1')).toBe(false);
+    swat[0] = { x: 10, z: TRAP_SAME_SIDE_SPOT_DIST + 3, footY: 0 };
+    sys.update(0.05);
+    expect(sys.isDiscovered('d1')).toBe(false);
+    swat[0] = { x: 10.5, z: 1.2, footY: 0 };
+    sys.update(0.05);
+    expect(sys.isDiscovered('d1')).toBe(true);
+    sys.dispose();
+  });
+
+  it('onBlast / noiseSource: 容疑者モード（敵 SWAT への爆風・容疑者側の騒音）でも同じ威力で起爆する', () => {
+    const door = mockDoor('d1', 10, 0);
+    const bus = createGameEventBus();
+    const doorSys = { doors: [door], getDoor: () => door } as unknown as DoorSystem;
+    const noises: { source?: string }[] = [];
+    bus.on('noise', (e) => noises.push(e));
+    const onBlast = vi.fn();
+    const sys = new DoorTrapSystem({
+      doors: doorSys,
+      bus,
+      colliders: [],
+      cfg,
+      swatPositions: () => [],
+      suspectPositions: () => [],
+      victims: () => [],
+      noiseSource: 'suspect',
+      onBlast,
+    });
+    sys.place(door, -1);
+    sys.detonate('d1');
+    expect(onBlast).toHaveBeenCalledWith(expect.objectContaining({ x: 10 }), cfg.blastRadius, cfg.blastDamage);
+    expect(noises[0]?.source).toBe('suspect');
+    sys.dispose();
   });
 });
