@@ -100,7 +100,7 @@ function runTick(fn: (dt: number) => boolean, dt = 0.1, max = 400): number {
 }
 
 describe('ドアチェック（Z #2）: ドア際で 1.5〜2 秒しゃがんで施錠とトラップを確認', () => {
-  it('所要時間 doorCheck.durationSec（1.5〜2 秒）・しゃがむ・結果を記録して報告する（床下カメラは使わない）', () => {
+  it('所要時間 doorCheck.durationSec（1.5〜2 秒）・しゃがむ・結果を記録して報告する（オプティワンドで扉の裏を見る）', () => {
     const { ctx, ally, door } = setup({ trapped: false, locked: true });
     ally.checkLeft = cfg.doorCheck.durationSec;
     const sec = runTick((dt) => tickCheck(ctx, ally, dt));
@@ -111,9 +111,11 @@ describe('ドアチェック（Z #2）: ドア際で 1.5〜2 秒しゃがんで�
     expect(ctx.ack).toContain('施錠');
     expect(ctx.ack).toContain('トラップ無し');
     expect(ctx.ackLeft).toBeGreaterThan(0);
-    // 先頭の確認は「ドアの下のカメラ」ではなくドア際（床から 0.95m 付近）に視線を置く
+    // 先頭の隊員はオプティワンドを差し込む扉の下端に視線を置く
     const aims = (ally.body.aimAt as ReturnType<typeof vi.fn>).mock.calls;
-    expect(aims.every((c) => (c[1] as number) > 0.5)).toBe(true);
+    expect(aims.length).toBeGreaterThan(0);
+    expect(aims.every((c) => (c[1] as number) < 0.5)).toBe(true);
+    expect(ally.progress).toContain('ワンド');
   });
 
   it('トラップがあれば発見（detectChance 内）して報告し、発見済みとして記録する', () => {

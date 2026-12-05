@@ -246,7 +246,8 @@ export function startCheck(ctx: SquadContext, ally: AllyUnit): void {
 }
 
 /**
- * ドアチェックの進行。ドア際でしゃがんで施錠とブービートラップ用ワイヤを確認する（床下カメラは使わない）。
+ * ドアチェックの進行。ドア際でしゃがみ、オプティワンドを扉の下から差し込んで扉の裏（守る側）の
+ * ブービートラップ用ワイヤを確認し、ノブで施錠を確かめる。
  * 終わると「施錠/未施錠」「トラップ有り/無し」を報告し、結果を ctx.doorChecks に記録する。確認中は true。
  * トラップは detectChance の確率で発見する（見落とすと「トラップ無し」と報告される）。
  */
@@ -264,8 +265,9 @@ export function tickCheck(ctx: SquadContext, ally: AllyUnit, dt: number): boolea
   }
   ally.checkLeft = Math.max(0, ally.checkLeft - dt);
   ally.body.setPose('crouch');
-  ally.body.aimAt(door.centerX + door.axisX * door.width * 0.35, door.sillY + 0.95, door.centerZ + door.axisZ * door.width * 0.35, dt, Math.PI * 2 * dt);
-  ally.progress = t('ドアチェック中（施錠・トラップ）', 'Checking Door (Lock & Trap)');
+  // ワンドを差し込む扉の下端（ラッチ寄り）を見る
+  ally.body.aimAt(door.centerX + door.axisX * door.width * 0.35, door.sillY + 0.15, door.centerZ + door.axisZ * door.width * 0.35, dt, Math.PI * 2 * dt);
+  ally.progress = t('ワンドでドアチェック中（罠・施錠）', 'Wanding Door (Trap & Lock)');
   if (ally.checkLeft > 0) return true;
   ally.checkStarted = false;
   ally.body.setPose('stand');

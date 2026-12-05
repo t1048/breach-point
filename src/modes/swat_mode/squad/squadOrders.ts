@@ -119,7 +119,7 @@ export function handleShortcuts(ctx: SquadContext): void {
     if (info.busy) {
       ctx.ack =
         info.busy === 'check'
-          ? t('ドアチェック中…', 'Checking the door...')
+          ? t('ワンドでドアチェック中…', 'Wanding the door...')
           : info.busy === 'disarm'
             ? t('トラップ解除中…', 'Disarming the trap...')
             : t('突入中', 'Entry in progress');

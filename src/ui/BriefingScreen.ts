@@ -445,7 +445,8 @@ export class BriefingScreen {
           ['Z / X / T', t('クイック指示 / 隊員集合 / 指揮対象切替', 'Quick Order / Fall In / Switch Element')],
           ['Tab', t('突入モード切替（ダイナミック ⇔ ステルス）', 'Entry Style (Dynamic ⇔ Stealth)')],
           ['Space', t('警告コール（投降勧告）', 'Compliance Shout (Warning Call)')],
-          [t('F / ホイール / G', 'F / Wheel / G'), t('開閉・拘束 / 段階開閉 / ブリーチ', 'Interact & Arrest / Peek Door / Breach')],
+          [t('F / ホイール / G', 'F / Wheel / G'), t('開閉・拘束 / 段階開閉（少し開けて隙間の罠を目視確認）/ ブリーチ', 'Interact & Arrest / Peek Door (crack it to spot traps) / Breach')],
+          [t('ドア前で F 長押し', 'Hold F at Door'), t('施錠ドアをキーピック / 見つけた罠を解除', 'Lockpick Locked Door / Disarm Found Trap')],
           ['1 / 2 / 3', t('主武器 / 非致死 / フラッシュ', 'Primary / Less-Lethal / Flashbang')],
           [
             'N',

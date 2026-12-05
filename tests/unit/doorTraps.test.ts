@@ -10,6 +10,7 @@ import {
   DoorTrapSystem,
   SAFE_DISARM_MAX_DEG,
   SAFE_DISARM_PEEK_DEG,
+  TRAP_CRACK_SEE_DEG,
   TRAP_SAME_SIDE_SPOT_DIST,
   applyTrapBlast,
   defendedSide,
@@ -310,6 +311,65 @@ describe('ブービートラップの共通仕様（SWAT / 容疑者モード共
     sys.detonate('d1');
     expect(onBlast).toHaveBeenCalledWith(expect.objectContaining({ x: 10 }), cfg.blastRadius, cfg.blastDamage);
     expect(noises[0]?.source).toBe('suspect');
+    sys.dispose();
+  });
+});
+
+describe('少し開けて目視で確認（ホイールの「少し開ける」まではワイヤーに遊びがあり起爆しない）', () => {
+  it('peekAngle まで開けても起爆せず、反対側の近くにいれば隙間からワイヤーを見つける', () => {
+    const door = mockDoor('d1', 10, 0, { peekAngle: 25 });
+    const spotted: string[] = [];
+    const bus = createGameEventBus();
+    let blasts = 0;
+    bus.on('doorTrapDetonated', () => blasts++);
+    const swat = [{ x: 10, z: -1.2, footY: 0 }];
+    const sys = new DoorTrapSystem({
+      doors: { doors: [door], getDoor: () => door } as unknown as DoorSystem,
+      bus,
+      colliders: [],
+      cfg,
+      swatPositions: () => swat,
+      suspectPositions: () => [],
+      victims: () => [],
+      onSpotted: (id, how) => spotted.push(`${id}:${how}`),
+    });
+    sys.place(door, 1);
+    door.angle = door.targetAngle = TRAP_CRACK_SEE_DEG - 2; // ほんの少し: まだ見えない
+    sys.update(0.05);
+    expect(sys.isDiscovered('d1')).toBe(false);
+    door.angle = door.targetAngle = 25;
+    sys.update(0.05);
+    expect(blasts).toBe(0);
+    expect(sys.isDiscovered('d1')).toBe(true);
+    expect(spotted).toEqual(['d1:crack']);
+    // それ以上開けると起爆する（発見済みでも）
+    door.angle = door.targetAngle = 40;
+    sys.update(0.05);
+    expect(blasts).toBe(1);
+    sys.dispose();
+  });
+
+  it('全開に向けて開けている途中（目標が全開）は隙間で気付かず、peekAngle を超えた時点で起爆する', () => {
+    const door = mockDoor('d1', 10, 0, { peekAngle: 25 });
+    const { sys, blasts } = makeSystem([door], { swat: [{ x: 10, z: -1.2, footY: 0 }] });
+    sys.place(door, 1);
+    door.targetAngle = 90;
+    door.angle = 15;
+    sys.update(0.05);
+    expect(sys.isDiscovered('d1')).toBe(false);
+    expect(blasts.length).toBe(0);
+    door.angle = 30;
+    sys.update(0.05);
+    expect(blasts.length).toBe(1);
+    sys.dispose();
+  });
+
+  it('隙間から遠い / 仕掛けと同じ面（ワイヤーの裏）からは隙間判定では気付かない', () => {
+    const door = mockDoor('d1', 10, 0, { peekAngle: 25, angle: 25, targetAngle: 25 });
+    const { sys } = makeSystem([door], { swat: [{ x: 10, z: -6, footY: 0 }] });
+    sys.place(door, 1);
+    sys.update(0.05);
+    expect(sys.isDiscovered('d1')).toBe(false);
     sys.dispose();
   });
 });

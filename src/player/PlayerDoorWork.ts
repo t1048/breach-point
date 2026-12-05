@@ -9,11 +9,11 @@ import {
 } from '../modes/swat_mode/SwatSquadProfile';
 import { t } from '../core/i18n';
 import type { GameEventBus } from '../core/events';
-import type { DoorCheckConfig, DoorTrapConfig, Vec3 } from '../core/types';
+import type { DoorTrapConfig, Vec3 } from '../core/types';
 import type { InputManager } from '../core/InputManager';
 import type { Subtitle } from '../ui/Subtitle';
 import type { Door, DoorSystem } from '../world/Door';
-import { SAFE_DISARM_MAX_DEG, SAFE_DISARM_PEEK_DEG, type DoorTrapSystem } from '../world/DoorTraps';
+import { SAFE_DISARM_PEEK_DEG, trapSlackDeg, type DoorTrapSystem } from '../world/DoorTraps';
 import type { Interaction } from './Interaction';
 import type { PlayerController } from './PlayerController';
 
@@ -21,7 +21,7 @@ import type { PlayerController } from './PlayerController';
 const DOOR_WORK_PRIORITY = 210;
 /** F をこの秒数より短く離したら通常の開閉（タップ） */
 const TAP_SEC = 0.25;
-/** ドアチェック・罠解除・C2 設置の対象にできる距離(m) */
+/** 罠解除・キーピック・C2 設置の対象にできる距離(m) */
 const WORK_RANGE = 2.4;
 const C2_RANGE = 2.6;
 const URGENT_AT_SEC = 1.1;
@@ -39,7 +39,6 @@ export interface PlayerDoorWorkDeps {
   bus: GameEventBus;
   subtitle: Subtitle;
   root: THREE.Object3D;
-  check: DoorCheckConfig;
   trap: DoorTrapConfig;
   rand?: () => number;
   /** C2 爆破ブリーチが解放済みか（未指定は true） */
@@ -57,22 +56,23 @@ interface PlantedC2 {
 }
 
 /**
- * プレイヤー自身によるドア作業（SWAT モード）。分隊・SWAT AI と同じ手段をそろえる。
- *  - F 長押し（閉じたドア）: ドアチェック（施錠と罠を確認。見落とすこともある）→ 罠が見つかっていれば解除
+ * プレイヤー自身によるドア作業（SWAT モード）。
+ *  - 罠の確認: ホイールで少し開けて隙間を覗く（目視。少し開けるだけなら起爆しない）か、オプティワンド。
+ *    プレイヤーの F 長押しによるドアチェックは無い（隊員のドアチェックはオプティワンドで行う想定）
+ *  - F 長押し: 発見済みの罠があれば解除 / 施錠されていればキーピックで解錠
  *  - F タップ: 通常の開閉（従来どおり）
  *  - B: C2 爆薬の設置（無制限）。設置から数秒で起爆し、ドアを吹き飛ばして罠も無力化する
- * 罠は閉じたドアが開いたときに近くの SWAT 側全員（プレイヤー含む）を巻き込む。
+ * 罠はドアが「少し開ける」角度を超えて開いたときに近くの SWAT 側全員（プレイヤー含む）を巻き込む。
  */
 export class PlayerDoorWork {
   private readonly unreg: () => void;
-  private readonly checked = new Map<string, { locked: boolean; trapFound: boolean }>();
   private readonly gaugeEl = document.createElement('div');
   private readonly gaugeBar = document.createElement('div');
   private readonly gaugeTxt = document.createElement('div');
   private gaugeValue = -1;
   private gaugeText = '';
-  private workKind: 'check' | 'disarm' | 'lockpick' | 'c2' | null = null;
-  private lastWorkKind: 'check' | 'disarm' | 'lockpick' | 'c2' | null = null;
+  private workKind: 'disarm' | 'lockpick' | 'c2' | null = null;
+  private lastWorkKind: 'disarm' | 'lockpick' | 'c2' | null = null;
   private done = false;
   /** 現在ワイヤー切断解除中のドア（安全ピーク角度まで開いている間も解決を維持する） */
   private disarmingDoor: Door | null = null;
@@ -114,7 +114,11 @@ export class PlayerDoorWork {
         this.done = false;
       },
       onWheel: (door, steps) => {
-        if (steps < 0 && this.d.traps.isDiscovered(door.id)) return;
+        // 発見済みの罠: 少し開ける（ワイヤーの遊びの範囲）までは許すが、それ以上は開けない
+        if (steps < 0 && this.d.traps.isDiscovered(door.id) && door.targetAngle >= door.peekAngle - 0.5) {
+          this.d.subtitle.show(t('罠あり！ これ以上開けると起爆する — F 長押しで解除', 'Trap! Opening further will set it off — Hold F to disarm'), 1.8);
+          return;
+        }
         const n = Math.min(Math.abs(steps), 2);
         for (let i = 0; i < n; i++) door.stepStage(steps < 0 ? 1 : -1, true, this.d.player.position.x, this.d.player.position.z);
       },
@@ -147,17 +151,14 @@ export class PlayerDoorWork {
       const nearDisarm =
         Math.abs(p.y - dd.sillY) < 1.2 &&
         Math.hypot(p.x - dd.centerX, p.z - dd.centerZ) <= range + 0.6;
-      if (nearDisarm && dd.angle <= SAFE_DISARM_MAX_DEG && dd.targetAngle <= SAFE_DISARM_MAX_DEG) {
+      if (nearDisarm && dd.angle <= trapSlackDeg(dd) && dd.targetAngle <= trapSlackDeg(dd)) {
         return dd;
       }
     }
     const door = this.d.doors.aimed(range);
     if (!door) return null;
-    if (
-      this.d.traps.isDiscovered(door.id) &&
-      door.angle <= SAFE_DISARM_MAX_DEG &&
-      door.targetAngle <= 2
-    ) {
+    // 少し開けて罠を見つけたドアは、そのまま解除の対象にする
+    if (this.d.traps.isDiscovered(door.id) && door.angle <= trapSlackDeg(door) && door.targetAngle <= trapSlackDeg(door)) {
       return door;
     }
     if (door.angle > 1 || door.targetAngle > 1) return null;
@@ -172,12 +173,9 @@ export class PlayerDoorWork {
         : t('罠あり！ F 長押し: 扉を少し開いてワイヤー切断', 'Trap! Hold F: Crack door & cut wire');
     }
     if (door.locked) {
-      if (this.checked.get(door.id)?.locked) {
-        return t(`ドア: 施錠 (F 長押し キーピック解錠 / G 蹴破り${c2Hint})`, `Door: Locked (Hold F Lockpick / G Kick${c2Hint})`);
-      }
-      return t(`ドア: 施錠 (G 蹴破り / F 長押し チェック→キーピック${c2Hint})`, `Door: Locked (G Kick / Hold F Check→Lockpick${c2Hint})`);
+      return t(`ドア: 施錠 (F 長押し キーピック解錠 / G 蹴破り${c2Hint})`, `Door: Locked (Hold F Lockpick / G Kick${c2Hint})`);
     }
-    return t(`ドア: F 開閉 / F 長押し ドアチェック(罠・施錠)${c2Hint}`, `Door: F Open / Hold F Check (Trap & Lock)${c2Hint}`);
+    return t(`ドア: F 開閉 / ホイール 少し開けて罠を確認${c2Hint}`, `Door: F Open / Wheel Crack open to check for traps${c2Hint}`);
   }
 
   private hold(door: Door, sec: number): void {
@@ -206,34 +204,16 @@ export class PlayerDoorWork {
       }
       return;
     }
-    // チェック済みの施錠ドア（未発見/未設置）: キーピックで静かに解錠
-    if (door.locked && this.checked.get(door.id)?.locked) {
+    // 施錠ドア（罠は未発見）: キーピックで静かに解錠
+    if (door.locked) {
       const need = this.d.lockpickSec ?? 3.0;
       this.workKind = 'lockpick';
       this.showGauge(t('キーピックで静かに解錠中...', 'Lockpicking door quietly...'), work / need);
       if (work < need) return;
       this.done = true;
       door.locked = false;
-      this.checked.set(door.id, { locked: false, trapFound: false });
       this.d.subtitle.show(t('キーピックで解錠した', 'Door lockpicked'), 2.0);
-      return;
     }
-    const need = this.d.check.durationSec;
-    this.workKind = 'check';
-    this.showGauge(t('ドアチェック中（施錠・罠）...', 'Checking door (lock & trap)...'), work / need);
-    if (work < need) return;
-    this.done = true;
-    const rigged = this.d.traps.isRigged(door.id);
-    const found = rigged && this.rand() < this.d.check.detectChance;
-    if (found) this.d.traps.discover(door.id);
-    this.checked.set(door.id, { locked: door.locked, trapFound: found });
-    this.d.subtitle.show(
-      t(
-        `ドアチェック: ${door.locked ? '施錠' : '未施錠'} / ${found ? '罠あり！' : '罠は見当たらない'}`,
-        `Door check: ${door.locked ? 'Locked' : 'Unlocked'} / ${found ? 'Trapped!' : 'No trap seen'}`,
-      ),
-      3.0,
-    );
   }
 
   private showGauge(text: string, value: number): void {
@@ -241,8 +221,8 @@ export class PlayerDoorWork {
     this.gaugeText = text;
   }
 
-  /** 今フレーム実行中の作業種別（ドアチェック / 罠解除 / キーピック / C2 設置）。 */
-  get activeWork(): 'check' | 'disarm' | 'lockpick' | 'c2' | null {
+  /** 今フレーム実行中の作業種別（罠解除 / キーピック / C2 設置）。 */
+  get activeWork(): 'disarm' | 'lockpick' | 'c2' | null {
     return this.lastWorkKind;
   }
 

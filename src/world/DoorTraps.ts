@@ -5,7 +5,7 @@ import type { DoorTrapConfig, RoomDef, Vec3 } from '../core/types';
 import { hasLineOfSight } from '../weapons/Flashbang';
 import type { Collider } from './WorldBuilder';
 import type { Door, DoorSystem } from './Door';
-import { TRAP_CHARGE_OFFSET, TRAP_CHARGE_Y, TrapModelKit, doorSideOf } from './TrapModel';
+import { TRAP_CHARGE_OFFSET, TRAP_CHARGE_Y, TrapModelKit, doorSideOf, setTrapLeafAngle } from './TrapModel';
 
 /**
  * ドア・ブービートラップ（SWAT モード / 容疑者モード共通）。
@@ -13,9 +13,12 @@ import { TRAP_CHARGE_OFFSET, TRAP_CHARGE_Y, TrapModelKit, doorSideOf } from './T
  * - SWAT モード: 容疑者が突入前に一部のドアへ仕掛けておく。設置数は 0〜maxCount で、交渉の警戒度
  *   ベースラインが高い（決裂・威圧）と増える（rigCount）。仕掛ける面は SWAT の開始位置から遠い側（建物の奥）
  * - 容疑者モード: プレイヤー（容疑者）が Fortify から自分のいる面に仕掛ける（place）
- * - SWAT 側の誰かがドアの近くで、未解除のまま開く（開く・蹴破る）と起爆。爆風・騒音・ドアが吹き開く
- * - 「ドアチェック」/ オプティワンドで発見（discover）→ 解除（disarm）できる。C2 の爆風は安全に破壊する（destroy）
- * - 仕掛けのある面に SWAT 側が回り込んで近づいた場合は、目視で自動的に発見される
+ * - SWAT 側の誰かがドアの近くで、未解除のまま「少し開ける」角度（peekAngle）を超えて開く（開く・蹴破る）と起爆。
+ *   爆風・騒音・ドアが吹き開く。少し開けるだけならワイヤーに遊びがあり起爆しない
+ * - 発見（discover）→ 解除（disarm）できる。C2 の爆風は安全に破壊する（destroy）。発見の手段:
+ *   - 少し開けた扉の隙間を近くから覗く（目視。プレイヤーはホイールで少し開けて確認する）
+ *   - 仕掛けのある面に回り込んで近づく（目視）
+ *   - 隊員のドアチェック（オプティワンド）/ プレイヤーのオプティワンド
  */
 
 export interface BlastVictim {
@@ -25,8 +28,20 @@ export interface BlastVictim {
 
 /** 罠解除時にワイヤーを露出させるため扉をそっと開ける安全角度（度） */
 export const SAFE_DISARM_PEEK_DEG = 12;
-/** 発見済みかつ解除作業中に起爆しない最大角度（度） */
+/** 起爆しない最大角度の下限（度）。実際はドアの「少し開ける」角度（peekAngle）まではワイヤーに遊びがあり起爆しない */
 export const SAFE_DISARM_MAX_DEG = 18;
+/** 少し開けた扉の隙間からワイヤーが見え始める角度（度） */
+export const TRAP_CRACK_SEE_DEG = 6;
+/** 少し開けた扉の隙間を覗いてワイヤーに気付ける距離（ドア中心から, m） */
+export const TRAP_CRACK_SEE_DIST = 2.4;
+
+/**
+ * このドアで起爆しない最大角度（度）。ホイールで「少し開ける」（peekAngle）まではワイヤーに遊びがあり、
+ * それを超えて開くと起爆する。
+ */
+export function trapSlackDeg(door: Pick<Door, 'peekAngle'>): number {
+  return Math.max(door.peekAngle ?? 0, SAFE_DISARM_MAX_DEG) + 0.5;
+}
 
 /** 爆風: LOS が通る犠牲者に距離減衰ダメージ。返り値は被害を受けた数。 */
 export function applyTrapBlast(
@@ -70,6 +85,8 @@ interface RiggedTrap {
   /** 仕掛けがある面（+1 = Door.normal 側） */
   side: 1 | -1;
   discovered: boolean;
+  /** ワイヤーを合わせた扉の角度（変化したときだけ更新） */
+  wireAngle: number;
 }
 
 /** 仕掛けのある面から、これ以内に近づけば目視で気付く（m） */
@@ -116,15 +133,15 @@ export interface DoorTrapDeps {
   noiseSource?: NoiseSource;
   /** victims 以外への爆風（容疑者モードの敵 SWAT 等、独自の被害処理を持つ側）。 */
   onBlast?(center: Vec3, radius: number, maxDamage: number): void;
+  /** 目視で発見された（crack = 少し開けた隙間から / side = 仕掛けの面に回り込んで） */
+  onSpotted?(doorId: string, how: 'crack' | 'side'): void;
 }
 
 export class DoorTrapSystem {
   readonly root = new THREE.Group();
   private readonly traps = new Map<string, RiggedTrap>();
-  /** 安全ピークでワイヤー切断中のドア ID（発見済みかつ角度 <= SAFE_DISARM_MAX_DEG なら起爆しない） */
+  /** 安全ピークでワイヤー切断中のドア ID */
   private readonly disarming = new Set<string>();
-  /** 解除中断後、安全角度内から 0 度へ静かに閉じ戻している間のドア ID（閉じ切るまで起爆しない） */
-  private readonly safeClosing = new Set<string>();
   private readonly fx: { mesh: THREE.Mesh; t: number }[] = [];
   private readonly kit = new TrapModelKit();
   private readonly fxGeo = new THREE.SphereGeometry(1, 10, 8);
@@ -170,7 +187,6 @@ export class DoorTrapSystem {
   beginDisarm(doorId: string): boolean {
     const t = this.traps.get(doorId);
     if (!t || !t.discovered) return false;
-    this.safeClosing.delete(doorId);
     this.disarming.add(doorId);
     return true;
   }
@@ -178,10 +194,6 @@ export class DoorTrapSystem {
   /** ワイヤー切断作業を終了（中断/完了）する。安全角度内なら閉じ切るまで起爆を猶予する。 */
   endDisarm(doorId: string): void {
     this.disarming.delete(doorId);
-    const door = this.d.doors.getDoor(doorId);
-    if (door && door.angle <= SAFE_DISARM_MAX_DEG) {
-      this.safeClosing.add(doorId);
-    }
   }
 
   isDisarming(doorId: string): boolean {
@@ -213,14 +225,13 @@ export class DoorTrapSystem {
     g.position.set(door.centerX, door.sillY, door.centerZ);
     g.rotation.y = Math.atan2(door.normalX, door.normalZ);
     this.root.add(g);
-    this.traps.set(door.id, { doorId: door.id, mesh: g, side, discovered: false });
+    this.traps.set(door.id, { doorId: door.id, mesh: g, side, discovered: false, wireAngle: 0 });
     return true;
   }
 
   private remove(doorId: string): boolean {
     const t = this.traps.get(doorId);
     this.disarming.delete(doorId);
-    this.safeClosing.delete(doorId);
     if (!t) return false;
     this.traps.delete(doorId);
     this.root.remove(t.mesh);
@@ -294,21 +305,26 @@ export class DoorTrapSystem {
     for (const t of this.traps.values()) {
       const door = this.d.doors.getDoor(t.doorId);
       if (!door) continue;
-      if (door.angle <= 2 && door.targetAngle <= 2) {
-        this.safeClosing.delete(t.doorId);
-        if (!t.discovered && this.seenFromTrapSide(door, t.side)) t.discovered = true;
+      if (Math.abs(door.angle - t.wireAngle) > 0.05) {
+        t.wireAngle = door.angle;
+        setTrapLeafAngle(t.mesh, door.angle, door.swingSide ?? 1);
+      }
+      const slack = trapSlackDeg(door);
+      if (door.angle <= slack) {
+        // 少し開けた程度（ワイヤーの遊びの範囲）なら起爆しない。開け続けている途中（目標が全開）は見ている暇がない
+        if (!t.discovered && door.targetAngle <= slack) {
+          const how = this.seenFromTrapSide(door, t.side)
+            ? 'side'
+            : door.angle >= TRAP_CRACK_SEE_DEG && this.seenThroughCrack(door, t.side)
+              ? 'crack'
+              : null;
+          if (how) {
+            t.discovered = true;
+            this.d.onSpotted?.(t.doorId, how);
+          }
+        }
         continue;
       }
-      // 発見済みトラップの安全ピーク解除中、または解除中断から安全閉じ戻し中は起爆しない
-      if (
-        t.discovered &&
-        door.angle <= SAFE_DISARM_MAX_DEG &&
-        door.targetAngle <= SAFE_DISARM_MAX_DEG &&
-        (this.disarming.has(t.doorId) || (this.safeClosing.has(t.doorId) && door.targetAngle <= 2))
-      ) {
-        continue;
-      }
-      this.safeClosing.delete(t.doorId);
       let near = false;
       for (const p of this.d.swatPositions()) {
         if (Math.abs(p.footY - door.sillY) < 0.9 && Math.hypot(p.x - door.centerX, p.z - door.centerZ) < trig) {
@@ -346,6 +362,16 @@ export class DoorTrapSystem {
     return false;
   }
 
+  /** 少し開けた扉の隙間（仕掛けの反対側）から、近くの SWAT 側がワイヤーを見られるか。 */
+  private seenThroughCrack(door: Door, side: 1 | -1): boolean {
+    for (const p of this.d.swatPositions()) {
+      if (Math.abs(p.footY - door.sillY) > 0.9) continue;
+      if (doorSideOf(door, p.x, p.z) === side) continue;
+      if (Math.hypot(p.x - door.centerX, p.z - door.centerZ) <= TRAP_CRACK_SEE_DIST) return true;
+    }
+    return false;
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -353,7 +379,6 @@ export class DoorTrapSystem {
     this.fx.length = 0;
     this.traps.clear();
     this.disarming.clear();
-    this.safeClosing.clear();
     disposeObject(this.root);
     this.kit.dispose();
     this.fxGeo.dispose();

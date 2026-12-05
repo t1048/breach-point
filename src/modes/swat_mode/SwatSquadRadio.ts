@@ -692,11 +692,11 @@ export const MIRROR_START: readonly RadioLine[] = [
   ['ドアの下から中を見る。', 'Checking under the door.'],
 ];
 
-/** ドアチェック（施錠・トラップ確認）の開始 */
+/** ドアチェック（オプティワンドで扉の裏のワイヤーを見る + ノブで施錠確認）の開始 */
 export const CHECK_START: readonly RadioLine[] = [
-  ['ドアを確認する。ワイヤーと鍵だ。', 'Checking the door. Wire and lock.'],
-  ['ノブとドア枠を見る。少し待て。', 'Checking the knob and frame. Hold.'],
-  ['ドア際で確認する。罠がないか見る。', 'Going to the door edge. Checking for traps.'],
+  ['ワンドで扉の裏を確認する。ワイヤーと鍵だ。', 'Wanding the door. Checking for wire and lock.'],
+  ['ワンドを差し込む。罠がないか見る。', 'Wand going under. Looking for a tripwire.'],
+  ['扉の裏をワンドで見る。少し待て。', 'Checking behind the door with the wand. Hold.'],
 ];
 
 /** ドアチェックの結果（施錠 × トラップ）。{lock}/{trap} は日本語 / lockEn/trapEn は英語 */
