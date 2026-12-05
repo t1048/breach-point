@@ -1873,7 +1873,7 @@ export function validateWeapons(raw: unknown, source = 'weapons'): WeaponDef[] {
   const weapons: WeaponDef[] = r.arr(o.weapons, 'weapons', 1).map((d, i) => {
     const p = `weapons[${i}]`;
     const e = r.obj(d, p);
-    const category = r.oneOf(e, 'category', p, ['primary', 'nonlethal', 'throwable'] as const);
+    const category = r.oneOf(e, 'category', p, ['primary', 'secondary', 'nonlethal', 'throwable'] as const);
     let throwable: ThrowableDef | undefined;
     if (category === 'throwable') {
       const tp = `${p}.throwable`;
@@ -1939,6 +1939,7 @@ export function validateWeapons(raw: unknown, source = 'weapons'): WeaponDef[] {
       ...(pellets !== undefined ? { pellets } : {}),
       ...(suppressed !== undefined ? { suppressed } : {}),
       ...(unlockLevel !== undefined ? { unlockLevel } : {}),
+      ...(e.stance !== undefined ? { stance: r.oneOf(e, 'stance', p, ['car'] as const) } : {}),
     };
   });
   r.uniqueIds(weapons, 'weapons');

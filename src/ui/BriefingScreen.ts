@@ -422,7 +422,8 @@ export class BriefingScreen {
       ? [
           ['WASD / Shift / C', t('移動 / 静音（足音小） / しゃがみ切替（発見されにくい）', 'Move / Silent Walk / Toggle Crouch (Harder to spot)')],
           ['Q / E', t('左右リーン', 'Lean Left / Right')],
-          [t('左クリック / R', 'LMB / R'), t('射撃（改造フルオート拳銃） / リロード（予備弾は有限）', 'Fire (Auto Pistol) / Reload (Limited mags)')],
+          [t('左クリック / R', 'LMB / R'), t('射撃 / リロード（予備弾は有限）', 'Fire / Reload (Limited mags)')],
+          ['1 / 2', t('主武器 / 拳銃（軽くて足が速い）', 'Primary / Pistol (lighter, faster on foot)')],
           [t('F / F 長押し', 'F / Hold F'), t('ドア開閉 / 閉じたドアを施錠・解錠', 'Open/Close Door / Lock or Unlock Closed Door')],
           [t('拘束仲間に F 長押し', 'Hold F on Cuffed Ally'), t('手錠を解除して戦線に復帰させる', 'Uncuff accomplice to rejoin the fight')],
           [t('民間人に F 長押し', 'Hold F on Civilian'), t('人質を拘束して連れ回す（もう一度 F で解放）', 'Grab Hostage as Shield (Press F to release)')],
@@ -445,7 +446,7 @@ export class BriefingScreen {
           ['Space', t('警告コール（投降勧告）', 'Compliance Shout (Warning Call)')],
           [t('F / ホイール / G', 'F / Wheel / G'), t('開閉・拘束 / 段階開閉（少し開けて隙間の罠を目視確認）/ ブリーチ', 'Interact & Arrest / Peek Door (crack it to spot traps) / Breach')],
           [t('ドア前で F 長押し', 'Hold F at Door'), t('施錠ドアをキーピック / 見つけた罠を解除', 'Lockpick Locked Door / Disarm Found Trap')],
-          ['1 / 2 / 3', t('主武器 / 非致死 / フラッシュ', 'Primary / Less-Lethal / Flashbang')],
+          ['1 / 2 / 3', t('主武器 / 拳銃⇔非致死（押すたびに切替）/ フラッシュ', 'Primary / Sidearm ⇔ Less-Lethal (press again to cycle) / Flashbang')],
           [
             'N',
             getSwatUnlocks().nvg
@@ -676,7 +677,13 @@ export class BriefingScreen {
         }),
       );
     }
-    wSec.append(wTitle, wGrid);
+    const swatSide = document.createElement('div');
+    swatSide.style.cssText = 'margin-top:6px;font:12px/1.5 sans-serif;color:#9cb4cc';
+    swatSide.textContent = t(
+      '副武器: 拳銃（常に携行・2 キー）— C.A.R. システムで胸元に構え、主武器より足が速い',
+      'Sidearm: pistol (always carried, key 2) — held in the C.A.R. stance, faster on foot than any primary',
+    );
+    wSec.append(wTitle, wGrid, swatSide);
     container.appendChild(wSec);
 
     // 2. Armor vest
@@ -876,7 +883,13 @@ export class BriefingScreen {
         }),
       );
     }
-    wSec.append(wTitle, wGrid);
+    const suspectSide = document.createElement('div');
+    suspectSide.style.cssText = 'margin-top:6px;font:12px/1.5 sans-serif;color:#9cb4cc';
+    suspectSide.textContent = t(
+      '副武器: 拳銃（常に携行・2 キー）— 主武器より足が速い',
+      'Sidearm: pistol (always carried, key 2) — faster on foot than any primary',
+    );
+    wSec.append(wTitle, wGrid, suspectSide);
     container.appendChild(wSec);
 
     // 2. Armor vest

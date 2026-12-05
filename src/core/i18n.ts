@@ -76,6 +76,8 @@ const WEAPON_EN: Record<string, string> = {
   smg: 'SMG',
   suppressed_rifle: 'Suppressed Carbine',
   shotgun: 'Tactical Shotgun',
+  pistol: 'Sidearm (C.A.R.)',
+  suspect_pistol: 'Pistol',
   pepperball: 'Pepperball Gun',
   taser: 'Taser',
   machine_pistol: 'Modded Auto Pistol',

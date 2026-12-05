@@ -1,5 +1,5 @@
 {
-  "moveSpeed": 2.35,
+  "moveSpeed": 2.0,
   "followDistance": 1.5,
   "followLateral": 0.78,
   "stackOffset": 0.48,

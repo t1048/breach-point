@@ -28,6 +28,12 @@ export class ViewModel {
   private readonly mag = new THREE.Group();
   /** 左手（リロード時だけ弾倉を持って現れる）。mag の子なので弾倉に追従する */
   private readonly offHand = new THREE.Group();
+  /** 拳銃の両手保持で添える左手（リロード中は弾倉側の左手に任せて隠す） */
+  private readonly supportHand = new THREE.Group();
+  /** C.A.R. システムの構え（胸元に引き付けて銃を内側へ傾ける）を使う装備か */
+  private carStance = false;
+  /** C.A.R. 構えへの移行度 0..1（持ち替え時に胸元へ引き寄せる動き） */
+  private carBlend = 0;
   /** インタラクト時の左手アニメーション用グループ（武器切替の影響を受けない） */
   private readonly interactGroup = new THREE.Group();
   private readonly interactMedkit = new THREE.Group();
@@ -105,7 +111,11 @@ export class ViewModel {
     return this.gun;
   }
 
-  setStyle(style: string): void {
+  /**
+   * @param stance 'car' で C.A.R. システムの構え（SWAT の拳銃）。省略時は通常の構え
+   */
+  setStyle(style: string, stance?: string): void {
+    this.carStance = stance === 'car';
     if (style === this.style) return;
     this.rebuild(style);
   }
@@ -148,10 +158,34 @@ export class ViewModel {
     this.kickPitch *= decay;
     this.holder.position.set(hipOffset + sway, -0.165 + bobY, -0.43 + this.kickZ);
     this.holder.rotation.set(0.03 + this.kickPitch, -0.04, -0.02);
+    this.applyCarStance(dt, reloading, hipOffset);
     this.animateReload(reload ?? -1, emptyReload);
     if (this.style === 'optiwand') this.animateOptiwand(wand);
     this.animateInteract(dt, interact);
     this.animateDoorKick(dt);
+  }
+
+  /**
+   * C.A.R.（Center Axis Relock）: 肘を曲げて銃を顔の前・体の中心線へ引き付け、銃を内側へ約 40° 傾けて構える。
+   * 腕を伸ばし切らないので狭い室内でも銃口が壁やドア枠に当たりにくく、移動しながらでも照準がぶれにくい。
+   * リロード中は少し胸元へ下げて手元で弾倉を替える。
+   */
+  private applyCarStance(dt: number, reloading: boolean, hipOffset: number): void {
+    const target = this.carStance ? 1 : 0;
+    this.carBlend += (target - this.carBlend) * (1 - Math.exp(-dt * 14));
+    if (Math.abs(this.carBlend - target) < 1e-3) this.carBlend = target;
+    const b = smooth(this.carBlend);
+    if (b <= 0) return;
+    const h = this.holder;
+    const low = reloading ? 1 : 0;
+    // 体の中心線寄り・顔に近い位置へ（腕は伸ばし切らない）
+    h.position.x += (0.05 - hipOffset) * b;
+    h.position.y += (0.06 - low * 0.04) * b;
+    h.position.z += (0.08 + low * 0.02) * b;
+    // 銃を内側（左）へ傾け、銃口をわずかに中心へ向ける
+    h.rotation.x += 0.04 * b;
+    h.rotation.y += 0.2 * b;
+    h.rotation.z += (0.55 - low * 0.2) * b;
   }
 
   private animateDoorKick(dt: number): void {
@@ -363,6 +397,7 @@ export class ViewModel {
     g.position.set(0, 0, 0);
     g.rotation.set(0, 0, 0);
     this.offHand.visible = false;
+    this.supportHand.visible = p < 0;
     if (this.hasMag) {
       this.mag.position.copy(this.magRest);
       this.mag.rotation.set(0, 0, 0);
@@ -429,6 +464,7 @@ export class ViewModel {
     this.gun.clear();
     this.mag.clear();
     this.offHand.clear();
+    this.supportHand.clear();
     this.wandShaft.clear();
     this.wandHead.clear();
     this.wandScreenMat = null;
@@ -448,6 +484,8 @@ export class ViewModel {
     else if (style === 'suspect_shotgun') this.buildShotgun(true);
     else if (style === 'suspect_ar') this.buildSuspectAr();
     else if (style === 'machine_pistol') this.buildPistol();
+    else if (style === 'pistol') this.buildSidearm(true);
+    else if (style === 'suspect_pistol') this.buildSidearm(false);
     else this.buildCarbine();
   }
 
@@ -671,6 +709,59 @@ export class ViewModel {
       this.add(new THREE.BoxGeometry(0.03, 0.16, 0.035).rotateX(-0.2), this.metal(0x1d2024), 0, -0.08, 0.015);
     });
     this.buildHand(0.012, -0.085, -0.11);
+  }
+
+  /**
+   * 拳銃（副武器）: 短いスライド・フラッシュマガジン・トリガーガード・照準器。
+   * duty = true は SWAT の制式拳銃（黒いポリマーフレーム＋ウェポンライト）、false は容疑者の私物拳銃。
+   * どちらも左手を添えた両手保持。
+   */
+  private buildSidearm(duty: boolean): void {
+    const slide = this.metal(duty ? 0x24282c : 0x6b6e70);
+    const frame = this.metal(duty ? 0x1b1e21 : 0x3e3a35);
+    this.add(new THREE.BoxGeometry(0.036, 0.04, 0.18), slide, 0, 0.014, -0.19);
+    this.add(new THREE.BoxGeometry(0.033, 0.026, 0.15), frame, 0, -0.018, -0.185);
+    this.add(new THREE.CylinderGeometry(0.008, 0.008, 0.012, 8).rotateX(Math.PI / 2), this.metal(0x111315), 0, 0.016, -0.284);
+    // 照準器（前後）
+    this.add(new THREE.BoxGeometry(0.006, 0.01, 0.008), frame, 0, 0.039, -0.27);
+    this.add(new THREE.BoxGeometry(0.022, 0.01, 0.008), frame, 0, 0.039, -0.11);
+    // トリガーガード
+    this.add(new THREE.BoxGeometry(0.008, 0.022, 0.05), frame, 0, -0.04, -0.15);
+    if (duty) {
+      // アンダーレールのウェポンライト
+      this.add(new THREE.BoxGeometry(0.032, 0.028, 0.06), this.metal(0x15181a), 0, -0.042, -0.235);
+      const lens = new THREE.MeshBasicMaterial({ color: 0xd8e4ec });
+      this.mats.push(lens);
+      this.add(new THREE.CylinderGeometry(0.011, 0.011, 0.004, 12).rotateX(Math.PI / 2), lens, 0, -0.042, -0.266);
+    }
+    // グリップ（後ろへ傾く）
+    this.add(new THREE.BoxGeometry(0.034, 0.1, 0.046).rotateX(-0.25), frame, 0, -0.075, -0.115);
+    this.withMag(0, -0.04, -0.125, -0.25, () => {
+      this.add(new THREE.BoxGeometry(0.026, 0.1, 0.034).rotateX(-0.25), this.metal(0x1d2024), 0, -0.045, 0.012);
+      this.add(new THREE.BoxGeometry(0.034, 0.012, 0.046).rotateX(-0.25), frame, 0, -0.097, 0.024);
+    });
+    this.buildHand(0.012, -0.085, -0.105);
+    this.buildSupportHand(-0.03, -0.088, -0.112);
+  }
+
+  /** 拳銃の両手保持: 左手をグリップの左側から包むように添える。 */
+  private buildSupportHand(x: number, y: number, z: number): void {
+    if (this.noHands) return;
+    this.supportHand.visible = true;
+    this.gun.add(this.supportHand);
+    this.parent = this.supportHand;
+    const glove = this.glove();
+    const sleeve = new THREE.MeshStandardMaterial({ color: 0x465044, map: this.textures.get('fabric'), roughness: 0.92 });
+    this.mats.push(sleeve);
+    this.add(new THREE.BoxGeometry(0.03, 0.08, 0.09), glove, x, y, z);
+    for (let f = 0; f < 4; f++) {
+      this.add(new THREE.BoxGeometry(0.03, 0.014, 0.016), glove, x + 0.022, y + 0.022 - f * 0.018, z - 0.036);
+    }
+    this.add(new THREE.BoxGeometry(0.018, 0.045, 0.02).rotateX(0.6), glove, x + 0.004, y + 0.04, z - 0.03);
+    const forearm = new THREE.BoxGeometry(0.08, 0.26, 0.078);
+    forearm.rotateX(1.2).rotateY(-0.45);
+    this.add(forearm, sleeve, x - 0.06, y - 0.05, z + 0.135);
+    this.parent = this.gun;
   }
 
   private buildHand(x: number, y: number, z: number): void {

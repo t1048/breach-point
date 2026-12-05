@@ -1373,7 +1373,7 @@ export class App {
       : this.flashbang.equipped
         ? this.flashbang.weapon.id
         : this.weapons.weapon.id;
-    this.viewModel.setStyle(viewStyle);
+    this.viewModel.setStyle(viewStyle, wandEquipped || this.flashbang.equipped ? undefined : this.weapons.weapon.stance);
     this.viewModel.root.visible = true;
     const reloadP = wandEquipped || this.flashbang.equipped ? null : this.weapons.reloadProgress;
     const wandState = this.optiwand?.equipped

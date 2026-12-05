@@ -76,7 +76,7 @@ describe('SwatSquadProfile (SWAT mode) immutable base templates & cloning', () =
       hesitateRetreatSpeed: 0.8,
       hesitateRetreatMax: 1.5,
       hesitateShakeDeg: 0,
-      moveSpeed: 2.35,
+      moveSpeed: 2.0,
       fireInterval: 0.2,
       shotsPerPeek: 4,
       magazineSize: 30,
@@ -96,7 +96,7 @@ describe('SwatSquadProfile (SWAT mode) immutable base templates & cloning', () =
 
     expect(BASE_SHIELD_COMBAT).toEqual({
       ...BASE_SWAT_COMBAT,
-      moveSpeed: 1.95,
+      moveSpeed: 1.65,
       fireInterval: 0.32,
       shotsPerPeek: 5,
       magazineSize: 15,
@@ -143,8 +143,8 @@ describe('SwatSquadProfile (SWAT mode) immutable base templates & cloning', () =
 
     combatA.moveSpeed = 3.5;
     combatA.fireInterval = 0.1;
-    expect(BASE_SWAT_COMBAT.moveSpeed).toBe(2.35);
-    expect(combatB.moveSpeed).toBe(2.35);
+    expect(BASE_SWAT_COMBAT.moveSpeed).toBe(2.0);
+    expect(combatB.moveSpeed).toBe(2.0);
 
     const mobA = cloneMobilityProfile(BASE_SWAT_MOBILITY);
     const mobB = cloneMobilityProfile(BASE_SWAT_MOBILITY);
@@ -239,7 +239,7 @@ describe('EnemySwatProfile & EnemySwatTactics (Suspect mode) independent templat
     expect(combatCopy).toEqual(EnemySwatProfile.BASE_SWAT_COMBAT);
     expect(combatCopy).not.toBe(EnemySwatProfile.BASE_SWAT_COMBAT);
     combatCopy.moveSpeed = 4.2;
-    expect(EnemySwatProfile.BASE_SWAT_COMBAT.moveSpeed).toBe(2.35);
+    expect(EnemySwatProfile.BASE_SWAT_COMBAT.moveSpeed).toBe(2.0);
 
     const mobCopy = EnemySwatProfile.cloneMobilityProfile(EnemySwatProfile.BASE_SWAT_MOBILITY);
     expect(mobCopy).toEqual(EnemySwatProfile.BASE_SWAT_MOBILITY);

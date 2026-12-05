@@ -955,14 +955,14 @@ export class SwatTacticsCoordinator {
     c.baseSpreadDeg = lerp(b.baseSpreadDeg, 2.0, p);
     c.shotsPerPeek = Math.round(lerp(b.shotsPerPeek, 6, p));
     c.peekSecMax = lerp(b.peekSecMax, 2.1, p);
-    c.moveSpeed = lerp(b.moveSpeed, 2.48, p);
+    c.moveSpeed = lerp(b.moveSpeed, 2.1, p);
     c.flinchSec = lerp(b.flinchSec, 0.09, p);
     c.decisionSec = lerp(b.decisionSec, 0.5, p);
     const sc = this.host.teamHost.shieldCombatProfile;
     const sb = BASE_SHIELD_COMBAT;
     sc.fireInterval = lerp(sb.fireInterval, 0.22, p);
     sc.baseSpreadDeg = lerp(sb.baseSpreadDeg, 1.8, p);
-    sc.moveSpeed = lerp(sb.moveSpeed, 2.2, p);
+    sc.moveSpeed = lerp(sb.moveSpeed, 1.87, p);
     sc.flinchSec = lerp(sb.flinchSec, 0.05, p);
     sc.decisionSec = c.decisionSec;
     const m = this.host.teamHost.mobilityProfile;

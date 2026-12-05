@@ -1006,7 +1006,11 @@ export interface GeneratedMapRaw {
 
 // ---------- Weapons ----------
 
-export type WeaponCategory = 'primary' | 'nonlethal' | 'throwable';
+/** secondary = 副武器（拳銃）。主武器の選択に関わらず常に携行する */
+export type WeaponCategory = 'primary' | 'secondary' | 'nonlethal' | 'throwable';
+
+/** 拳銃の構え。'car' = C.A.R.（Center Axis Relock）システム */
+export type WeaponStance = 'car';
 
 /** 投擲物(フラッシュバン)パラメータ。weapons.json の category='throwable' に必須。範囲は WeaponDef.range を使用。 */
 export interface ThrowableDef {
@@ -1098,6 +1102,8 @@ export interface WeaponDef {
   suppressed?: boolean;
   /** 解放レベル (1〜5, メタデータ。省略時 1) */
   unlockLevel?: number;
+  /** 構え（一人称の持ち方）。'car' は C.A.R. システム（胸元に引き付けて銃を内側へ傾ける近接射撃姿勢） */
+  stance?: WeaponStance;
 }
 
 export interface WeaponsData {
