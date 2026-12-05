@@ -186,6 +186,19 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
       const tellerClause = hasTeller ? '大理石の窓口カウンター裏' : '館内の要所';
       return `長時間の膠着状態が続く銀行事案（${storyDesc}）。${vaultClause}${tellerClause}を警戒しつつ、${entryFrom}段階的に制圧を進めよ。`;
     }
+    case 'downtown': {
+      const hasVault = hasRoom(/金庫室|貸金庫室/);
+      const zones = joinZones([
+        hasRoom(/店舗ロビー|窓口|1階店舗/) && '1階の店舗窓口',
+        hasRoom(/貸事務所|法律事務所|テナント事務所/) && '上階のテナント',
+        hasRoom(/住居/) && '住居階',
+        hasVault && '金庫室',
+      ]);
+      if (variant === 0) {
+        return `繁華街のレンガ造りビル「メリディアン信託」の籠城から6時間が経過した（${storyDesc}）。通りは警察車両で封鎖済み。${entryFrom}進入し、${zones}を順に制圧せよ。`;
+      }
+      return `夜の市街地で膠着が続く雑居ビル事案（${storyDesc}）。ショーウィンドウ越しの射線と階段の上からの待ち伏せに警戒し、${entryFrom}階ごとに制圧を進めよ。`;
+    }
     case 'office': {
       const zones = joinZones([
         hasRoom(/執務室|営業部|企画部|開発室|経理部/) && '執務室',

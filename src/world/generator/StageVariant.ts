@@ -1,4 +1,4 @@
-import type { MotifId, StageEntry } from '../../core/types';
+import { LATE_MOTIF_IDS, type MotifId, type StageEntry } from '../../core/types';
 import { normalizeSeed } from './Rng';
 
 export interface PickedStageVariant {
@@ -26,6 +26,24 @@ function pickWeighted<T>(items: readonly (readonly [T, number])[], u: number): T
     if (acc < 0) return v;
   }
   return pos[pos.length - 1]![0];
+}
+
+/**
+ * 重み付きでモチーフを選ぶ。後から足したモチーフ（LATE_MOTIF_IDS）は別ハッシュで重みの割合だけ先に判定し、
+ * 外れたら従来の一覧から従来の乱数で選ぶ（既存シードの建物が入れ替わらない）。
+ */
+function pickMotif(entries: readonly (readonly [MotifId, number])[], seed: number): MotifId | undefined {
+  const legacy = entries.filter(([m]) => !LATE_MOTIF_IDS.has(m));
+  const late = entries.filter(([m, w]) => LATE_MOTIF_IDS.has(m) && w > 0);
+  if (late.length > 0) {
+    const total = entries.reduce((s, [, w]) => s + Math.max(0, w), 0);
+    let acc = unit(seed, 0x165667b1) * total;
+    for (const [m, w] of late) {
+      acc -= w;
+      if (acc < 0) return m;
+    }
+  }
+  return pickWeighted(legacy.length > 0 ? legacy : entries, unit(seed, 0x27d4eb2f));
 }
 
 /**
@@ -62,7 +80,7 @@ export function pickStageVariant(
   const entries = filter ? allEntries.filter(([m]) => filter.has(m)) : allEntries;
   const motif =
     entries.length > 0
-      ? pickWeighted(entries, unit(seed, 0x27d4eb2f))
+      ? pickMotif(entries, seed)
       : filter
         ? pickWeighted(
             allowedMotifs!.map((m) => [m as MotifId, 1] as const),

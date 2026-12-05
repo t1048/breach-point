@@ -62,6 +62,7 @@ describe('motif scenery', () => {
       motel: 'reception_desk',
       museum: 'display_case',
       biolab: 'lab_bench',
+      downtown: 'teller',
     };
     const tpl = template();
     for (const id of SEEDED_MOTIF_IDS) {

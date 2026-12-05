@@ -1,7 +1,7 @@
 import type { BriefingRange, MapData, StageEntry } from '../core/types';
 import type { GameMode } from '../modes/gameMode';
 import { collectFloorLevels, drawFloorPlan, floorLabelAt, resolveActiveFloor } from './Minimap';
-import { getLocale, isEn, setLocale, t, tMotifSummary, tStageDesc, tStageName, tStageSize, tStageTagline } from '../core/i18n';
+import { getLocale, isEn, setLocale, t, tMotifLabel, tMotifSummary, tStageDesc, tStageName, tStageSize, tStageTagline } from '../core/i18n';
 import { buildSeedShareUrl, copyToClipboard, type SeedShareInfo } from './shareLinks';
 import { createFavoriteButton } from './favoriteButton';
 import {
@@ -258,7 +258,11 @@ export class BriefingScreen {
     badge.textContent = suspectMode ? t('SUSPECT MODE — 籠城', 'SUSPECT MODE — BARRICADE') : 'MISSION BRIEFING';
     badge.style.cssText = `font:bold 13px monospace;letter-spacing:0.14em;color:${suspectMode ? '#ff7b7b' : '#56c8d8'};margin-bottom:2px`;
     const title = document.createElement('div');
-    title.textContent = tStageName(map.id, map.name);
+    // 日本語のマップ名は「研究所（中）」のように施設名を含む。英語は規模名だけなので施設名を前に付ける
+    title.textContent =
+      isEn() && map.motif
+        ? `${tMotifLabel(map.motif, map.name)} (${tStageName(map.id, map.name)})`
+        : tStageName(map.id, map.name);
     title.style.cssText = 'font:bold 26px sans-serif;color:#f4f8fc';
     header.append(badge, title);
 

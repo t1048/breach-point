@@ -155,11 +155,17 @@ export interface BriefingDef {
 }
 
 /** ランダム生成マップの施設モチーフ。シードから一意に決まり、見た目と部屋の出方を変える。 */
-export const MOTIF_IDS = ['hospital', 'clubhouse', 'bank', 'office', 'warehouse', 'embassy', 'residence', 'japanese_house', 'air_force_one', 'diner', 'datacenter', 'motel', 'museum', 'biolab', 'supermarket', 'cargo_ship'] as const;
+export const MOTIF_IDS = ['hospital', 'clubhouse', 'bank', 'office', 'warehouse', 'embassy', 'residence', 'japanese_house', 'air_force_one', 'diner', 'datacenter', 'motel', 'museum', 'biolab', 'supermarket', 'cargo_ship', 'downtown'] as const;
 export type MotifId = (typeof MOTIF_IDS)[number];
 
 /** 専用生成器が間取りごと決めるモチーフ。モジュラー建物の飾り・allowedMotifs には使わない。 */
 export const DEDICATED_MOTIF_IDS: ReadonlySet<MotifId> = new Set<MotifId>(['air_force_one', 'supermarket', 'cargo_ship']);
+
+/**
+ * 後から追加したモチーフ。既存シードの建物（共有 URL・お気に入り）を変えないよう、
+ * 従来の一覧で選ぶ前に別ハッシュで一定割合だけ割り当てる（Motif.motifFromSeed / StageVariant）。
+ */
+export const LATE_MOTIF_IDS: ReadonlySet<MotifId> = new Set<MotifId>(['downtown']);
 
 export interface MapData {
   id: string;
