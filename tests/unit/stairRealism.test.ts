@@ -6,8 +6,8 @@ import { generateModularMapWithMeta } from '../../src/world/generator/ModularGen
 
 /**
  * 階段・階段室の寸法と構成が実際の建物に近いこと。
- * - 戸建て（house / house_compact）の階段は幅 1m 前後・1 基。大使館は幅 1.4m 程度で、多層なら避難用に 2 基
- * - 階段室の外形は戸建てで 3.5m × 10m 以内（以前は 4.5m × 12.5m の箱で、部屋の間に巨大な階段室が挟まっていた）
+ * - 戸建て（house_compact）の階段は幅 1.0m・1 基、大型邸宅（house）は P3 で 1.45m・1 基、大使館（embassy）は P3 で 1.90m・多層なら避難用に 2 基
+ * - 階段室の外形は compact で 3.5m × 10m、house で 3.75m × 10m、embassy で 4.5m × 12.5m 以内
  * - 3 層（B1・1F・2F）の階段室では、1F で地下からの穴の横を 1F→2F の段が上るので、その間を天井までの壁で仕切る
  */
 const SEEDS = 30;
@@ -17,9 +17,9 @@ function load(id: string): ModularGeneratorTemplate {
 }
 
 const CASES = [
-  { id: 'house', maxWidth: 1.1, maxCoreShort: 3.5, maxCoreLong: 10, cores: [1, 1] },
+  { id: 'house', maxWidth: 1.5, maxCoreShort: 3.75, maxCoreLong: 10, cores: [1, 1] },
   { id: 'house_compact', maxWidth: 1.1, maxCoreShort: 3.5, maxCoreLong: 10, cores: [1, 1] },
-  { id: 'embassy', maxWidth: 1.5, maxCoreShort: 4, maxCoreLong: 12.5, cores: [2, 2] },
+  { id: 'embassy', maxWidth: 1.95, maxCoreShort: 4.5, maxCoreLong: 12.5, cores: [2, 2] },
 ] as const;
 
 const contains = (w: BoxDef, x: number, y: number, z: number): boolean =>

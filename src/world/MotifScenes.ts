@@ -26,6 +26,8 @@ export const ATRIUM_MAX_AREA_RATIO = 0.4;
 export const ATRIUM_VOID_MIN_SIDE = 2.0;
 export const ATRIUM_SNAP = 0.25;
 export const ATRIUM_DOOR_CLEAR_MARGIN = 0.45;
+/** クラブハウスのミニステージ高さ（STEP_HEIGHT = 0.45m 未満で歩ける段床）。 */
+export const STAGE_H = 0.36;
 
 const HALL_NAME: Record<MotifId, string> = {
   hospital: 'メインホール',
@@ -107,6 +109,38 @@ const LAB_BENCH_WALL: Spec = { prop: 'lab_bench', width: 2.0, depth: 0.9, height
 const FUME_HOOD: Spec = { prop: 'fume_hood', width: 1.6, depth: 0.9, height: 2.2, place: 'wall' };
 const BIO_TANK: Spec = { prop: 'bio_tank', width: 1.1, depth: 1.1, height: 2.0, place: 'wall' };
 
+const BOLLARD: Spec = { prop: 'bollard', width: 0.24, depth: 0.24, height: 0.9, place: 'center' };
+const WAITING_BENCH_AP: Spec = { prop: 'waiting_bench', width: 1.5, depth: 0.55, height: 0.85, place: 'wall' };
+const ATM_KIOSK: Spec = { prop: 'atm_kiosk', width: 0.9, depth: 0.65, height: 1.85, place: 'wall' };
+const VALET_STAND: Spec = { prop: 'valet_stand', width: 0.65, depth: 0.55, height: 1.15, place: 'center' };
+const SIGN_BOARD: Spec = { prop: 'sign_board', width: 0.7, depth: 0.45, height: 1.15, place: 'center' };
+const OUTDOOR_TABLE_AP: Spec = { prop: 'table', width: 0.9, depth: 0.9, height: 0.75, place: 'center' };
+const GENERATOR_UNIT: Spec = { prop: 'generator_unit', width: 1.6, depth: 0.95, height: 1.18, place: 'wall' };
+const PALLET_AP: Spec = { prop: 'pallet', width: 1.2, depth: 0.85, height: 0.16, place: 'center' };
+const DRUMS_AP: Spec = { prop: 'drums', width: 1.2, depth: 1.2, height: 0.9, place: 'center' };
+const FLAGPOLE: Spec = { prop: 'flagpole', width: 0.16, depth: 0.16, height: 3.6, place: 'center' };
+const PEDESTAL_AP: Spec = { prop: 'pedestal', width: 0.7, depth: 0.7, height: 1.15, place: 'center' };
+const ICE_MACHINE: Spec = { prop: 'ice_machine', width: 0.95, depth: 0.75, height: 1.75, place: 'wall' };
+
+/**
+ * 正面アプローチ（屋外）に置くモチーフ固有小道具（§3.1.2）。
+ * テンプレートの approachFurniture（car / suv / patrol_car / planter / bench / barrier）とは重複させない。
+ * 高さは原則 1.2m 以下（細柱 flagpole、外壁背付け atm_kiosk / vending_machine / ice_machine は例外）。
+ */
+const APPROACH_PROPS: Partial<Record<MotifId, readonly Spec[]>> = {
+  hospital: [BOLLARD, BOLLARD, WAITING_BENCH_AP],
+  bank: [ATM_KIOSK, BOLLARD, BOLLARD],
+  clubhouse: [VALET_STAND, VALET_STAND, SIGN_BOARD],
+  diner: [OUTDOOR_TABLE_AP, OUTDOOR_TABLE_AP, SIGN_BOARD],
+  datacenter: [GENERATOR_UNIT, BOLLARD, BOLLARD],
+  warehouse: [PALLET_AP, DRUMS_AP],
+  office: [BOLLARD, BOLLARD, WAITING_BENCH_AP],
+  embassy: [FLAGPOLE, BOLLARD, BOLLARD],
+  museum: [PEDESTAL_AP, PEDESTAL_AP, WAITING_BENCH_AP],
+  motel: [VENDING, ICE_MACHINE, BOLLARD],
+  biolab: [SIGN_BOARD, BOLLARD, BOLLARD],
+};
+
 /** 広い部屋が空になったときに足す、遮蔽になる高さの小道具（先頭から試す） */
 const FILLERS: Partial<Record<MotifId, readonly Spec[]>> = {
   hospital: [{ prop: 'medcab', width: 0.95, depth: 0.42, height: 1.75, place: 'wall' }, { prop: 'shelf', width: 1.5, depth: 0.45, height: 1.8, place: 'wall' }],
@@ -147,6 +181,10 @@ const ROOM_PROPS: Record<MotifId, Partial<Record<RoomRole, Spec[]>>> = {
       { prop: 'medcab', width: 0.95, depth: 0.42, height: 1.75, place: 'wall' },
     ],
     wet: [{ prop: 'stretcher', width: 1.9, depth: 0.72, height: 0.85, place: 'center' }],
+    circ: [
+      { prop: 'bench', width: 1.4, depth: 0.5, height: 0.85, place: 'wall' },
+      { prop: 'medcab', width: 0.95, depth: 0.42, height: 1.75, place: 'wall' },
+    ],
   },
   clubhouse: {
     social: [
@@ -343,6 +381,8 @@ interface FloorRect {
 }
 
 const openingKeepOutsCache = new WeakMap<GeneratedMapRaw, FloorRect[]>();
+/** applyMotifScenes 実行中に配置されたステージ矩形（床面付近の後続カバー重複防止用）。 */
+let activeStageRects: FloorRect[] = [];
 
 /** 隣接部屋の共有辺で壁に覆われていない幅 0.8m 以上の区間（アーチ・連絡口）の前後を禁止矩形にする。 */
 function buildOpeningKeepOuts(map: GeneratedMapRaw): FloorRect[] {
@@ -416,6 +456,12 @@ function blocked(covers: readonly BoxDef[], box: BoxDef, map: GeneratedMapRaw, g
   const r = xzOf(box);
   const y = box.y ?? 0;
   const padded = { x0: r.x0 - gap, z0: r.z0 - gap, x1: r.x1 + gap, z1: r.z1 + gap };
+  for (const sr of activeStageRects) {
+    if (Math.abs(y - sr.y) < 0.2) {
+      const sp = { x0: sr.rect.x0 - 0.3, z0: sr.rect.z0 - 0.3, x1: sr.rect.x1 + 0.3, z1: sr.rect.z1 + 0.3 };
+      if (rectsOverlap(r, sp)) return true;
+    }
+  }
   for (const c of covers) {
     if (!sameFloor(c.y ?? 0, y)) continue;
     if (rectsOverlap(padded, xzOf(c))) return true;
@@ -471,12 +517,13 @@ function pushProp(covers: BoxDef[], map: GeneratedMapRaw, room: RoomDef, spec: S
  * 壁際へ置く。正面（ローカル +Z）が部屋の内側を向く。
  * 幅は壁に沿う長さ、奥行は壁から部屋へ出る厚み。
  */
-/** 候補の背面（部屋の辺）に実際に床面から立つ壁があり、その壁片が候補中心を覆うか。 */
-function hasBackingWall(map: GeneratedMapRaw, room: RoomDef, box: BoxDef, side: 's' | 'n' | 'w' | 'e'): boolean {
+/** 候補の背面（部屋の辺）に実際に床面から立つ全高壁（高さ >= 1.5m）があり、その壁片が候補中心を覆うか。 */
+export function hasBackingWall(map: GeneratedMapRaw, room: RoomDef, box: BoxDef, side: 's' | 'n' | 'w' | 'e'): boolean {
   const rect = rectOf(room);
   const y = box.y ?? 0;
   for (const w of map.walls) {
     if (!sameFloor(w.y ?? 0, y)) continue;
+    if (w.height < 1.5) continue;
     const wr = xzOf(w);
     if (side === 's' || side === 'n') {
       const c = side === 's' ? rect.z0 : rect.z1;
@@ -520,6 +567,497 @@ function placeAgainstWall(covers: BoxDef[], map: GeneratedMapRaw, room: RoomDef,
     }
   }
   return false;
+}
+
+/**
+ * 目玉家具用の壁際配置。まず通常の placeAgainstWall を試し、見つからなければ全壁面を等間隔走査する。
+ * 扉・開口・階段・スポーン保護（pushProp → blocked）と背面壁（hasBackingWall）は厳守する。
+ */
+function placeSignatureAgainstWall(covers: BoxDef[], map: GeneratedMapRaw, room: RoomDef, spec: Spec, rng: Rng, propGap = 0.5): boolean {
+  if (placeAgainstWall(covers, map, room, spec, rng)) return true;
+  const rect = rectOf(room);
+  const gap = 0.1;
+  const options: { yaw: number; x: number; z: number; axis: 'x' | 'z'; side: 's' | 'n' | 'w' | 'e' }[] = [
+    { yaw: 0, x: 0, z: rect.z0 + spec.depth / 2 + gap, axis: 'x', side: 's' },
+    { yaw: 180, x: 0, z: rect.z1 - spec.depth / 2 - gap, axis: 'x', side: 'n' },
+    { yaw: 90, x: rect.x0 + spec.depth / 2 + gap, z: 0, axis: 'z', side: 'w' },
+    { yaw: 270, x: rect.x1 - spec.depth / 2 - gap, z: 0, axis: 'z', side: 'e' },
+  ];
+  rng.shuffle(options);
+  for (const o of options) {
+    const lo = (o.axis === 'x' ? rect.x0 : rect.z0) + spec.width / 2 + 0.18;
+    const hi = (o.axis === 'x' ? rect.x1 : rect.z1) - spec.width / 2 - 0.18;
+    if (hi < lo) continue;
+    const steps = Math.max(1, Math.ceil((hi - lo) / 0.35));
+    for (let k = 0; k <= steps; k++) {
+      const along = lo + ((hi - lo) * k) / steps;
+      const x = o.axis === 'x' ? along : o.x;
+      const z = o.axis === 'z' ? along : o.z;
+      const candidate: BoxDef = { x, z, y: room.floorY ?? 0, width: spec.width, depth: spec.depth, height: spec.height, yaw: o.yaw, prop: spec.prop };
+      if (!hasBackingWall(map, room, candidate, o.side)) continue;
+      if (pushProp(covers, map, room, spec, x, z, o.yaw, propGap)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * メインホールの目玉家具を、列柱や汎用家具より先に予約配置する（§3.1.1）。
+ */
+function placeHallSignature(covers: BoxDef[], map: GeneratedMapRaw, hall: RoomDef, motifId: MotifId, rng: Rng): void {
+  const tryWithShrink = (spec: Spec): boolean =>
+    placeSignatureAgainstWall(covers, map, hall, spec, rng) ||
+    placeSignatureAgainstWall(covers, map, hall, { ...spec, width: round3(spec.width * 0.8) }, rng);
+
+  if (motifId === 'clubhouse') {
+    tryWithShrink({ prop: 'piano', width: 1.45, depth: 0.7, height: 1.28, place: 'wall' });
+    tryWithShrink({ prop: 'bar', width: 2.3, depth: 0.7, height: 1.05, place: 'wall' });
+    return;
+  }
+  if (motifId === 'bank') {
+    for (let n = 4; n >= 2 && !covers.some((c) => c.prop === 'teller_line'); n--) {
+      placeSignatureAgainstWall(covers, map, hall, { prop: 'teller_line', width: round3(n * 1.3), depth: 0.8, height: 2.2, place: 'wall' }, rng);
+    }
+    if (!covers.some((c) => c.prop === 'teller_line')) {
+      tryWithShrink({ prop: 'teller', width: 2.6, depth: 0.75, height: 1.15, place: 'wall' });
+    }
+    return;
+  }
+  if (motifId === 'diner') {
+    tryWithShrink(ORDER_COUNTER);
+    for (let i = 0; i < 2; i++) tryWithShrink(BOOTH);
+    return;
+  }
+  if (motifId === 'hospital') {
+    const nurseSpec: Spec = { prop: 'nurse_station', width: 2.6, depth: 1.0, height: 1.1, place: 'wall' };
+    if (placeSignatureAgainstWall(covers, map, hall, RECEPTION_DESK, rng)) return;
+    if (placeSignatureAgainstWall(covers, map, hall, nurseSpec, rng)) return;
+    if (placeSignatureAgainstWall(covers, map, hall, { ...RECEPTION_DESK, width: round3(RECEPTION_DESK.width * 0.8) }, rng)) return;
+    placeSignatureAgainstWall(covers, map, hall, { ...nurseSpec, width: round3(nurseSpec.width * 0.8) }, rng);
+  }
+}
+
+const MIC_STAND_SPEC: Spec = { prop: 'mic_stand', width: 0.3, depth: 0.3, height: 1.5, place: 'center' };
+const SPEAKER_SPEC: Spec = { prop: 'speaker', width: 0.6, depth: 0.5, height: 1.1, place: 'center' };
+const STAGE_PIANO_SPEC: Spec = { prop: 'piano', width: 1.45, depth: 0.7, height: 1.28, place: 'wall' };
+const AUDIENCE_TABLE_SPEC: Spec = { prop: 'table', width: 0.9, depth: 0.9, height: 0.75, place: 'center' };
+
+function pointInExpandedRect(r: Rect, x: number, z: number, pad: number): boolean {
+  return x >= r.x0 - pad && x <= r.x1 + pad && z >= r.z0 - pad && z <= r.z1 + pad;
+}
+
+function hasPersonInRect(map: GeneratedMapRaw, r: Rect, y: number, pad: number): boolean {
+  if (sameFloor(map.playerSpawn.y, y) && pointInExpandedRect(r, map.playerSpawn.x, map.playerSpawn.z, pad)) return true;
+  for (const a of map.allies) {
+    if (sameFloor(a.y ?? 0, y) && pointInExpandedRect(r, a.x, a.z, pad)) return true;
+  }
+  for (const e of map.entities) {
+    if (sameFloor(e.y ?? 0, y) && pointInExpandedRect(r, e.x, e.z, pad)) return true;
+  }
+  return false;
+}
+
+/** ステージ上面（y = floorY + STAGE_H）専用の小道具配置。 */
+function pushStageProp(
+  covers: BoxDef[],
+  stageRect: Rect,
+  topY: number,
+  spec: Spec,
+  x: number,
+  z: number,
+  yaw: number,
+  gap = 0.15,
+): boolean {
+  const box: BoxDef = {
+    x: round3(x),
+    z: round3(z),
+    y: round3(topY),
+    width: spec.width,
+    depth: spec.depth,
+    height: spec.height,
+    yaw,
+    prop: spec.prop,
+  };
+  if (!inside(stageRect, box, 0.06)) return false;
+  const br = xzOf(box);
+  const padded = { x0: br.x0 - gap, z0: br.z0 - gap, x1: br.x1 + gap, z1: br.z1 + gap };
+  for (const c of covers) {
+    if (Math.abs((c.y ?? 0) - topY) < 0.2 && rectsOverlap(padded, xzOf(c))) return false;
+  }
+  covers.push(box);
+  return true;
+}
+
+/**
+ * クラブハウスのメインホールにミニステージ（歩ける段床 + 2 段ステップ + 小道具）を配置する（§3.2 2-3）。
+ * 目玉家具予約の直後に呼び、置けた場合は stageRects に登録して後続の床面カバーが埋まらないようにする。
+ */
+function placeStage(
+  covers: BoxDef[],
+  floors: BoxDef[],
+  map: GeneratedMapRaw,
+  hall: RoomDef,
+  rng: Rng,
+  stageRects: FloorRect[],
+): boolean {
+  const hy = hall.floorY ?? 0;
+  if (Math.min(hall.width, hall.depth) < 6.0 || hall.width * hall.depth < 40 || Math.abs(hy) >= 0.3) return false;
+  const hr = rectOf(hall);
+  const openings = buildOpeningKeepOuts(map).filter((k) => sameFloor(k.y, hy));
+  const hallDoors = map.doors.filter((d) => sameFloor(d.y ?? 0, hy));
+  const hallStairs = (map.stairs ?? []).filter((st) => {
+    const baseY = st.y ?? 0;
+    return sameFloor(baseY, hy) || sameFloor(baseY + st.steps * st.rise, hy);
+  });
+
+  // 扉とアーチの連結性検査用
+  const connDoors: DoorDef[] = hallDoors.filter((d) => onRectBoundary(hr, d.x, d.z));
+  for (const k of openings) {
+    const cx = (k.rect.x0 + k.rect.x1) / 2;
+    const cz = (k.rect.z0 + k.rect.z1) / 2;
+    if (onRectBoundary(hr, cx, cz)) connDoors.push({ id: `arch_${connDoors.length}`, x: cx, z: cz, yaw: 0, locked: false, maxAngle: 0 });
+  }
+  const existingBlockers = covers
+    .filter((c) => sameFloor(c.y ?? 0, hy) && rectsOverlap(xzOf(c), hr))
+    .map((c) => xzOf(c));
+
+  const rectClear = (r: Rect, coverPad: number): boolean => {
+    if (r.x0 < hr.x0 + 0.02 || r.x1 > hr.x1 - 0.02 || r.z0 < hr.z0 + 0.02 || r.z1 > hr.z1 - 0.02) return false;
+    if (hallDoors.some((d) => rectsOverlap(r, doorKeepRect(d)))) return false;
+    if (openings.some((k) => rectsOverlap(r, k.rect))) return false;
+    if (hallStairs.some((st) => rectsOverlap(r, stairKeepRect(st)))) return false;
+    if (hasPersonInRect(map, r, hy, 0.4)) return false;
+    const cp = { x0: r.x0 - coverPad, z0: r.z0 - coverPad, x1: r.x1 + coverPad, z1: r.z1 + coverPad };
+    if (covers.some((c) => sameFloor(c.y ?? 0, hy) && rectsOverlap(cp, xzOf(c)))) return false;
+    return true;
+  };
+
+  type SideInfo = { side: 's' | 'n' | 'w' | 'e'; axis: 'x' | 'z'; yaw: number; wallLen: number; wallCoord: number; inward: number };
+  const sides: SideInfo[] = [
+    { side: 's', axis: 'x', yaw: 0, wallLen: hall.width, wallCoord: hr.z0, inward: 1 },
+    { side: 'n', axis: 'x', yaw: 180, wallLen: hall.width, wallCoord: hr.z1, inward: -1 },
+    { side: 'w', axis: 'z', yaw: 90, wallLen: hall.depth, wallCoord: hr.x0, inward: 1 },
+    { side: 'e', axis: 'z', yaw: 270, wallLen: hall.depth, wallCoord: hr.x1, inward: -1 },
+  ];
+  rng.shuffle(sides);
+
+  const passes: { minW: number; widths: (maxW: number) => number[]; depths: number[]; coverPad: number; strictBack: boolean }[] = [
+    {
+      minW: 3.5,
+      widths: (maxW) => [maxW, Math.min(maxW, 4.25), 3.5],
+      depths: [2.4, 2.2, 2.0],
+      coverPad: 0.12,
+      strictBack: true,
+    },
+    {
+      minW: 2.6,
+      widths: (maxW) => [Math.min(maxW, 3.25), Math.min(maxW, 3.0), Math.min(maxW, 2.6)],
+      depths: [2.0, 1.8, 1.6],
+      coverPad: 0.04,
+      strictBack: false,
+    },
+  ];
+
+  for (const pass of passes) {
+  for (const s of sides) {
+    const maxW = Math.min(5.0, Math.floor((s.wallLen * 0.6) / 0.25) * 0.25);
+    if (maxW < pass.minW - 1e-6) continue;
+    const widthTries: number[] = [];
+    for (const w of pass.widths(maxW)) {
+      const rw = round3(w);
+      if (rw >= pass.minW - 1e-6 && rw <= maxW + 1e-6 && !widthTries.includes(rw)) widthTries.push(rw);
+    }
+    const depthTries = pass.depths;
+
+    for (const stW of widthTries) {
+      for (const stD of depthTries) {
+        const lo = (s.axis === 'x' ? hr.x0 : hr.z0) + stW / 2 + 0.06;
+        const hi = (s.axis === 'x' ? hr.x1 : hr.z1) - stW / 2 - 0.06;
+        if (hi < lo) continue;
+        const mid = (lo + hi) / 2;
+        const alongTries = [mid];
+        const steps = Math.max(1, Math.ceil((hi - lo) / 0.25));
+        for (let k = 0; k <= steps; k++) {
+          const v = lo + ((hi - lo) * k) / steps;
+          if (Math.abs(v - mid) > 0.08) alongTries.push(v);
+        }
+
+        for (const along of alongTries) {
+          const backPad = 0.03;
+          const cx = s.axis === 'x' ? along : s.wallCoord + s.inward * (stD / 2 + backPad);
+          const cz = s.axis === 'z' ? along : s.wallCoord + s.inward * (stD / 2 + backPad);
+          const sw = s.axis === 'x' ? stW : stD;
+          const sd = s.axis === 'x' ? stD : stW;
+          const stageRect: Rect = { x0: cx - sw / 2, z0: cz - sd / 2, x1: cx + sw / 2, z1: cz + sd / 2 };
+
+          // 背面壁の連続確認（Pass 1 は中央+左右端、Pass 2 は中央）
+          const backOffsets = pass.strictBack ? [-stW * 0.38, 0, stW * 0.38] : [0];
+          const backOk = backOffsets.every((off) => {
+            const bx = s.axis === 'x' ? along + off : cx;
+            const bz = s.axis === 'z' ? along + off : cz;
+            return hasBackingWall(map, hall, { x: bx, z: bz, y: hy, width: 0.4, depth: 0.4, height: STAGE_H }, s.side);
+          });
+          if (!backOk) continue;
+          // 背面壁上に扉が無いこと（扉の開き代は rectClear の doorKeepRect でも検査）
+          const hasBackDoor = hallDoors.some((d) => {
+            if (s.axis === 'x') return Math.abs(d.z - s.wallCoord) < 0.45 && d.x >= stageRect.x0 - 0.15 && d.x <= stageRect.x1 + 0.15;
+            return Math.abs(d.x - s.wallCoord) < 0.45 && d.z >= stageRect.z0 - 0.15 && d.z <= stageRect.z1 + 0.15;
+          });
+          if (hasBackDoor) continue;
+          if (!rectClear(stageRect, pass.coverPad)) continue;
+          if (!doorsStayConnected(hr, [...existingBlockers, stageRect], connDoors)) continue;
+
+          // ステージ本体を floors に追加
+          const stageBox: BoxDef = {
+            x: round3(cx),
+            z: round3(cz),
+            y: round3(hy),
+            width: round3(sw),
+            depth: round3(sd),
+            height: STAGE_H,
+            material: 'wood',
+          };
+          if (hy === 0) delete stageBox.y;
+          floors.push(stageBox);
+
+          // 正面に 2 段ステップ（上面 0.24 / 0.12、各奥行 0.3、幅 1.2）
+          const stepW = 1.2;
+          const stepD = 0.3;
+          const frontEdge = s.axis === 'x'
+            ? (s.inward > 0 ? stageRect.z1 : stageRect.z0)
+            : (s.inward > 0 ? stageRect.x1 : stageRect.x0);
+          const step2Rect: Rect = s.axis === 'x'
+            ? {
+                x0: along - stepW / 2,
+                x1: along + stepW / 2,
+                z0: s.inward > 0 ? frontEdge : frontEdge - stepD,
+                z1: s.inward > 0 ? frontEdge + stepD : frontEdge,
+              }
+            : {
+                x0: s.inward > 0 ? frontEdge : frontEdge - stepD,
+                x1: s.inward > 0 ? frontEdge + stepD : frontEdge,
+                z0: along - stepW / 2,
+                z1: along + stepW / 2,
+              };
+          const step1Rect: Rect = s.axis === 'x'
+            ? {
+                x0: along - stepW / 2,
+                x1: along + stepW / 2,
+                z0: s.inward > 0 ? frontEdge + stepD : frontEdge - stepD * 2,
+                z1: s.inward > 0 ? frontEdge + stepD * 2 : frontEdge - stepD,
+              }
+            : {
+                x0: s.inward > 0 ? frontEdge + stepD : frontEdge - stepD * 2,
+                x1: s.inward > 0 ? frontEdge + stepD * 2 : frontEdge - stepD,
+                z0: along - stepW / 2,
+                z1: along + stepW / 2,
+              };
+          const combinedSteps: Rect = {
+            x0: Math.min(step1Rect.x0, step2Rect.x0),
+            z0: Math.min(step1Rect.z0, step2Rect.z0),
+            x1: Math.max(step1Rect.x1, step2Rect.x1),
+            z1: Math.max(step1Rect.z1, step2Rect.z1),
+          };
+          let occupiedRect = stageRect;
+          if (rectClear(combinedSteps, 0.2)) {
+            const pushStep = (sr: Rect, h: number): void => {
+              const sb: BoxDef = {
+                x: round3((sr.x0 + sr.x1) / 2),
+                z: round3((sr.z0 + sr.z1) / 2),
+                y: round3(hy),
+                width: round3(sr.x1 - sr.x0),
+                depth: round3(sr.z1 - sr.z0),
+                height: h,
+                material: 'wood',
+              };
+              if (hy === 0) delete sb.y;
+              floors.push(sb);
+            };
+            pushStep(step2Rect, 0.24);
+            pushStep(step1Rect, 0.12);
+            occupiedRect = {
+              x0: Math.min(stageRect.x0, combinedSteps.x0),
+              z0: Math.min(stageRect.z0, combinedSteps.z0),
+              x1: Math.max(stageRect.x1, combinedSteps.x1),
+              z1: Math.max(stageRect.z1, combinedSteps.z1),
+            };
+          }
+          stageRects.push({ y: hy, rect: occupiedRect });
+
+          // ステージ上面に小道具を配置（y = hy + STAGE_H）
+          const topY = hy + STAGE_H;
+          const stagePt = (alongOff: number, depthOff: number): [number, number] =>
+            s.axis === 'x'
+              ? [cx + alongOff, cz + s.inward * depthOff]
+              : [cx + s.inward * depthOff, cz + alongOff];
+
+          // piano は予約に失敗していた場合のみステージ上に試す
+          if (!covers.some((c) => c.prop === 'piano')) {
+            const [px, pz] = stagePt(0, -stD * 0.24);
+            pushStageProp(covers, stageRect, topY, STAGE_PIANO_SPEC, px, pz, s.yaw);
+          }
+          // マイクスタンド（前方中央）
+          {
+            const [mx, mz] = stagePt(0, stD * 0.26);
+            pushStageProp(covers, stageRect, topY, MIC_STAND_SPEC, mx, mz, s.yaw);
+          }
+          // スピーカー × 2（前方左右）
+          for (const sideSign of [-1, 1]) {
+            const [kx, kz] = stagePt(sideSign * (stW / 2 - 0.45), stD * 0.18);
+            pushStageProp(covers, stageRect, topY, SPEAKER_SPEC, kx, kz, s.yaw);
+          }
+
+          // 客席側にテーブル × 2〜3（通常の pushProp 経由なので stageRects・扉・人物を自動回避）
+          const audienceOffs = [-1.4, 0, 1.4];
+          let tablesPlaced = 0;
+          for (const ao of audienceOffs) {
+            if (tablesPlaced >= 3) break;
+            const [tx, tz] = stagePt(ao, stD / 2 + 1.85);
+            if (pushProp(covers, map, hall, AUDIENCE_TABLE_SPEC, tx, tz, 0, 0.55)) {
+              tablesPlaced++;
+            }
+          }
+          return true;
+        }
+      }
+    }
+  }
+  }
+  return false;
+}
+
+/** 2D 線分 (ax,az)-(bx,bz) と矩形 r の最短距離。交差・内包時は 0。 */
+function distSegToRect(ax: number, az: number, bx: number, bz: number, r: Rect): number {
+  const ptDist = (px: number, pz: number): number => {
+    const dx = px < r.x0 ? r.x0 - px : px > r.x1 ? px - r.x1 : 0;
+    const dz = pz < r.z0 ? r.z0 - pz : pz > r.z1 ? pz - r.z1 : 0;
+    return Math.hypot(dx, dz);
+  };
+  const dx = bx - ax;
+  const dz = bz - az;
+  let t0 = 0;
+  let t1 = 1;
+  const clip = (p: number, q: number): boolean => {
+    if (Math.abs(p) < 1e-12) return q >= 0;
+    const t = q / p;
+    if (p < 0) {
+      if (t > t1) return false;
+      if (t > t0) t0 = t;
+    } else {
+      if (t < t0) return false;
+      if (t < t1) t1 = t;
+    }
+    return true;
+  };
+  if (clip(-dx, ax - r.x0) && clip(dx, r.x1 - ax) && clip(-dz, az - r.z0) && clip(dz, r.z1 - az)) {
+    return 0;
+  }
+  let best = Math.min(ptDist(ax, az), ptDist(bx, bz));
+  const len2 = dx * dx + dz * dz;
+  const segPtDist = (px: number, pz: number): number => {
+    if (len2 < 1e-12) return Math.hypot(px - ax, pz - az);
+    const t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / len2));
+    return Math.hypot(px - (ax + t * dx), pz - (az + t * dz));
+  };
+  return Math.min(
+    best,
+    segPtDist(r.x0, r.z0),
+    segPtDist(r.x1, r.z0),
+    segPtDist(r.x0, r.z1),
+    segPtDist(r.x1, r.z1),
+  );
+}
+
+const ASSAULT_LANE_HALF_WIDTH = 1.25;
+
+/**
+ * 正面アプローチ（屋外）にモチーフ固有の小道具を配置する（§3.1.2）。
+ * プレイヤースポーン→アプローチ境界上の全屋外扉の突入レーン ±1.25m とスポーン 1.7m 保護を厳守する。
+ */
+function placeApproachProps(covers: BoxDef[], map: GeneratedMapRaw, rooms: readonly RoomDef[], motifId: MotifId, rng: Rng): void {
+  const specs = APPROACH_PROPS[motifId];
+  if (!specs || specs.length === 0) return;
+  const approachRooms = rooms.filter((r) => r.outdoor && roleOf(r.id) === 'approach');
+  if (approachRooms.length === 0) return;
+
+  for (const ap of approachRooms) {
+    const ar = rectOf(ap);
+    const apY = ap.floorY ?? 0;
+    const approachDoors = map.doors.filter(
+      (d) => sameFloor(d.y ?? 0, apY) && d.x >= ar.x0 - 0.35 && d.x <= ar.x1 + 0.35 && d.z >= ar.z0 - 0.35 && d.z <= ar.z1 + 0.35,
+    );
+    const hitsLane = (box: BoxDef): boolean => {
+      const cr = xzOf(box);
+      return approachDoors.some((d) => distSegToRect(map.playerSpawn.x, map.playerSpawn.z, d.x, d.z, cr) < ASSAULT_LANE_HALF_WIDTH + 0.02);
+    };
+    const tryPush = (spec: Spec, x: number, z: number, yaw: number, gap: number): boolean => {
+      const box: BoxDef = {
+        x: round3(x),
+        z: round3(z),
+        y: round3(apY),
+        width: spec.width,
+        depth: spec.depth,
+        height: spec.height,
+        yaw,
+        prop: spec.prop,
+      };
+      if (apY === 0) delete box.y;
+      if (!inside(ar, box, 0.04)) return false;
+      if (hitsLane(box)) return false;
+      if (blocked(covers, box, map, gap)) return false;
+      covers.push(box);
+      return true;
+    };
+
+    for (const spec of specs) {
+      if (spec.place === 'wall') {
+        const wallGap = 0.1;
+        const sides: { yaw: number; x: number; z: number; axis: 'x' | 'z'; side: 's' | 'n' | 'w' | 'e' }[] = [
+          { yaw: 0, x: 0, z: ar.z0 + spec.depth / 2 + wallGap, axis: 'x', side: 's' },
+          { yaw: 180, x: 0, z: ar.z1 - spec.depth / 2 - wallGap, axis: 'x', side: 'n' },
+          { yaw: 90, x: ar.x0 + spec.depth / 2 + wallGap, z: 0, axis: 'z', side: 'w' },
+          { yaw: 270, x: ar.x1 - spec.depth / 2 - wallGap, z: 0, axis: 'z', side: 'e' },
+        ];
+        rng.shuffle(sides);
+        let placed = false;
+        for (const o of sides) {
+          const lo = (o.axis === 'x' ? ar.x0 : ar.z0) + spec.width / 2 + 0.25;
+          const hi = (o.axis === 'x' ? ar.x1 : ar.z1) - spec.width / 2 - 0.25;
+          if (hi < lo) continue;
+          const steps = Math.max(1, Math.ceil((hi - lo) / 0.45));
+          const idxs = Array.from({ length: steps + 1 }, (_, i) => i);
+          rng.shuffle(idxs);
+          for (const k of idxs) {
+            const along = lo + ((hi - lo) * k) / steps;
+            const x = o.axis === 'x' ? along : o.x;
+            const z = o.axis === 'z' ? along : o.z;
+            const cand: BoxDef = { x, z, y: apY, width: spec.width, depth: spec.depth, height: spec.height, yaw: o.yaw, prop: spec.prop };
+            if (!hasBackingWall(map, ap, cand, o.side)) continue;
+            if (tryPush(spec, x, z, o.yaw, 0.55)) {
+              placed = true;
+              break;
+            }
+          }
+          if (placed) break;
+        }
+      } else {
+        const padX = spec.width / 2 + 0.3;
+        const padZ = spec.depth / 2 + 0.3;
+        if (ar.x1 - ar.x0 < padX * 2 || ar.z1 - ar.z0 < padZ * 2) continue;
+        const step = 0.75;
+        const pts: [number, number][] = [];
+        for (let x = ar.x0 + padX; x <= ar.x1 - padX + 1e-6; x += step) {
+          for (let z = ar.z0 + padZ; z <= ar.z1 - padZ + 1e-6; z += step) {
+            pts.push([x, z]);
+          }
+        }
+        rng.shuffle(pts);
+        for (const [x, z] of pts) {
+          if (tryPush(spec, x, z, 0, 0.55)) break;
+        }
+      }
+    }
+  }
 }
 
 function placeCenter(covers: BoxDef[], map: GeneratedMapRaw, room: RoomDef, spec: Spec, rng: Rng): boolean {
@@ -1126,15 +1664,25 @@ export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
   const covers = map.covers.map((c) => ({ ...c }));
   const rooms = map.rooms.map((r) => ({ ...r }));
   const floors = map.floors?.map((f) => ({ ...f }));
+  activeStageRects = [];
+  try {
 
   const hall = pickHall(rooms, map.doors);
   if (hall) {
     hall.name = HALL_NAME[motif.id];
     if (floors) retile(floors, hall, HALL_FLOOR[motif.id]);
+    // 目玉家具を列柱・汎用家具より先に予約配置する（§3.1.1）
+    placeHallSignature(covers, map, hall, motif.id, rng);
+    // クラブハウスのミニステージ（§3.2 2-3。目玉家具予約の直後）
+    if (motif.id === 'clubhouse' && floors) {
+      placeStage(covers, floors, map, hall, rng, activeStageRects);
+    }
     placeColumns(covers, map, hall, motif.id === 'japanese_house' ? 'post' : 'column');
     // 真鍮の吊り灯は内装が暖色のモチーフだけ（病院・オフィス・倉庫・サーバーホールは天井の蛍光灯のみ）
     if (WARM_HALL_LAMP.has(motif.id)) placeHallDress(covers, map, hall);
   }
+  // 正面アプローチ（屋外）のモチーフ固有小道具（§3.1.2）
+  placeApproachProps(covers, map, rooms, motif.id, rng);
   const toilet = motif.id === 'japanese_house' ? pickHouseToilet(rooms, hall) : pickToilet(rooms, hall);
   if (toilet) {
     toilet.name = TOILET_NAME[motif.id];
@@ -1145,6 +1693,13 @@ export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
   const limit: Record<string, number> = { bed: 3, hbed: 8, curtain: 8, ivstand: 4, nurse_station: 1, teller_line: 1, chair_row: 8, cubicle_row: 8, pallet_rack: 12, pool_table: 1, forklift: 1, drums: 4, coffee_table: 4, file_cabinet: 8, exec_desk: 3, bookshelf: 3, podium: 1, safe: 2, conf_table: 3, gear_locker: 3, piano: 1, bar: 1, sofa: 2, teller: 1, vault: 1, stretcher: 1, medcab: 1, container: 2, shelf: 2, desk: 3, chair: 4, partition: 2, low_table: 3, engawa: 2, planter: 2, banquet_table: 2, bench: 3, booth_seat: 6, kitchen_counter: 4, order_counter: 1, fridge: 2, table: 4, server_rack: 14, noc_console: 2, cooling_unit: 4, reception_desk: 1, vending_machine: 3, laundry_washer: 2, tv_board: 8, wardrobe: 8, display_case: 10, pedestal: 6, gallery_wall: 3, lab_bench: 10, fume_hood: 4, bio_tank: 4, crates: 3, pallet: 2 };
   // モーテルは客室ごとにベッドを置く
   if (motif.id === 'motel') limit.bed = 10;
+  // 病院は病棟ウイングの各病室・廊下へ十分に行き渡るよう上限を引き上げる（§3.2 2-2）
+  if (motif.id === 'hospital') {
+    limit.hbed = 14;
+    limit.curtain = 14;
+    limit.ivstand = 10;
+    limit.medcab = 4;
+  }
   if (motif.id === 'datacenter') {
     // 室ごとの小道具より先に、サーバー室（ホール）とラック区画にラック列を並べる。ホールを最優先に、残りは大きい順。
     const rackRooms = rooms
@@ -1166,16 +1721,14 @@ export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
     if (hall) placeSpec(covers, map, hall, { prop: 'forklift', width: 2.3, depth: 1.15, height: 2.1, place: 'center' }, rng, 1);
   }
   if (motif.id === 'hospital') {
-    // 待合ホール: ナースステーションを壁際に、待合椅子の列を中央に
-    if (hall) placeSpec(covers, map, hall, { prop: 'nurse_station', width: 2.6, depth: 1.0, height: 1.1, place: 'wall' }, rng, 1);
+    // 待合ホール: 予約で置けなかった場合のみナースステーションを再試行し、待合椅子の列を中央に
+    if (hall && !covers.some((c) => c.prop === 'reception_desk' || c.prop === 'nurse_station')) {
+      placeSpec(covers, map, hall, { prop: 'nurse_station', width: 2.6, depth: 1.0, height: 1.1, place: 'wall' }, rng, 1);
+    }
     placeRowsInRooms(covers, map, byRole('social'), hall, rng, CHAIR_ROWS, 4, 2);
   }
   if (motif.id === 'bank' && hall) {
-    // 窓口ホール: 壁一面の窓口列と、客側の待合椅子
-    // 長い窓口列から試し、壁際に収まらなければ窓口数を減らす
-    for (let n = 4; n >= 2 && !covers.some((c) => c.prop === 'teller_line'); n--) {
-      placeSpec(covers, map, hall, { prop: 'teller_line', width: round3(n * 1.3), depth: 0.8, height: 2.2, place: 'wall' }, rng, 1);
-    }
+    // 窓口ホール: 窓口列は placeHallSignature で予約済み。客側の待合椅子を並べる
     placeRows(covers, map, hall, rng, CHAIR_ROWS, 2);
   }
   if (motif.id === 'embassy') {
@@ -1341,4 +1894,7 @@ export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
     covers,
     ...(floors ? { floors } : {}),
   };
+  } finally {
+    activeStageRects = [];
+  }
 }

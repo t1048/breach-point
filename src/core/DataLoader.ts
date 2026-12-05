@@ -90,7 +90,7 @@ import type {
   WeaponDef,
   WeaponsData,
 } from './types';
-import { DEFAULT_SWAT_HEARING, DEFAULT_SWAT_INTEL, MOTIF_IDS } from './types';
+import { DEDICATED_MOTIF_IDS, DEFAULT_SWAT_HEARING, DEFAULT_SWAT_INTEL, MOTIF_IDS } from './types';
 import { generateMap, pickStageVariant, verifyFallbackFeasibility } from '../world/generator';
 
 import { DataError } from './DataError';
@@ -864,7 +864,7 @@ function validateModularTemplate(r: Reader, o: Record<string, unknown>): Modular
   // --- stairCore
   const sc = r.obj(o.stairCore, 'stairCore');
   const stairCore = {
-    flightWidth: r.num(sc, 'flightWidth', 'stairCore', 0.95, 2),
+    flightWidth: r.num(sc, 'flightWidth', 'stairCore', 0.95, 2.4),
     targetRise: r.num(sc, 'targetRise', 'stairCore', 0.15, 0.24),
     treadRun: r.num(sc, 'treadRun', 'stairCore', 0.24, 0.34),
     landingDepth: r.num(sc, 'landingDepth', 'stairCore', Math.max(1.35, doorPassMin) - DIM_TOL, 20),
@@ -1062,6 +1062,42 @@ function validateModularTemplate(r: Reader, o: Record<string, unknown>): Modular
     if (subRooms.length > 6) r.fail(`${p}.subRooms`, '要素数は 6 以下が必要です');
     r.uniqueIds(subRooms, `${p}.subRooms`);
     if (outdoor && subRooms.length > 0) r.fail(`${p}.subRooms`, '屋外モジュールはサブ室を持てません');
+    let allowedMotifs: readonly MotifId[] | undefined;
+    if (e.allowedMotifs !== undefined) {
+      const rawMotifs = r.arr(e.allowedMotifs, `${p}.allowedMotifs`, 1);
+      if (rawMotifs.length > 16) r.fail(`${p}.allowedMotifs`, '要素数は 16 以下が必要です');
+      const seen = new Set<MotifId>();
+      const parsed: MotifId[] = [];
+      for (let j = 0; j < rawMotifs.length; j++) {
+        const mv = rawMotifs[j];
+        if (typeof mv !== 'string' || !(MOTIF_IDS as readonly string[]).includes(mv)) {
+          r.fail(`${p}.allowedMotifs[${j}]`, `未知のモチーフ ID "${String(mv)}" です`);
+        }
+        const mid = mv as MotifId;
+        if (DEDICATED_MOTIF_IDS.has(mid)) {
+          r.fail(`${p}.allowedMotifs[${j}]`, `専用モチーフ "${mid}" は allowedMotifs に指定できません`);
+        }
+        if (seen.has(mid)) {
+          r.fail(`${p}.allowedMotifs[${j}]`, `モチーフ ID "${mid}" が重複しています`);
+        }
+        seen.add(mid);
+        parsed.push(mid);
+      }
+      if (minCount !== 0) {
+        r.fail(`${p}.minCount`, 'allowedMotifs を持つモジュールは minCount が 0 である必要があります');
+      }
+      if (category === 'entry' || category === 'stair_core') {
+        r.fail(`${p}.allowedMotifs`, `category "${category}" のモジュールには allowedMotifs を指定できません`);
+      }
+      allowedMotifs = parsed;
+    }
+    let subRoomLayout: 'comb' | 'double_loaded' | undefined;
+    if (e.subRoomLayout !== undefined) {
+      subRoomLayout = r.oneOf(e, 'subRoomLayout', p, ['comb', 'double_loaded'] as const);
+      if (subRoomLayout === 'double_loaded' && subRooms.length < 3) {
+        r.fail(`${p}.subRoomLayout`, 'double_loaded には subRooms が 3 件以上必要です');
+      }
+    }
     const mod: ArchitecturalModuleDef = {
       id: r.str(e, 'id', p),
       name: r.str(e, 'name', p),
@@ -1083,13 +1119,16 @@ function validateModularTemplate(r: Reader, o: Record<string, unknown>): Modular
     };
     const fm = optStr(r, e, 'floorMaterial', p);
     if (fm !== undefined) mod.floorMaterial = fm;
+    if (allowedMotifs !== undefined) mod.allowedMotifs = allowedMotifs;
+    if (subRoomLayout !== undefined) mod.subRoomLayout = subRoomLayout;
     return mod;
   });
   if (modules.length > 32) r.fail('modules', `要素数は 32 以下が必要です (現在 ${modules.length})`);
   r.uniqueIds(modules, 'modules');
 
-  // カテゴリ存在（正重みプロファイルで必要なもの）
-  const hasModule = (pred: (m: ArchitecturalModuleDef) => boolean): boolean => modules.some(pred);
+  // カテゴリ存在（正重みプロファイルで必要なもの。allowedMotifs を持たない汎用モジュールだけで判定する）
+  const genericModules = modules.filter((m) => !m.allowedMotifs);
+  const hasModule = (pred: (m: ArchitecturalModuleDef) => boolean): boolean => genericModules.some(pred);
   if (!hasModule((m) => m.category === 'entry' && m.allowedLevels.includes(0) && !m.outdoor)) {
     r.fail('modules', '1F (0) に置ける屋内の entry モジュールが必要です');
   }
@@ -1110,6 +1149,9 @@ function validateModularTemplate(r: Reader, o: Record<string, unknown>): Modular
   const fallbackModuleId = r.str(o, 'fallbackModuleId', '');
   const fb = modules.find((m) => m.id === fallbackModuleId);
   if (!fb) r.fail('fallbackModuleId', `modules に "${fallbackModuleId}" が存在しません`);
+  if (fb.allowedMotifs) {
+    r.fail('fallbackModuleId', 'allowedMotifs を持つモジュールは fallbackModuleId にできません');
+  }
   if (fb.roofStyle !== 'stackable' || fb.outdoor || fb.private || fb.subRooms.length > 0 || !fb.allowedLevels.includes(0)) {
     r.fail('fallbackModuleId', 'stackable・屋内・非 private・subRooms なし・1F (0) 配置可のモジュールが必要です');
   }

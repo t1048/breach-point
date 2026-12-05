@@ -21,6 +21,8 @@ export const SCENERY_PROPS: ReadonlySet<string> = new Set([
   'display_case', 'pedestal', 'gallery_wall', 'reception_desk', 'vending_machine', 'laundry_washer',
   'lab_bench', 'fume_hood', 'bio_tank', 'gondola_shelf', 'checkout_lane', 'freezer_case', 'cart_bay',
   'helm_console', 'ship_bunk', 'life_raft_box',
+  'bollard', 'atm_kiosk', 'valet_stand', 'sign_board', 'generator_unit', 'flagpole', 'ice_machine',
+  'mic_stand', 'speaker',
 ]);
 
 type Builder = (g: THREE.Group, def: BoxDef, mat: SceneMat) => void;
@@ -1398,6 +1400,133 @@ function lifeRaftBox(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   box(g, cradle, w * 0.9, 0.04, 0.04, 0, h * 0.4, d * 0.42);
 }
 
+/** 車両止めボラード。鋼製円柱に控えめな反射帯。 */
+function bollard(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const r = Math.min(w, d) * 0.42;
+  const body = mat('metal', 0x5c646c);
+  const band = mat('metal', 0xc89838);
+  const cap = mat('metal', 0x485058);
+  cyl(g, cap, r * 1.12, 0.06, 0, 0.03, 0);
+  cyl(g, body, r, h - 0.08, 0, h * 0.5, 0);
+  cyl(g, band, r * 1.03, 0.08, 0, h * 0.78, 0);
+  cyl(g, cap, r * 0.96, 0.04, 0, h - 0.02, 0);
+}
+
+/** 銀行外壁の ATM キオスク。暗色金属筐体に画面と操作棚。 */
+function atmKiosk(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const body = mat('metal', 0x485464);
+  const trim = mat('metal', 0x7c8692);
+  const screen = mat('glass', 0x5a7a92, 0.9);
+  const dark = mat('metal', 0x2c323a);
+  box(g, body, w * 0.94, h * 0.96, d * 0.88, 0, h * 0.48, -d * 0.04);
+  box(g, trim, w * 0.98, h * 0.14, d * 0.96, 0, h * 0.93, 0);
+  box(g, dark, w * 0.76, h * 0.34, 0.04, 0, h * 0.64, d * 0.4);
+  box(g, screen, w * 0.56, h * 0.2, 0.02, 0, h * 0.68, d * 0.425);
+  box(g, trim, w * 0.82, 0.06, d * 0.24, 0, h * 0.44, d * 0.38);
+}
+
+/** クラブハウス前のバレーパーキング台。木目筐体に真鍮の天板枠。 */
+function valetStand(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const wood = mat('wood', 0x7a5034);
+  const brass = mat('metal', 0xb89852);
+  const top = mat('wood', 0x5c3c28);
+  box(g, wood, w * 0.86, h * 0.84, d * 0.82, 0, h * 0.42, 0);
+  box(g, top, w * 0.96, 0.08, d * 0.92, 0, h * 0.88, 0);
+  box(g, brass, w * 0.92, 0.04, 0.03, 0, h * 0.96, -d * 0.4);
+  box(g, brass, w * 0.72, 0.04, 0.02, 0, h * 0.64, d * 0.42);
+}
+
+/** 屋外の案内看板（A 型スタンド）。 */
+function signBoard(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const frame = mat('wood', 0x62503e);
+  const face = mat('plaster', 0xc8c2b4);
+  const panel = (zSign: number): void => {
+    const p = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, h * 0.86, 0.03), frame);
+    p.position.set(0, h * 0.46, zSign * d * 0.22);
+    p.rotation.x = zSign * -0.18;
+    g.add(p);
+    const f = new THREE.Mesh(new THREE.BoxGeometry(w * 0.76, h * 0.66, 0.015), face);
+    f.position.set(0, h * 0.5, zSign * (d * 0.22 + 0.022));
+    f.rotation.x = zSign * -0.18;
+    g.add(f);
+  };
+  panel(-1);
+  panel(1);
+}
+
+/** 屋外の非常用発電機ユニット。金属筐体・排気管・吸気ルーバー。 */
+function generatorUnit(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const body = mat('metal', 0x6c747a);
+  const base = mat('metal', 0x3e444a);
+  const louver = mat('metal', 0x485058);
+  box(g, base, w * 0.98, 0.1, d * 0.96, 0, 0.05, 0);
+  box(g, body, w * 0.92, h * 0.78, d * 0.88, 0, 0.1 + h * 0.39, 0);
+  for (let i = 0; i < 4; i++) {
+    box(g, louver, w * 0.34, 0.04, 0.03, -w * 0.22, 0.26 + i * 0.14, d * 0.45);
+    box(g, louver, w * 0.34, 0.04, 0.03, w * 0.22, 0.26 + i * 0.14, -d * 0.45);
+  }
+  cyl(g, base, 0.045, h * 0.18, w * 0.36, h * 0.92, 0);
+}
+
+/** 大使館正面の掲揚ポール。細い金属柱と落ち着いた布地の旗。 */
+function flagpole(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const plinth = mat('concrete', 0x8a8880);
+  const pole = mat('metal', 0xb8bcc0);
+  const finial = mat('metal', 0xb89852);
+  const flag = mat('fabric', 0x3e5272);
+  const baseSide = Math.min(w, d);
+  box(g, plinth, baseSide, 0.24, baseSide, 0, 0.12, 0);
+  cyl(g, pole, Math.min(0.035, baseSide * 0.24), h - 0.24, 0, 0.24 + (h - 0.24) / 2, 0);
+  cyl(g, finial, 0.048, 0.08, 0, h - 0.02, 0);
+  box(g, flag, 0.02, Math.min(0.55, h * 0.18), 0.75, 0, h - 0.42, 0.38);
+}
+
+/** モーテル外壁の製氷機。金属筐体と取り出し口凹み。 */
+function iceMachine(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const body = mat('metal', 0xc4c8cc);
+  const trim = mat('metal', 0x5c6670);
+  const chute = mat('metal', 0x2e343a);
+  box(g, body, w * 0.94, h * 0.96, d * 0.9, 0, h * 0.48, -d * 0.02);
+  box(g, trim, w * 0.96, h * 0.16, d * 0.92, 0, h * 0.9, 0);
+  box(g, chute, w * 0.56, h * 0.28, 0.06, 0, h * 0.52, d * 0.43);
+  box(g, trim, w * 0.62, 0.04, 0.12, 0, h * 0.36, d * 0.45);
+}
+
+/** ステージ用のマイクスタンド。円形ベース・細支柱・マイクヘッド。 */
+function micStand(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const base = mat('metal', 0x2e3238);
+  const pole = mat('metal', 0x8c929a);
+  const head = mat('metal', 0x585e66);
+  const r = Math.min(w, d) * 0.44;
+  cyl(g, base, r, 0.04, 0, 0.02, 0);
+  cyl(g, pole, 0.016, h * 0.88, 0, 0.04 + h * 0.44, 0);
+  box(g, base, 0.04, 0.04, 0.16, 0, h * 0.92, 0.04);
+  cyl(g, head, 0.032, 0.08, 0, h * 0.94, 0.12, 'z');
+}
+
+/** ステージ用の PA スピーカー。暗色キャビネット・グリル・ウーファー/ツイーター。 */
+function speaker(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const cab = mat('wood', 0x2c2e32);
+  const grille = mat('metal', 0x464a50);
+  const cone = mat('metal', 0x363a40);
+  const trim = mat('metal', 0x686e74);
+  box(g, cab, w * 0.96, h * 0.98, d * 0.94, 0, h * 0.49, -d * 0.02);
+  box(g, grille, w * 0.86, h * 0.86, 0.03, 0, h * 0.5, d * 0.45);
+  cyl(g, cone, Math.min(w, h) * 0.28, 0.03, 0, h * 0.34, d * 0.46, 'z');
+  cyl(g, trim, Math.min(w, h) * 0.12, 0.035, 0, h * 0.34, d * 0.465, 'z');
+  cyl(g, cone, Math.min(w, h) * 0.16, 0.03, 0, h * 0.72, d * 0.46, 'z');
+  box(g, trim, w * 0.98, 0.04, d * 0.96, 0, 0.02, 0);
+}
+
 const BUILDERS: Record<string, Builder> = {
   bed, hbed, piano, stretcher, ivstand, curtain, medcab, bar, sofa, table, low_table: table, teller, vault, bench,
   column, desk, chair, partition, shelf, metal_rack: shelf, tool_shelf: shelf, pallet, container, crates: container,
@@ -1416,6 +1545,9 @@ const BUILDERS: Record<string, Builder> = {
   lab_bench: labBench, fume_hood: fumeHood, bio_tank: bioTank,
   gondola_shelf: gondolaShelf, checkout_lane: checkoutLane, freezer_case: freezerCase, cart_bay: cartBay,
   helm_console: helmConsole, ship_bunk: shipBunk, life_raft_box: lifeRaftBox,
+  bollard, atm_kiosk: atmKiosk, valet_stand: valetStand, sign_board: signBoard,
+  generator_unit: generatorUnit, flagpole, ice_machine: iceMachine,
+  mic_stand: micStand, speaker,
 };
 
 /** 小道具メッシュ。未知の prop は null（呼び出し側が箱のまま描く）。原点は足元中心。 */

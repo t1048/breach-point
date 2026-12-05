@@ -139,11 +139,11 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
 
   switch (map.motif) {
     case 'hospital': {
-      const hasPharmacy = hasRoom(/薬品庫/);
+      const hasPharmacy = hasRoom(/薬品庫|麻薬保管庫/);
       const zones = joinZones([
-        hasRoom(/メインホール|待合ホール/) && 'ホール',
-        hasRoom(/ナースステーション/) && 'ナースステーション',
-        hasRoom(/病室/) && '病室',
+        hasRoom(/メインホール|待合ホール|面会ラウンジ/) && 'ホール',
+        hasRoom(/ナースステーション|診察室|検査室|薬局|医局/) && 'ナースステーション',
+        hasRoom(/病室|回復室/) && '病室',
         hasRoom(/処置室/) && '処置室',
         hasPharmacy && '薬品庫',
       ]);
@@ -169,13 +169,13 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
       return `長時間籠城の末、緊張が限界に達したクラブハウス事案（${storyDesc}）。${cellarClause}${terraceClause}暗いウッドパネルの奥を警戒し、${multiEntry ? `${exteriorCount}方向から` : '正面から'}制圧を完了させよ。`;
     }
     case 'bank': {
-      const hasVault = hasRoom(/金庫室/);
+      const hasVault = hasRoom(/金庫室|貸金庫室/);
       const hasVaultVestibule = hasRoom(/金庫前室/);
-      const hasTeller = hasRoom(/窓口/);
+      const hasTeller = hasRoom(/窓口|融資相談室|渉外課|為替課/);
       const zones = joinZones([
         hasTeller && '窓口ホール',
-        hasRoom(/後方事務/) && '後方事務',
-        hasRoom(/役員室/) && '役員室',
+        hasRoom(/後方事務|現金精査室|書庫/) && '後方事務',
+        hasRoom(/役員室|支店長室/) && '役員室',
         hasVaultVestibule && '金庫前室',
         hasVault && '金庫室',
       ]);
@@ -188,10 +188,10 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
     }
     case 'office': {
       const zones = joinZones([
-        hasRoom(/執務室/) && '執務室',
-        hasRoom(/ミーティング/) && 'ミーティング区画',
-        hasRoom(/サーバ室/) && 'サーバ室',
-        hasRoom(/資料庫/) && '資料庫',
+        hasRoom(/執務室|営業部|企画部|開発室|経理部/) && '執務室',
+        hasRoom(/ミーティング|会議室|応接室/) && 'ミーティング区画',
+        hasRoom(/サーバ室|印刷室|給湯室/) && 'サーバ室',
+        hasRoom(/資料庫|機密書庫/) && '資料庫',
         hasRoom(/屋上テラス/) && '屋上テラス',
       ]);
       if (variant === 0) {
@@ -215,14 +215,14 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
       return `長時間に及ぶ倉庫籠城事案（${storyDesc}）。高い金属ラックとコンテナの死角、${hazmatClause}注意し、${entryFrom}制圧せよ。`;
     }
     case 'embassy': {
-      const hasComms = hasRoom(/暗号通信室/);
-      const hasAmbassador = hasRoom(/大使執務室/);
+      const hasComms = hasRoom(/暗号通信室|警備指令室/);
+      const hasAmbassador = hasRoom(/大使執務室|公使室|参事官室/);
       const zones = joinZones([
         hasRoom(/レセプション/) && 'レセプションホール',
-        hasRoom(/領事窓口/) && '領事窓口',
+        hasRoom(/領事窓口|待合ラウンジ/) && '領事窓口',
         hasAmbassador && '大使執務室',
         hasComms && '暗号通信室',
-        hasRoom(/機密保管庫/) && '機密保管庫',
+        hasRoom(/機密保管庫|公文書庫/) && '機密保管庫',
         hasRoom(/中庭/) && '中庭',
       ]);
       if (variant === 0) {
@@ -280,7 +280,7 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
       return `長時間の包囲で膠着したデータセンター事案（${storyDesc}）。背の高いサーバーラックの列端と${keyClause}の死角を警戒し、${multiEntry ? `${exteriorCount}方向から` : `${approachName}から`}区画ごとに制圧せよ。`;
     }
     case 'motel': {
-      const guestRooms = rooms.filter((r) => /客室|ゲストルーム/.test(r.name) && !/廊下|階段|バス/.test(r.name)).length;
+      const guestRooms = rooms.filter((r) => /客室|ゲストルーム|ツインルーム|角部屋|シングルルーム/.test(r.name) && !/廊下|階段|バス/.test(r.name)).length;
       const roomClause = guestRooms >= 2 ? `${guestRooms}室の客室` : '客室';
       const zones = joinZones([
         hasRoom(/フロントロビー/) && 'フロントロビー',
@@ -309,13 +309,13 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
       return `長時間の籠城が終盤を迎えた美術館事案（${storyDesc}）。見通しの良いギャラリーの遠い射線と、${vaultClause}仮設壁の裏に警戒し、${entryFrom}制圧せよ。`;
     }
     case 'biolab': {
-      const hasStore = hasRoom(/検体保管庫/);
+      const hasStore = hasRoom(/検体保管庫|低温保管庫/);
       const zones = joinZones([
         hasRoom(/メイン実験ホール/) && '実験ホール',
-        hasRoom(/実験室/) && '実験室',
+        hasRoom(/実験室|分析室|培養室|遺伝子解析室/) && '実験室',
         hasRoom(/クリーンルーム/) && 'クリーンルーム',
         hasStore && '検体保管庫',
-        hasRoom(/機械室/) && '機械室',
+        hasRoom(/機械室|滅菌室|排気設備室/) && '機械室',
       ]);
       if (variant === 0) {
         return `民間の研究施設が占拠され、隔離包囲から6時間が経過した（${storyDesc}）。${entryVerb}、実験台とドラフトチャンバーが密集する${zones}を一室ずつクリアリングして研究員を救出せよ。`;

@@ -63,20 +63,25 @@ describe('motif scenery', () => {
       museum: 'display_case',
       biolab: 'lab_bench',
     };
+    const tpl = template();
     for (const id of SEEDED_MOTIF_IDS) {
-      const map = mapFor(id);
+      const seeds = [...Array(400).keys()].filter((s) => motifFromSeed(s).id === id).slice(0, 4);
+      expect(seeds.length, id).toBeGreaterThan(0);
+      const maps = seeds.map((s) => generateMap(tpl, s, 'random_small', 2.18));
       if (id === 'residence') {
-        expect(map.rooms.some((r) => /玄関|寝室|リビング|浴室/.test(r.name)), id).toBe(true);
-        expect(map.covers.some((c) => c.prop === 'hbed' || c.prop === 'piano' || c.prop === 'lamp'), id).toBe(false);
+        expect(maps.every((m) => m.rooms.some((r) => /玄関|寝室|リビング|浴室/.test(r.name))), id).toBe(true);
+        expect(maps.every((m) => !m.covers.some((c) => c.prop === 'hbed' || c.prop === 'piano' || c.prop === 'lamp')), id).toBe(true);
       } else {
-        expect(map.covers.some((c) => c.prop === want[id]), id).toBe(true);
-        expect(map.covers.some((c) => c.prop === 'toilet'), id).toBe(true);
+        expect(maps.some((m) => m.covers.some((c) => c.prop === want[id])), id).toBe(true);
+        expect(maps.some((m) => m.covers.some((c) => c.prop === 'toilet')), id).toBe(true);
       }
-      for (const c of map.covers) {
-        const dx = c.x - map.playerSpawn.x;
-        const dz = c.z - map.playerSpawn.z;
-        if (Math.hypot(dx, dz) < 1.4 && Math.abs((c.y ?? 0) - map.playerSpawn.y) < 0.8) {
-          throw new Error(`${id} prop ${c.prop} covers the spawn`);
+      for (const map of maps) {
+        for (const c of map.covers) {
+          const dx = c.x - map.playerSpawn.x;
+          const dz = c.z - map.playerSpawn.z;
+          if (Math.hypot(dx, dz) < 1.4 && Math.abs((c.y ?? 0) - map.playerSpawn.y) < 0.8) {
+            throw new Error(`${id} prop ${c.prop} covers the spawn`);
+          }
         }
       }
     }

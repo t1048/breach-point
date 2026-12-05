@@ -158,6 +158,9 @@ export interface BriefingDef {
 export const MOTIF_IDS = ['hospital', 'clubhouse', 'bank', 'office', 'warehouse', 'embassy', 'residence', 'japanese_house', 'air_force_one', 'diner', 'datacenter', 'motel', 'museum', 'biolab', 'supermarket', 'cargo_ship'] as const;
 export type MotifId = (typeof MOTIF_IDS)[number];
 
+/** 専用生成器が間取りごと決めるモチーフ。モジュラー建物の飾り・allowedMotifs には使わない。 */
+export const DEDICATED_MOTIF_IDS: ReadonlySet<MotifId> = new Set<MotifId>(['air_force_one', 'supermarket', 'cargo_ship']);
+
 export interface MapData {
   id: string;
   name: string;
@@ -437,6 +440,10 @@ export interface ArchitecturalModuleDef {
   furniture: ModularFurnitureDef[];
   /** JSON 省略時は [] に正規化（最大 6 件） */
   subRooms: SubRoomSpec[];
+  /** このモジュールを選出してよいモチーフ。省略 = 全モチーフ。DataLoader が検証 */
+  allowedMotifs?: readonly MotifId[];
+  /** subRooms の分割様式。省略 = 'comb'（既存の櫛形）。'double_loaded' は中廊下両側分割 */
+  subRoomLayout?: 'comb' | 'double_loaded';
 }
 
 export interface AdjacencyRuleDef {

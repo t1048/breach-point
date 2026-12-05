@@ -151,7 +151,7 @@ describe('motel / museum / biolab motifs', () => {
       expect(tMotifLabel('museum', '美術館')).toBe('Museum');
       expect(tMotifLabel('biolab', '研究所')).toBe('Research Lab');
       for (const motif of ['motel', 'museum', 'biolab'] as const) {
-        for (const role of Object.values(motifById(motif).roomNames)) expect(tRoomName(role), `${motif}:${role}`).not.toBe(role);
+        for (const name of Object.values(motifById(motif).roomNames).flat()) expect(tRoomName(name), `${motif}:${name}`).not.toBe(name);
       }
       expect(tRoomName('フロントロビー')).toBe('Front Lobby');
       expect(tRoomName('メインギャラリー')).toBe('Main Gallery');

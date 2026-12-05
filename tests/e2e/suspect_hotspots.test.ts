@@ -153,7 +153,12 @@ describe('Suspect mode: SWAT learn from where they are shot (anti door-gap campi
   });
 
   it('stairwell: shot from the top landing, officers flash the stairwell before climbing', () => {
-    const setup = prepareSuspectMode(generateRealMap('house_compact', 1));
+    let realMap = generateRealMap('house_compact', 1);
+    for (let seed = 1; seed <= 50 && realMap.stairs.length === 0; seed++) {
+      realMap = generateRealMap('house_compact', seed);
+    }
+    expect(realMap.stairs.length).toBeGreaterThan(0);
+    const setup = prepareSuspectMode(realMap);
     const stair = setup.map.stairs[0]!;
     const h = createSwatHarness({
       map: setup.map,

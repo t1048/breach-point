@@ -124,8 +124,8 @@ describe('diner / datacenter motifs', () => {
     try {
       expect(tMotifLabel('diner', 'レストラン')).toBe('Diner / Restaurant');
       expect(tMotifLabel('datacenter', 'データセンター')).toBe('Data Center');
-      for (const role of Object.values(motifById('diner').roomNames)) expect(tRoomName(role), role).not.toBe(role);
-      for (const role of Object.values(motifById('datacenter').roomNames)) expect(tRoomName(role), role).not.toBe(role);
+      for (const name of Object.values(motifById('diner').roomNames).flat()) expect(tRoomName(name), name).not.toBe(name);
+      for (const name of Object.values(motifById('datacenter').roomNames).flat()) expect(tRoomName(name), name).not.toBe(name);
       expect(tRoomName('メインダイニング')).toBe('Main Dining Room');
       expect(tRoomName('メインサーバーホール')).toBe('Main Server Hall');
     } finally {

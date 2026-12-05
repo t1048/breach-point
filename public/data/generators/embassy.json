@@ -42,7 +42,7 @@
     }
   ],
   "stairCore": {
-    "flightWidth": 1.4,
+    "flightWidth": 1.9,
     "targetRise": 0.175,
     "treadRun": 0.29,
     "landingDepth": 2.2,
@@ -649,6 +649,33 @@
       "floorMaterial": "tile",
       "furniture": [
         { "id": "bench", "width": 1.6, "depth": 0.5, "height": 0.8, "place": "wall", "chance": 0.4, "count": { "min": 1, "max": 1 } }
+      ]
+    },
+    {
+      "id": "bed_ward",
+      "name": "病棟",
+      "category": "wing_private",
+      "allowedLevels": [0, 1],
+      "minCount": 0,
+      "maxCount": 3,
+      "weight": 2.4,
+      "width": { "min": 14.0, "max": 18.0 },
+      "depth": { "min": 9.0, "max": 11.0 },
+      "exteriorRequirement": "interior_ok",
+      "roofStyle": "stackable",
+      "doubleHeightChance": 0,
+      "private": false,
+      "spawnWeight": 2.0,
+      "furniture": [],
+      "allowedMotifs": ["hospital"],
+      "subRoomLayout": "double_loaded",
+      "subRooms": [
+        { "id": "corridor", "name": "病棟廊下", "shareWeight": 0.25, "minSide": 2.25, "private": false, "connectStyle": "arch", "spawnWeight": 0.4, "furniture": [] },
+        { "id": "bed_a", "name": "病室", "shareWeight": 0.15, "minSide": 2.75, "private": true, "connectStyle": "door", "spawnWeight": 1.6, "furniture": [] },
+        { "id": "bed_b", "name": "病室", "shareWeight": 0.15, "minSide": 2.75, "private": true, "connectStyle": "door", "spawnWeight": 1.6, "furniture": [] },
+        { "id": "bed_c", "name": "病室", "shareWeight": 0.15, "minSide": 2.75, "private": true, "connectStyle": "door", "spawnWeight": 1.6, "furniture": [] },
+        { "id": "bed_d", "name": "病室", "shareWeight": 0.15, "minSide": 2.75, "private": true, "connectStyle": "door", "spawnWeight": 1.6, "furniture": [] },
+        { "id": "bed_e", "name": "病室", "shareWeight": 0.15, "minSide": 2.75, "private": true, "connectStyle": "door", "spawnWeight": 1.6, "furniture": [] }
       ]
     }
   ],

@@ -367,8 +367,8 @@ export function coreParts(R: Rect, g: StairCoreGeometry, storyRise: number): Cor
     doorBlocked.push({ level: -1, rect: mid });
     landings.push({ level: -1, rect: band(iz0, zF0) }, { level: -1, rect: band(zF1, iz1) });
   }
-  // 段の上り口・下り口の前（レーン幅 × flightWidth）に面する壁へは扉を付けない。開き戸の扉板が段の口を塞ぐと昇降できなくなる
-  const C = g.flightWidth;
+  // 段の上り口・下り口の前（レーン幅 × min(flightWidth, 1.2)）に面する壁へは扉を付けない。開き戸の扉板が段の口を塞ぐと昇降できなくなる
+  const C = Math.min(g.flightWidth, 1.2);
   if (g.hasUpper) {
     doorBlocked.push({ level: 0, rect: { x0: laneW.x0, z0: zF1, x1: laneW.x1, z1: zF1 + C } });
     doorBlocked.push({ level: 1, rect: { x0: laneW.x0, z0: zF0 - C, x1: laneW.x1, z1: zF0 } });
@@ -875,7 +875,7 @@ export function solveSpatialLayout(tpl: ModularGeneratorTemplate, plan: Building
     const R = placed.get(m.id) as Rect;
     const edges = incidentEdges(m);
     let accepted: { rooms: PlacedRoom[]; internal: { a: PlacedRoom; b: PlacedRoom; style: ModularEdgeStyle }[] } | null = null;
-    for (const split of combSplits(R, m.def.subRooms, s, (st) => needLen(st), rng)) {
+    for (const split of subRoomSplits(R, m.def.subRooms, m.def.subRoomLayout, s, (st) => needLen(st), rng)) {
       const rooms = split.parts.map((p) => makeRoom(m, p.rect, p.spec));
       const open = rooms.filter((r) => !r.private);
       const ok = edges.every((e) =>
@@ -1608,13 +1608,108 @@ interface SplitCandidate {
 }
 
 /**
- * 櫛形分割の候補（最大 4 通り）。最大 shareWeight の非 private サブ室を一辺沿いの帯（ハブ）にし、
- * 残りを直交方向に並べて全員をハブに接させる（private は内部葉 = 次数 1）。
- * 各サブ室の短辺は max(minSide, 開口に要る長さ) 以上、境界はすべて snap 格子上。
+ * 1 列のサブ室幅を shareWeight 比率で L に割り振る（各室 minSide 以上、snap 格子上）。
  */
-function combSplits(
+function allocRowWidths(
+  L: number,
+  row: readonly SubRoomSpec[],
+  minSideOf: (x: SubRoomSpec) => number,
+  s: number,
+): number[] | null {
+  const sumW = row.reduce((a, x) => a + x.shareWeight, 0);
+  const widths: number[] = [];
+  let used = 0;
+  for (let i = 0; i < row.length; i++) {
+    const o = row[i] as SubRoomSpec;
+    const restMin = row.slice(i + 1).reduce((a, x) => a + minSideOf(x), 0);
+    let w = i === row.length - 1 ? L - used : Math.max(minSideOf(o), roundTo((L * o.shareWeight) / sumW, s));
+    if (i < row.length - 1) w = Math.min(w, L - used - restMin);
+    if (w < minSideOf(o) - EPS) return null;
+    widths.push(w);
+    used += w;
+  }
+  return widths;
+}
+
+/**
+ * 中廊下両側分割（2-2b）の候補（最大 2 通り: X 軸廊下 / Z 軸廊下）。
+ * 乱数は使わず、combSplits と同じ `others` / `sides` を再利用して決定論的に生成する。
+ */
+function doubleLoadedSplits(
+  R: Rect,
+  hub: SubRoomSpec,
+  others: readonly SubRoomSpec[],
+  sides: readonly ('N' | 'S' | 'E' | 'W')[],
+  total: number,
+  minSideOf: (x: SubRoomSpec) => number,
+  s: number,
+): SplitCandidate[] {
+  if (others.length < 2) return [];
+  const sideA = others.filter((_, i) => i % 2 === 0);
+  const sideB = others.filter((_, i) => i % 2 === 1);
+  if (sideA.length === 0 || sideB.length === 0) return [];
+
+  const hubMin = minSideOf(hub);
+  const minDepthA = Math.max(...sideA.map(minSideOf));
+  const minDepthB = Math.max(...sideB.map(minSideOf));
+  const firstAlongX = sides[0] === 'N' || sides[0] === 'S';
+  const out: SplitCandidate[] = [];
+
+  for (const alongX of [firstAlongX, !firstAlongX]) {
+    const L = alongX ? R.x1 - R.x0 : R.z1 - R.z0;
+    const Dp = alongX ? R.z1 - R.z0 : R.x1 - R.x0;
+    if (Dp < minDepthA + hubMin + minDepthB - EPS) continue;
+    const hubDepth = Math.min(Math.max(roundTo((Dp * hub.shareWeight) / total, s), hubMin), Dp - minDepthA - minDepthB);
+    if (hubDepth < hubMin - EPS) continue;
+    const rem = Dp - hubDepth;
+    const depthA = Math.min(Math.max(roundTo(rem / 2, s), minDepthA), rem - minDepthB);
+    const depthB = rem - depthA;
+    if (depthA < minDepthA - EPS || depthB < minDepthB - EPS) continue;
+
+    const widthsA = allocRowWidths(L, sideA, minSideOf, s);
+    const widthsB = allocRowWidths(L, sideB, minSideOf, s);
+    if (!widthsA || !widthsB) continue;
+
+    let bandA: Rect;
+    let hubRect: Rect;
+    let bandB: Rect;
+    if (alongX) {
+      bandA = { x0: R.x0, z0: R.z0, x1: R.x1, z1: R.z0 + depthA };
+      hubRect = { x0: R.x0, z0: R.z0 + depthA, x1: R.x1, z1: R.z0 + depthA + hubDepth };
+      bandB = { x0: R.x0, z0: R.z0 + depthA + hubDepth, x1: R.x1, z1: R.z1 };
+    } else {
+      bandA = { x0: R.x0, z0: R.z0, x1: R.x0 + depthA, z1: R.z1 };
+      hubRect = { x0: R.x0 + depthA, z0: R.z0, x1: R.x0 + depthA + hubDepth, z1: R.z1 };
+      bandB = { x0: R.x0 + depthA + hubDepth, z0: R.z0, x1: R.x1, z1: R.z1 };
+    }
+
+    const parts: SplitPart[] = [{ spec: hub, rect: hubRect }];
+    const pushBand = (band: Rect, row: readonly SubRoomSpec[], widths: readonly number[]): void => {
+      let cur = alongX ? band.x0 : band.z0;
+      row.forEach((o, i) => {
+        const w = widths[i] as number;
+        const rect = alongX
+          ? { x0: cur, z0: band.z0, x1: cur + w, z1: band.z1 }
+          : { x0: band.x0, z0: cur, x1: band.x1, z1: cur + w };
+        parts.push({ spec: o, rect });
+        cur += w;
+      });
+    };
+    pushBand(bandA, sideA, widthsA);
+    pushBand(bandB, sideB, widthsB);
+    out.push({ parts, hubIndex: 0 });
+  }
+  return out;
+}
+
+/**
+ * サブ室分割候補。subRoomLayout === 'double_loaded' のときは中廊下両側分割を先に試し、
+ * 不成立なら既存の櫛形分割（comb）へフォールバックする。rng.shuffle の呼び出し回数は常に一定。
+ */
+function subRoomSplits(
   R: Rect,
   specs: readonly SubRoomSpec[],
+  layout: 'comb' | 'double_loaded' | undefined,
   s: number,
   need: (style: 'door' | 'arch') => number,
   rng: Rng,
@@ -1622,34 +1717,25 @@ function combSplits(
   const hub = specs.filter((x) => !x.private).reduce<SubRoomSpec | null>((b, x) => (!b || x.shareWeight > b.shareWeight ? x : b), null);
   if (!hub || specs.length < 2) return [];
   const others = rng.shuffle(specs.filter((x) => x !== hub));
+  const sides = rng.shuffle(['N', 'S', 'E', 'W'] as const);
   const minSideOf = (x: SubRoomSpec): number => ceilTo(Math.max(x.minSide, need(x.connectStyle), need('door')), s);
   const total = specs.reduce((a, x) => a + x.shareWeight, 0);
-  const sumO = others.reduce((a, x) => a + x.shareWeight, 0);
   const maxOtherMin = Math.max(...others.map(minSideOf));
   const out: SplitCandidate[] = [];
-  for (const side of rng.shuffle(['N', 'S', 'E', 'W'] as const)) {
+
+  if (layout === 'double_loaded') {
+    out.push(...doubleLoadedSplits(R, hub, others, sides, total, minSideOf, s));
+  }
+
+  for (const side of sides) {
     const alongX = side === 'N' || side === 'S';
     const L = alongX ? R.x1 - R.x0 : R.z1 - R.z0;
     const Dp = alongX ? R.z1 - R.z0 : R.x1 - R.x0;
     const hubMin = minSideOf(hub);
     const hubDepth = Math.min(Math.max(roundTo((Dp * hub.shareWeight) / total, s), hubMin), Dp - maxOtherMin);
     if (hubDepth < hubMin - EPS || Dp - hubDepth < maxOtherMin - EPS) continue;
-    const widths: number[] = [];
-    let used = 0;
-    let ok = true;
-    for (let i = 0; i < others.length; i++) {
-      const o = others[i] as SubRoomSpec;
-      const restMin = others.slice(i + 1).reduce((a, x) => a + minSideOf(x), 0);
-      let w = i === others.length - 1 ? L - used : Math.max(minSideOf(o), roundTo((L * o.shareWeight) / sumO, s));
-      if (i < others.length - 1) w = Math.min(w, L - used - restMin);
-      if (w < minSideOf(o) - EPS) {
-        ok = false;
-        break;
-      }
-      widths.push(w);
-      used += w;
-    }
-    if (!ok) continue;
+    const widths = allocRowWidths(L, others, minSideOf, s);
+    if (!widths) continue;
     const parts: SplitPart[] = [];
     let hubRect: Rect;
     let band: Rect;

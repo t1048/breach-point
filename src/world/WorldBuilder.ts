@@ -657,9 +657,24 @@ export class WorldBuilder {
     return out;
   }
 
+  /** 高さ ≤ 0.5m かつ底面が屋内室の floorY と一致する段床（ステージ・段差等）か。 */
+  private isRaisedFloorBox(def: BoxDef, y0: number): boolean {
+    if (def.height > 0.5) return false;
+    const a = boxToAABB(def);
+    for (const r of this.map.rooms) {
+      if (r.outdoor) continue;
+      if (Math.abs((r.floorY ?? 0) - y0) > 0.05) continue;
+      const ox = Math.min(a.max.x, r.x + r.width / 2) - Math.max(a.min.x, r.x - r.width / 2);
+      const oz = Math.min(a.max.z, r.z + r.depth / 2) - Math.max(a.min.z, r.z - r.depth / 2);
+      if (ox > 0.05 && oz > 0.05) return true;
+    }
+    return false;
+  }
+
   /**
    * 床スラブは上面だけが床材。下面・側面は下の部屋の天井として見えるため、下の室の天井材にする
    * （1F の畳・絨毯が地下室や 1F の天井に貼られて見えるのを防ぐ）。
+   * ただしステージ等の段床（高さ ≤ 0.5m・底面 = 室の floorY）は全面 topMat・ceiling-under なしとする。
    */
   private buildFloorSlabs(): void {
     const ceilName = this.motif?.ceilingTex ?? 'plaster';
@@ -671,7 +686,8 @@ export class WorldBuilder {
       const topMat = this.material(name, this.colorFor(name, 0x8a6844));
       const yaw = (def.yaw ?? 0) * DEG2RAD;
       const y0 = def.y ?? 0;
-      const below = this.roomUnderSlab(def, y0);
+      const raised = this.isRaisedFloorBox(def, y0);
+      const below = raised ? null : this.roomUnderSlab(def, y0);
       const underMat = below ? (this.isBasement(below) ? this.basementCeilingMat(false) : ceilMat) : topMat;
       const geometry = new THREE.BoxGeometry(def.width, def.height, def.depth);
       alignBoxTexture(geometry, def.x, y0 + def.height / 2, def.z, yaw);

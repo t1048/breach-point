@@ -7,9 +7,9 @@ import type {
   MotifId,
   RoomDef,
 } from '../core/types';
-import { MOTIF_IDS } from '../core/types';
+import { DEDICATED_MOTIF_IDS, MOTIF_IDS } from '../core/types';
 import type { TextureName } from './Materials';
-import { normalizeSeed } from './generator/Rng';
+import { normalizeSeed, Rng } from './generator/Rng';
 
 /** キャンバス塗りと Three.js の色乗算で共有する面の色。数値は 0xRRGGBB。 */
 export interface SurfacePalette {
@@ -96,7 +96,7 @@ export interface MotifDef {
   basementWallTex?: TextureName;
   basementCeilingTex?: TextureName;
   props: { vehicle: TextureName; tall: TextureName; low: TextureName; counter: TextureName; misc: TextureName };
-  roomNames: Record<RoomRole, string>;
+  roomNames: Record<RoomRole, string | readonly [string, ...string[]]>;
   decals: readonly DecalKind[];
   /** モジュールカテゴリの重み倍率。1 が現状。必須室は minCount で残る。 */
   categoryWeight: Partial<Record<ModuleCategory, number>>;
@@ -182,20 +182,20 @@ export const MOTIFS: readonly MotifDef[] = [
     props: { vehicle: 'metal', tall: 'metal', low: 'linen', counter: 'metal', misc: 'linoleum' },
     roomNames: {
       wet: '処置室',
-      service: '器材庫',
-      circ: '病棟廊下',
-      private: '病室',
-      work: 'ナースステーション',
+      service: ['器材庫', 'リネン庫', '配膳室'],
+      circ: ['病棟廊下', '東病棟廊下', '西病棟廊下', '連絡通路'],
+      private: ['病室', '個室病室', '4床病室', '回復室'],
+      work: ['ナースステーション', '診察室', '検査室', '薬局', '医局', 'カンファレンス室'],
       outdoor: '中庭',
       approach: '救急搬入口',
-      secure: '薬品庫',
-      social: '待合ホール',
+      secure: ['薬品庫', '麻薬保管庫'],
+      social: ['待合ホール', '面会ラウンジ', 'リハビリ室'],
       stair: '避難階段',
     },
     decals: ['medcross', 'hazard', 'stripe', 'sign', 'scuff', 'dirt', 'blood'],
-    // 階数プロファイルは変えない（同じシードの階層と編成規模を維持する）。室種の比率だけ偏らせる。
+    // 室種の比率と階数プロファイルの重みを施設特性に合わせて偏らせる。
     categoryWeight: { living_hub: 0.72, wing_private: 1.45, study_office: 0.9, basement_utility: 1.25, garage: 0.65, corridor: 1.2, courtyard: 0.6, terrace: 0.7 },
-    profileWeight: {},
+    profileWeight: { flat: 0.35, two_story: 1.6, basement: 0.8, three_level: 2.0 },
   },
   {
     id: 'clubhouse',
@@ -272,14 +272,14 @@ export const MOTIFS: readonly MotifDef[] = [
     props: { vehicle: 'metal', tall: 'wood', low: 'linen', counter: 'wood', misc: 'wood' },
     roomNames: {
       wet: 'パウダールーム',
-      service: 'バックヤード',
-      circ: 'クラブ廊下',
-      private: '個室',
-      work: '応接室',
+      service: ['バックヤード', '酒庫', '配膳室', '機材室'],
+      circ: ['クラブ廊下', 'ラウンジ通路', '奥廊下', '連絡通路'],
+      private: ['個室', 'VIPルーム', 'シガールーム', 'カードルーム'],
+      work: ['応接室', '支配人室', '事務所', '控室'],
       outdoor: 'テラス',
       approach: 'エントランス前',
       secure: 'ワインセラー',
-      social: 'ラウンジ',
+      social: ['ラウンジ', 'VIPラウンジ', 'ビリヤード室'],
       stair: '主階段',
     },
     decals: ['poster', 'graffiti', 'scuff', 'dirt', 'sign', 'stripe'],
@@ -361,19 +361,19 @@ export const MOTIFS: readonly MotifDef[] = [
     props: { vehicle: 'metal', tall: 'metal', low: 'linen', counter: 'marble', misc: 'wood' },
     roomNames: {
       wet: '化粧室',
-      service: '後方事務',
-      circ: '銀行ホール',
-      private: '役員室',
-      work: '窓口',
+      service: ['後方事務', '現金精査室', '書庫', '警備室'],
+      circ: ['銀行ホール', '行員通路', '北側通路', '南側通路'],
+      private: ['役員室', '支店長室', 'VIP相談室'],
+      work: ['窓口', '融資相談室', '渉外課', '為替課'],
       outdoor: '中庭',
       approach: '正面アプローチ',
-      secure: '金庫室',
-      social: 'ロビー',
+      secure: ['金庫室', '貸金庫室'],
+      social: ['ロビー', '待合コーナー', '相談ロビー'],
       stair: '主階段',
     },
     decals: ['vault', 'sign', 'stripe', 'scuff', 'dirt', 'hazard'],
     categoryWeight: { living_hub: 1.2, wing_private: 0.65, study_office: 1.55, basement_utility: 1.45, garage: 0.65, corridor: 1.2, courtyard: 0.8, terrace: 0.65 },
-    profileWeight: {},
+    profileWeight: { flat: 0.6, two_story: 0.8, basement: 2.2, three_level: 1.6 },
   },
   {
     id: 'office',
@@ -450,19 +450,19 @@ export const MOTIFS: readonly MotifDef[] = [
     props: { vehicle: 'metal', tall: 'metal', low: 'linen', counter: 'wood', misc: 'wood' },
     roomNames: {
       wet: '洗面',
-      service: 'サーバ室',
-      circ: 'オフィス廊下',
-      private: '役員室',
-      work: '執務室',
+      service: ['サーバ室', '印刷室', '給湯室', '倉庫室'],
+      circ: ['オフィス廊下', '北廊下', '南廊下', '連絡通路'],
+      private: ['役員室', '部長室', '応接個室'],
+      work: ['執務室', '営業部', '企画部', '開発室', '経理部'],
       outdoor: '中庭',
       approach: '正面アプローチ',
-      secure: '資料庫',
-      social: 'ミーティング',
+      secure: ['資料庫', '機密書庫'],
+      social: ['ミーティング', '会議室', '応接室'],
       stair: '非常階段',
     },
     decals: ['poster', 'sign', 'scuff', 'dirt', 'stripe', 'graffiti'],
     categoryWeight: { living_hub: 0.8, wing_private: 0.6, study_office: 1.6, basement_utility: 0.9, garage: 0.6, corridor: 1.35, courtyard: 0.7, terrace: 0.85 },
-    profileWeight: {},
+    profileWeight: { flat: 0.35, two_story: 1.8, basement: 0.6, three_level: 1.8 },
   },
   {
     id: 'warehouse',
@@ -539,19 +539,19 @@ export const MOTIFS: readonly MotifDef[] = [
     props: { vehicle: 'metal', tall: 'metal', low: 'wood', counter: 'metal', misc: 'concrete' },
     roomNames: {
       wet: '洗面',
-      service: '保管区画',
-      circ: '通路',
-      private: '休憩室',
-      work: '現場事務所',
+      service: ['保管区画', '資材置場', '梱包室', '仕分け区画'],
+      circ: ['通路', '搬入通路', '主通路', '連絡通路'],
+      private: ['休憩室', '更衣室', '仮眠室'],
+      work: ['現場事務所', '管理室', '配車室', '検品室'],
       outdoor: 'ヤード',
       approach: '搬入ヤード',
-      secure: '危険物庫',
-      social: '荷捌き',
+      secure: ['危険物庫', '保税倉庫'],
+      social: ['荷捌き', '出荷エリア', '仮置き場'],
       stair: '鉄階段',
     },
     decals: ['hazard', 'stripe', 'dirt', 'scuff', 'sign', 'graffiti', 'blood'],
     categoryWeight: { living_hub: 0.55, wing_private: 0.5, study_office: 0.65, basement_utility: 1.5, garage: 1.55, corridor: 1.1, courtyard: 1.1, terrace: 0.6 },
-    profileWeight: {},
+    profileWeight: { flat: 3.0, two_story: 0.35, basement: 0.6, three_level: 0.25 },
   },
   {
     id: 'embassy',
@@ -628,19 +628,19 @@ export const MOTIFS: readonly MotifDef[] = [
     props: { vehicle: 'metal', tall: 'wood', low: 'linen', counter: 'wood', misc: 'wood' },
     roomNames: {
       wet: '化粧室',
-      service: '暗号通信室',
-      circ: '館内大廊下',
-      private: '大使執務室',
-      work: '外交会議室',
+      service: ['暗号通信室', '警備指令室', '設備管理室', '公用車庫'],
+      circ: ['館内大廊下', '東ウイング廊下', '西ウイング廊下', '連絡回廊'],
+      private: ['大使執務室', '公使室', '参事官室'],
+      work: ['外交会議室', '政務部', '経済部', '広報文化部', '総務部', '査証審査室'],
       outdoor: '中庭',
       approach: '正面ロータリー',
-      secure: '機密保管庫',
-      social: '領事窓口',
+      secure: ['機密保管庫', '公文書庫'],
+      social: ['領事窓口', '待合ラウンジ', '応接広間'],
       stair: '館内階段',
     },
     decals: ['sign', 'vault', 'stripe', 'scuff', 'dirt'],
     categoryWeight: { living_hub: 1.35, wing_private: 0.85, study_office: 1.5, basement_utility: 1.35, garage: 0.75, corridor: 1.35, courtyard: 1.3, terrace: 0.95 },
-    profileWeight: {},
+    profileWeight: { flat: 0.4, two_story: 1.5, basement: 1.0, three_level: 1.8 },
   },
   {
     // 質素な一般住宅（漆喰＋木の床）。部屋名・材質・家具は生成器の自然な構成をそのまま活かす。
@@ -807,14 +807,14 @@ export const MOTIFS: readonly MotifDef[] = [
     props: { vehicle: 'metal', tall: 'wood', low: 'wood', counter: 'wood', misc: 'wood' },
     roomNames: {
       wet: '浴室',
-      service: '台所',
-      circ: '廊下',
-      private: '寝室',
-      work: '書斎',
+      service: ['台所', '勝手口', '物置部屋'],
+      circ: ['廊下', '広縁', '渡り廊下', '中廊下'],
+      private: ['寝室', '和室', '離れ', '客間'],
+      work: ['書斎', '仏間', '茶室'],
       outdoor: '縁側',
       approach: '門前アプローチ',
       secure: '納戸',
-      social: '座敷',
+      social: ['座敷', '居間', '茶の間'],
       stair: '階段',
     },
     decals: ['dirt', 'scuff'],
@@ -987,19 +987,19 @@ export const MOTIFS: readonly MotifDef[] = [
     props: { vehicle: 'metal', tall: 'metal', low: 'linen', counter: 'metal', misc: 'wood' },
     roomNames: {
       wet: '洗い場',
-      service: '厨房',
-      circ: '従業員通路',
-      private: '店長室',
-      work: '仕込み場',
+      service: ['厨房', 'パントリー', '食材庫', '食器室'],
+      circ: ['従業員通路', '配膳通路', '裏通路'],
+      private: ['店長室', '更衣室', '控室'],
+      work: ['仕込み場', '事務コーナー', '休憩スペース'],
       outdoor: 'テラス席',
       approach: '店前駐車場',
       secure: '保冷庫',
-      social: '客席フロア',
+      social: ['客席フロア', 'ボックス席エリア', 'カウンター席'],
       stair: '従業員階段',
     },
     decals: ['poster', 'sign', 'scuff', 'dirt', 'stripe'],
     categoryWeight: { living_hub: 1.55, wing_private: 0.7, study_office: 0.75, basement_utility: 1.3, garage: 0.7, corridor: 0.95, courtyard: 0.9, terrace: 1.15 },
-    profileWeight: {},
+    profileWeight: { flat: 3.0, two_story: 0.5, basement: 0.5, three_level: 0.2 },
   },
   {
     // 郊外の企業データセンター。背の高いサーバーラック列が視線を細かく分断する。
@@ -1078,19 +1078,19 @@ export const MOTIFS: readonly MotifDef[] = [
     props: { vehicle: 'metal', tall: 'metal', low: 'linen', counter: 'metal', misc: 'metal' },
     roomNames: {
       wet: '洗面',
-      service: '冷却機械室',
-      circ: 'セキュリティ通路',
-      private: '監視室',
-      work: 'ラック区画',
+      service: ['冷却機械室', '空調室', '蓄電池室', '搬入前室'],
+      circ: ['セキュリティ通路', '管理通路', 'ケーブル通路', '連絡通路'],
+      private: ['監視室', '運用制御室', '当直室'],
+      work: ['ラック区画', 'ストレージ区画', 'ネットワーク区画', 'パッチ室', '検証室'],
       outdoor: '搬入ヤード',
       approach: '正面ゲート',
-      secure: '電源室',
-      social: 'サーバー室',
+      secure: ['電源室', '非常発電室'],
+      social: ['サーバー室', 'コロケーション室', 'ケージ区画'],
       stair: '非常階段',
     },
     decals: ['hazard', 'stripe', 'sign', 'scuff', 'dirt'],
     categoryWeight: { living_hub: 1.1, wing_private: 0.6, study_office: 1.45, basement_utility: 1.5, garage: 0.8, corridor: 1.35, courtyard: 0.7, terrace: 0.6 },
-    profileWeight: {},
+    profileWeight: { flat: 0.5, two_story: 0.6, basement: 2.4, three_level: 1.4 },
   },  {
     // ロードサイドのモーテル。廊下沿いに均一な客室が並び、一室ずつの連続ブリーチが主戦場になる。
     id: 'motel',
@@ -1167,14 +1167,14 @@ export const MOTIFS: readonly MotifDef[] = [
     props: { vehicle: 'metal', tall: 'wood', low: 'linen', counter: 'wood', misc: 'wood' },
     roomNames: {
       wet: '客室バスルーム',
-      service: 'リネン室',
-      circ: '客室廊下',
-      private: '客室',
-      work: 'フロント事務室',
+      service: ['リネン室', 'ランドリー室', '清掃用具室', '機械室'],
+      circ: ['客室廊下', '東廊下', '西廊下', '連絡通路'],
+      private: ['客室', 'ツインルーム', '角部屋', 'シングルルーム'],
+      work: ['フロント事務室', '管理室', '会計室'],
       outdoor: '中庭駐車場',
       approach: 'モーテル前駐車場',
       secure: '備品庫',
-      social: 'ゲストルーム',
+      social: ['ゲストルーム', '談話コーナー', 'ロビーラウンジ'],
       stair: '客室階段',
     },
     decals: ['sign', 'poster', 'scuff', 'dirt', 'blood'],
@@ -1258,14 +1258,14 @@ export const MOTIFS: readonly MotifDef[] = [
     props: { vehicle: 'metal', tall: 'wood', low: 'linen', counter: 'marble', misc: 'wood' },
     roomNames: {
       wet: '化粧室',
-      service: '搬入室',
-      circ: '回廊',
-      private: '学芸員室',
-      work: '修復室',
+      service: ['搬入室', '梱包室', '空調機械室', '警備室'],
+      circ: ['回廊', '東回廊', '西回廊', '連絡通路'],
+      private: ['学芸員室', '館長室', '図書室'],
+      work: ['修復室', '資料調査室', '企画室', '撮影室'],
       outdoor: '彫刻庭園',
       approach: '美術館前広場',
-      secure: '収蔵庫',
-      social: '展示室',
+      secure: ['収蔵庫', '特別収蔵庫'],
+      social: ['展示室', '特別展示室', '常設展示室', '彫刻室'],
       stair: '館内階段',
     },
     decals: ['sign', 'poster', 'scuff', 'dirt', 'stripe'],
@@ -1349,14 +1349,14 @@ export const MOTIFS: readonly MotifDef[] = [
     props: { vehicle: 'metal', tall: 'metal', low: 'linen', counter: 'metal', misc: 'metal' },
     roomNames: {
       wet: '除染シャワー室',
-      service: '機械室',
-      circ: '研究棟廊下',
-      private: '主任研究員室',
-      work: '実験室',
+      service: ['機械室', '滅菌室', '試薬庫', '排気設備室'],
+      circ: ['研究棟廊下', '隔離通路', '管理通路', '連絡通路'],
+      private: ['主任研究員室', '研究員室', 'データ解析室'],
+      work: ['実験室', '分析室', '培養室', '化学実験室', '遺伝子解析室'],
       outdoor: '搬入ヤード',
       approach: '研究所正門',
-      secure: '検体保管庫',
-      social: 'クリーンルーム',
+      secure: ['検体保管庫', '低温保管庫'],
+      social: ['クリーンルーム', '前室', '観察室'],
       stair: '非常階段',
     },
     decals: ['hazard', 'stripe', 'sign', 'scuff', 'dirt', 'medcross'],
@@ -1546,8 +1546,18 @@ export const MOTIFS: readonly MotifDef[] = [
 ];
 
 const BY_ID = new Map<MotifId, MotifDef>(MOTIFS.map((m) => [m.id, m]));
-/** 専用生成器が間取りごと決めるモチーフ。モジュラー建物の飾りには使わない。 */
-export const DEDICATED_MOTIF_IDS: ReadonlySet<MotifId> = new Set<MotifId>(['air_force_one', 'supermarket', 'cargo_ship']);
+/** 専用生成器が間取りごと決めるモチーフ。正本は types.ts。 */
+export { DEDICATED_MOTIF_IDS };
+/** 開放階段（3-2）の対象モチーフ。定数の置き場はここ 1 か所。 */
+export const OPEN_STAIR_MOTIFS: ReadonlySet<MotifId> = new Set<MotifId>(['hospital', 'embassy', 'bank', 'clubhouse', 'office', 'datacenter', 'museum', 'biolab']);
+/** 部屋名割り当て用の乱数ストリーム XOR（generator の他ストリームと衝突しない値）。 */
+const ROOM_NAME_SEED_XOR = 0x2f6b1c3d;
+const ROOM_ROLES: readonly RoomRole[] = ['wet', 'service', 'circ', 'private', 'work', 'outdoor', 'approach', 'secure', 'social', 'stair'];
+
+export function roomNameCandidates(motif: MotifDef, role: RoomRole): readonly string[] {
+  const entry = motif.roomNames[role];
+  return typeof entry === 'string' ? [entry] : entry;
+}
 const SEEDED_MOTIFS = MOTIFS.filter((m) => !DEDICATED_MOTIF_IDS.has(m.id));
 export const SEEDED_MOTIF_IDS: readonly MotifId[] = SEEDED_MOTIFS.map((m) => m.id);
 
@@ -1645,16 +1655,23 @@ export function dressWithMotif<T extends GeneratedMapRaw>(map: T, seed: number, 
   if (motif.id === 'residence') {
     return { ...map, name: `民家（${scaleLabel(map.id)}）`, motif: 'residence' };
   }
-  const baseNameOf = (r: RoomDef): string => {
-    const role = roleOf(r.id);
-    if (role === 'outdoor' && (r.floorY ?? 0) > 0.5) {
-      if (ROOF_TERRACE_MOTIFS.has(motif.id)) {
-        return '屋上テラス';
+  const rng = new Rng((normalizeSeed(seed) ^ ROOM_NAME_SEED_XOR) >>> 0);
+  const roles: string[] = new Array<string>(map.rooms.length);
+  for (const role of ROOM_ROLES) {
+    const cand = roomNameCandidates(motif, role);
+    const rest = cand.length > 1 ? rng.shuffle(cand.slice(1)) : [];
+    let idx = 0;
+    for (let i = 0; i < map.rooms.length; i++) {
+      const r = map.rooms[i]!;
+      if (roleOf(r.id) !== role) continue;
+      if (role === 'outdoor' && (r.floorY ?? 0) > 0.5 && ROOF_TERRACE_MOTIFS.has(motif.id)) {
+        roles[i] = '屋上テラス';
+        continue;
       }
+      roles[i] = idx === 0 || rest.length === 0 ? cand[0]! : rest[(idx - 1) % rest.length]!;
+      idx++;
     }
-    return motif.roomNames[role];
-  };
-  const roles = map.rooms.map(baseNameOf);
+  }
   const totals = new Map<string, number>();
   for (const name of roles) totals.set(name, (totals.get(name) ?? 0) + 1);
   const seen = new Map<string, number>();
@@ -1704,10 +1721,19 @@ export function withMotifBias(tpl: ModularGeneratorTemplate, motif: MotifDef): M
       ...p,
       weight: p.weight * (motif.profileWeight[p.id] ?? 1),
     })),
-    modules: tpl.modules.map((m) => ({
-      ...m,
-      weight: m.weight * (motif.categoryWeight[m.category] ?? 1),
-    })),
+    modules: tpl.modules.map((m) => {
+      if (m.allowedMotifs && !m.allowedMotifs.includes(motif.id)) {
+        return {
+          ...m,
+          weight: 0,
+          allowedLevels: [],
+        };
+      }
+      return {
+        ...m,
+        weight: m.weight * (motif.categoryWeight[m.category] ?? 1),
+      };
+    }),
   };
 }
 

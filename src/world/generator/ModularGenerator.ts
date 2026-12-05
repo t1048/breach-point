@@ -18,7 +18,7 @@ import type {
 } from '../../core/types';
 import { DataError } from '../../core/DataError';
 import { missionRoster } from '../../rules/MissionRoster';
-import { motifById, motifFromSeed, remapFurnitureForMotif, withMotifBias } from '../Motif';
+import { OPEN_STAIR_MOTIFS, motifById, motifFromSeed, remapFurnitureForMotif, withMotifBias } from '../Motif';
 import {
   CirculationRules,
   FRONT_APPROACH_ID,
@@ -35,6 +35,7 @@ import {
   LAYER_Y_TOLERANCE,
   MAX_ENTITY_TRIES,
   MAX_FURNITURE_TRIES,
+  MIN_WALL_PIECE,
   buildWalls,
   inset,
   pickOpeningCenter,
@@ -469,6 +470,109 @@ function compileLayout(ctx: CompileContext, rng: Rng, opts: CompileOptions): Mod
     }
   }
 
+  // ---- 3-2 開放階段 / 3-3 吹き抜けバルコニー（壁生成用の ops のみに追加。layout.openings / meta.openings / WindowDef には出さない）
+  const parapetOpsByLevel = new Map<StoryLevel, Opening[]>();
+  const parapetOpenH = round3(clear - tpl.parapetHeight - 0.25);
+  if (!opts.fallback && !opts.bare && parapetOpenH > MIN_WALL_PIECE) {
+    const OPEN_STAIR_CATEGORIES = new Set(['corridor', 'living_hub', 'entry']);
+    const coreById = new Map(layout.stairCores.map((c) => [c.id, c] as const));
+    // 腰壁開口は扉板の回転域を持たないため、flight 側面帯 (0.55m) と穴・仕切りを確実に捉える 0.65m で coreEdgeIntervals を判定する（NAV-1b）
+    const parapetCoreDepth = 0.65;
+    const opPad = tpl.door.margin + t / 2 + OPENING_SIDE_PAD;
+    const edgeInset = t + 0.3;
+
+    const subtractExisting = (intervals: [number, number][], existing: readonly Opening[], axis: 'x' | 'z', c: number): [number, number][] => {
+      let free = intervals;
+      for (const e of existing) {
+        if (e.axis !== axis || Math.abs(e.c - c) >= EPS) continue;
+        free = subtractInterval(free, e.center - e.width / 2 - opPad, e.center + e.width / 2 + opPad);
+        if (free.length === 0) break;
+      }
+      return free;
+    };
+
+    for (const lv of levels) {
+      const lvOps: Opening[] = [];
+      const existing: Opening[] = [
+        ...layout.openings.filter((o) => o.level === lv),
+        ...windowsCanon.filter((w) => w.level === lv).map((w) => w.opening),
+      ];
+      const lvIndoor = indoorOf(lv);
+
+      // 3-2: 開放階段（施設モチーフ、または隣室面積 >= 40m²。両分岐とも {corridor, living_hub, entry} のみ対象）
+      const isFacility = OPEN_STAIR_MOTIFS.has(ctx.motifId);
+      for (const c of lvIndoor) {
+        if (!c.coreId) continue;
+        const core = coreById.get(c.coreId);
+        if (!core) continue;
+        const blocked = core.doorBlocked.filter((b) => b.level === lv).map((b) => b.rect);
+        for (const o of lvIndoor) {
+          if (o.coreId || !OPEN_STAIR_CATEGORIES.has(o.category)) continue;
+          if (!isFacility && rectArea(o.rect) < 40) continue;
+          const sh = sharedEdge(c.rect, o.rect);
+          if (!sh) continue;
+          // NAV-1b: 段・穴・仕切り・踊り場口に面する区間を除外するため coreEdgeIntervals の結果と共有辺の積に限る
+          const allowed = coreEdgeIntervals(core.rect, blocked, sh, parapetCoreDepth);
+          const clipped: [number, number][] = [];
+          for (const [a, b] of allowed) {
+            const lo = Math.max(a, sh.lo) + edgeInset;
+            const hi = Math.min(b, sh.hi) - edgeInset;
+            if (hi - lo > EPS) clipped.push([lo, hi]);
+          }
+          const free = subtractExisting(clipped, existing, sh.axis, sh.c);
+          let best: [number, number] | null = null;
+          for (const iv of free) {
+            if (!best || iv[1] - iv[0] > best[1] - best[0] + EPS) best = iv;
+          }
+          if (!best) continue;
+          const width = round3(Math.min(best[1] - best[0], 4.0));
+          if (width < 1.6 - EPS) continue;
+          const op: Opening = {
+            axis: sh.axis,
+            c: sh.c,
+            center: round3((best[0] + best[1]) / 2),
+            width,
+            window: { sill: tpl.parapetHeight, height: parapetOpenH },
+          };
+          lvOps.push(op);
+          existing.push(op);
+          grid.addKeepOut(openingStrip(op, width / 2 + tpl.window.minMargin, -tpl.window.keepOutDepth, tpl.window.keepOutDepth), fy(lv));
+        }
+      }
+
+      // 3-3: 2 層吹き抜け室（doubleHeight）の 2F 側バルコニー腰壁開口
+      if (lv === 1 && voidRects.length > 0) {
+        for (const v of voidRects) {
+          for (const o of lvIndoor) {
+            const sh = sharedEdge(v, o.rect);
+            if (!sh) continue;
+            const lo0 = sh.lo + edgeInset;
+            const hi0 = sh.hi - edgeInset;
+            if (hi0 - lo0 < 1.0 - EPS) continue;
+            const free = subtractExisting([[lo0, hi0]], existing, sh.axis, sh.c);
+            for (const [lo, hi] of free) {
+              const width = round3(hi - lo);
+              if (width < 1.0 - EPS) continue;
+              if (lo - sh.lo < t / 2 + MIN_WALL_PIECE - EPS || sh.hi - hi < t / 2 + MIN_WALL_PIECE - EPS) continue;
+              const op: Opening = {
+                axis: sh.axis,
+                c: sh.c,
+                center: round3((lo + hi) / 2),
+                width,
+                window: { sill: tpl.parapetHeight, height: parapetOpenH },
+              };
+              lvOps.push(op);
+              existing.push(op);
+              grid.addKeepOut(openingStrip(op, width / 2 + tpl.window.minMargin, -tpl.window.keepOutDepth, tpl.window.keepOutDepth), fy(lv));
+            }
+          }
+        }
+      }
+
+      if (lvOps.length > 0) parapetOpsByLevel.set(lv, lvOps);
+    }
+  }
+
   // ---- 壁（階層別。下に階がある階の壁は上階床上面まで、最上階は有効階高まで）
   const walls: BoxDef[] = [];
   for (const lv of levels) {
@@ -477,6 +581,7 @@ function compileLayout(ctx: CompileContext, rng: Rng, opts: CompileOptions): Mod
     const ops: Opening[] = [
       ...layout.openings.filter((o) => o.level === lv).map((o) => ({ axis: o.axis, c: o.c, center: o.center, width: o.width, lintelY: lintelOf(o) })),
       ...windowsCanon.filter((w) => w.level === lv).map((w) => w.opening),
+      ...(parapetOpsByLevel.get(lv) ?? []),
     ];
     const height = levels.includes((lv + 1) as StoryLevel) ? rise : clear;
     walls.push(...buildWalls(rects, ops, t, height, fy(lv)));
@@ -1022,6 +1127,7 @@ export function buildSafeMinimalModularLayout(
   profile: StoryProfileDef,
   accept?: (layout: PlacedBuildingLayout) => boolean,
 ): PlacedBuildingLayout {
+  tpl = { ...tpl, modules: tpl.modules.filter((m) => !m.allowedMotifs) };
   const fail = (why: string): never => {
     throw new FallbackInfeasibleError(tpl.id, profile.id, why);
   };
