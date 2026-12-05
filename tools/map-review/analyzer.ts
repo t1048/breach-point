@@ -13,7 +13,7 @@ const LARGE_ROOM_MIN_AREA_M2 = 30;
 const EFFECTIVE_COVER_MIN_HEIGHT_M = 0.5;
 const PRIVATE_ROOM_RE = /(bedroom|bathroom|restroom|closet|ensuite)/i;
 const CORRIDOR_HALL_RE = /(corridor|hall(?:_|\b)|hallway|grand_hall)/i;
-const FACILITY_MOTIFS = new Set(['hospital', 'bank', 'office', 'warehouse', 'clubhouse', 'embassy']);
+const FACILITY_MOTIFS = new Set(['hospital', 'bank', 'office', 'warehouse', 'clubhouse', 'embassy', 'diner', 'datacenter']);
 const RESIDENTIAL_ONLY_PROPS = new Set([
   'bed',
   'bathtub',
@@ -23,6 +23,10 @@ const RESIDENTIAL_ONLY_PROPS = new Set([
   'fridge',
   'island',
 ]);
+/** 施設モチーフでも実物がある家具（業務用冷蔵庫のある厨房など）。 */
+const MOTIF_ALLOWED_PROPS: Readonly<Record<string, ReadonlySet<string>>> = {
+  diner: new Set(['fridge']),
+};
 
 function round1(value: number): number {
   return Math.round(value * 10) / 10;
@@ -509,7 +513,7 @@ export function analyzeGeneratedMap(map: MapData): { stats: MapReviewStats; issu
   if (map.motif && FACILITY_MOTIFS.has(map.motif)) {
     const mismatchByRoom = new Map<string, { roomId?: string; floorY: number; props: Set<string> }>();
     for (const c of map.covers) {
-      if (!c.prop || !RESIDENTIAL_ONLY_PROPS.has(c.prop)) continue;
+      if (!c.prop || !RESIDENTIAL_ONLY_PROPS.has(c.prop) || MOTIF_ALLOWED_PROPS[map.motif]?.has(c.prop)) continue;
       const cy = c.y ?? 0;
       const room = findRoomAt(map.rooms, c.x, c.z, cy);
       const floorY = room ? (room.floorY ?? 0) : cy;

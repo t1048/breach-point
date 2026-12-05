@@ -734,6 +734,17 @@ function paintGlassPalette(ctx: CanvasRenderingContext2D, w: number, h: number, 
   if (frosted) speckle(ctx, w, h, 80, 0xffffff, 0.12);
 }
 
+/** poster / sign デカールの副題。未登録のパレットは AUTHORIZED。 */
+const DECAL_SUBTITLE: Readonly<Record<string, string>> = {
+  hospital: 'EMERGENCY',
+  bank: 'RESTRICTED',
+  datacenter: 'RESTRICTED',
+  diner: 'OPEN 24H',
+  embassy: 'DIPLOMATIC',
+  japanese_house: '',
+  residence: '',
+};
+
 function paintDecal(kind: DecalKind, ctx: CanvasRenderingContext2D, w: number, h: number, pal: SurfacePalette | null): void {
   const accent = pal?.accent ?? 0xc4a060;
   const sign = pal?.signText ?? 'SITE';
@@ -840,15 +851,6 @@ function paintDecal(kind: DecalKind, ctx: CanvasRenderingContext2D, w: number, h
   ctx.fillText(sign, w / 2, h * 0.48);
   ctx.font = '16px sans-serif';
   ctx.fillStyle = '#444';
-  const sub =
-    pal?.id === 'hospital'
-      ? 'EMERGENCY'
-      : pal?.id === 'bank'
-        ? 'RESTRICTED'
-        : pal?.id === 'embassy'
-          ? 'DIPLOMATIC'
-          : pal?.id === 'japanese_house' || pal?.id === 'residence'
-            ? ''
-            : 'AUTHORIZED';
+  const sub = DECAL_SUBTITLE[pal?.id ?? ''] ?? 'AUTHORIZED';
   if (sub) ctx.fillText(sub, w / 2, h * 0.68);
 }

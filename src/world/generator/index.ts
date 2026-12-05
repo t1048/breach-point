@@ -220,6 +220,37 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
       const engawaClause = hasEngawa ? '縁側越しの視線と' : '';
       return `長時間籠城が続く${storyDesc}の日本家屋。${stairClause}${engawaClause}漆喰壁の死角に警戒し、${multiEntry ? `${exteriorCount}箇所の出入口から` : `${approachName}から`}押し込め。`;
     }
+    case 'diner': {
+      const hasCooler = hasRoom(/保冷庫/);
+      const zones = joinZones([
+        hasRoom(/メインダイニング|客席フロア/) && '客席フロア',
+        hasRoom(/厨房|仕込み場/) && '厨房',
+        hasCooler && '保冷庫',
+        hasRoom(/店長室/) && '店長室',
+        hasRoom(/テラス席/) && 'テラス席',
+      ]);
+      if (variant === 0) {
+        return `深夜営業のレストランで立てこもりが始まってから6時間が経過した（${storyDesc}）。包囲は完了し双方とも疲労が濃い。${entryVerb}、${zones}を順にクリアリングして従業員と客を確保せよ。`;
+      }
+      const coolerClause = hasCooler ? '奥の保冷庫と' : '';
+      return `長時間の籠城が終盤を迎えたレストラン事案（${storyDesc}）。背の高いボックス席越しの視線と、${coolerClause}ステンレス調理台が並ぶ厨房の死角に警戒し、${entryFrom}制圧せよ。`;
+    }
+    case 'datacenter': {
+      const hasUps = hasRoom(/電源室/);
+      const hasNoc = hasRoom(/監視室/);
+      const zones = joinZones([
+        hasRoom(/サーバーホール|サーバー室/) && 'サーバー室',
+        hasRoom(/ラック区画/) && 'ラック区画',
+        hasNoc && '監視室',
+        hasRoom(/冷却機械室/) && '冷却機械室',
+        hasUps && '電源室',
+      ]);
+      if (variant === 0) {
+        return `郊外のデータセンター占拠から6時間が経過した（${storyDesc}）。非常電源の下で容疑者らは消耗しつつも籠城を続けている。${entryFrom}進入し、${zones}のラック通路を一本ずつ制圧せよ。`;
+      }
+      const keyClause = hasNoc && hasUps ? '監視室・電源室' : hasNoc ? '監視室' : hasUps ? '電源室' : '各区画';
+      return `長時間の包囲で膠着したデータセンター事案（${storyDesc}）。背の高いサーバーラックの列端と${keyClause}の死角を警戒し、${multiEntry ? `${exteriorCount}方向から` : `${approachName}から`}区画ごとに制圧せよ。`;
+    }
     case 'residence':
     default: {
       const zones = joinZones([

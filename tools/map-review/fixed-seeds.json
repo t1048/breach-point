@@ -56,6 +56,27 @@
     "seed": 8553
   },
   {
+    "label": "小規模・レストラン（固定シード）",
+    "stageId": "random_small",
+    "generatorId": "house_compact",
+    "motifId": "diner",
+    "seed": 3188
+  },
+  {
+    "label": "中規模・データセンター（固定シード）",
+    "stageId": "random_house",
+    "generatorId": "house",
+    "motifId": "datacenter",
+    "seed": 5219
+  },
+  {
+    "label": "大規模・データセンター（固定シード）",
+    "stageId": "random_embassy",
+    "generatorId": "embassy",
+    "motifId": "datacenter",
+    "seed": 8664
+  },
+  {
     "label": "大規模・大統領専用機（固定シード）",
     "stageId": "random_embassy",
     "generatorId": "air_force_one",

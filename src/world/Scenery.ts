@@ -13,6 +13,7 @@ export const SCENERY_PROPS: ReadonlySet<string> = new Set([
   'teller', 'vault', 'bench', 'column', 'desk', 'chair', 'partition', 'shelf', 'metal_rack', 'tool_shelf',
   'pallet', 'container', 'crates', 'toilet', 'sink', 'stall', 'rail', 'wardrobe', 'fridge', 'bathtub',
   'counter', 'tv_board', 'lamp', 'engawa', 'post', 'planter', 'island', 'banquet_table', 'dining_table', 'conf_table',
+  'booth_seat', 'kitchen_counter', 'order_counter', 'server_rack', 'noc_console', 'cooling_unit',
 ]);
 
 type Builder = (g: THREE.Group, def: BoxDef, mat: SceneMat) => void;
@@ -436,11 +437,164 @@ function lamp(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   cyl(g, metal, 0.17, 0.03, 0, h * 0.2, 0);
 }
 
+/**
+ * レストランのボックス席。ローカル X に「背もたれ付きベンチ／テーブル／ベンチ」が並び、
+ * テーブルの短辺が壁（-Z）に付く。背もたれは立位の目線より低く、しゃがむと身を隠せる高さ。
+ */
+function booth_seat(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const vinyl = mat('fabric', 0xffffff);
+  const cushion = mat('linen', 0xd8d0c4);
+  const frame = mat('wood', 0x6a4a32);
+  const top = mat('marble', 0xe2dcd0);
+  const chrome = mat('metal', 0xc8ccd0);
+  const benchW = Math.min(0.55, w * 0.3);
+  for (const side of [-1, 1]) {
+    const cx = side * (w / 2 - benchW / 2);
+    box(g, frame, benchW, h * 0.36, d * 0.94, cx, h * 0.18, 0);
+    box(g, cushion, benchW * 0.82, h * 0.08, d * 0.88, cx - side * benchW * 0.04, h * 0.4, 0);
+    box(g, vinyl, benchW * 0.28, h * 0.64, d * 0.94, side * (w / 2 - benchW * 0.14), h * 0.66, 0);
+    box(g, frame, benchW * 0.32, 0.05, d * 0.96, side * (w / 2 - benchW * 0.16), h - 0.025, 0);
+  }
+  const tableW = Math.max(0.3, w - benchW * 2 - 0.12);
+  box(g, top, tableW, 0.045, d * 0.82, 0, h * 0.64, -d * 0.04);
+  box(g, chrome, tableW * 1.02, 0.025, d * 0.84, 0, h * 0.62, -d * 0.04);
+  cyl(g, chrome, 0.04, h * 0.6, 0, h * 0.31, 0);
+  box(g, chrome, tableW * 0.5, 0.03, 0.3, 0, 0.015, 0);
+  // 卓上の調味料とナプキン立て
+  box(g, mat('metal', 0x9aa0a6), 0.1, 0.1, 0.06, 0, h * 0.7, -d * 0.36);
+  cyl(g, mat('glass', 0xd84030, 0.85), 0.025, 0.14, 0.09, h * 0.73, -d * 0.36);
+  cyl(g, mat('glass', 0xd8b830, 0.85), 0.025, 0.14, -0.09, h * 0.73, -d * 0.36);
+}
+
+/** 業務用ステンレス調理台。下段棚とコンロ天板、奥の跳ね返し板。 */
+function kitchen_counter(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const steel = mat('metal', 0xd2d6da);
+  const dark = mat('metal', 0x3a3e44);
+  const leg = 0.045;
+  for (const x of [-1, 1]) {
+    for (const z of [-1, 1]) box(g, steel, leg, h * 0.94, leg, x * (w / 2 - leg), h * 0.47, z * (d / 2 - leg));
+  }
+  box(g, steel, w * 0.96, 0.03, d * 0.9, 0, h * 0.18, 0);
+  box(g, steel, w, 0.05, d, 0, h - 0.025, 0);
+  box(g, steel, w, h * 0.16, 0.03, 0, h + h * 0.08, -d / 2 + 0.015);
+  // 片側はコンロ（五徳）、もう片側はシンク
+  const burnerX = -w * 0.22;
+  box(g, dark, w * 0.4, 0.02, d * 0.7, burnerX, h + 0.01, 0);
+  for (const bx of [-0.12, 0.12]) {
+    for (const bz of [-0.12, 0.12]) cyl(g, dark, 0.07, 0.025, burnerX + bx * Math.min(1, w / 1.6), h + 0.03, bz * Math.min(1, d / 0.75));
+  }
+  box(g, dark, w * 0.26, 0.02, d * 0.5, w * 0.24, h - 0.035, 0);
+  cyl(g, steel, 0.014, 0.28, w * 0.24, h + 0.14, -d * 0.32);
+  box(g, mat('metal', 0x9aa0a6), w * 0.3, 0.08, 0.05, w * 0.24, h * 0.62, d / 2 - 0.02);
+}
+
+/** 注文カウンター。客席側は化粧板、天板にレジ、奥に低いメニューボード支柱。 */
+function order_counter(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const front = mat('wood', 0xffffff);
+  const top = mat('marble', 0xe2dcd0);
+  const steel = mat('metal', 0xc4c8cc);
+  const dark = mat('metal', 0x2e3238);
+  const red = mat('linen', 0xc8443a);
+  box(g, front, w * 0.98, h * 0.88, d * 0.86, 0, h * 0.44, 0);
+  box(g, red, w * 0.98, h * 0.1, 0.02, 0, h * 0.7, d * 0.44);
+  box(g, steel, w * 0.98, 0.04, 0.03, 0, h * 0.08, d * 0.44);
+  box(g, top, w, 0.05, d, 0, h * 0.9, 0);
+  // レジ
+  box(g, dark, 0.38, 0.1, 0.34, w * 0.28, h * 0.97, -d * 0.05);
+  box(g, dark, 0.3, 0.2, 0.03, w * 0.28, h * 1.05, -d * 0.18);
+  // パイケース（ガラス）
+  box(g, mat('glass', 0xdde8ee, 0.4), w * 0.3, 0.26, d * 0.55, -w * 0.22, h * 1.05, 0);
+  box(g, steel, w * 0.31, 0.02, d * 0.56, -w * 0.22, h * 1.18, 0);
+}
+
+/**
+ * サーバーラック列。幅に応じて 19 インチ筐体を並べ、前面（+Z）に小さな LED 列を描く。
+ * LED は emissive を弱く入れ、停電時の暗視でも筐体の輪郭が読める程度に留める。
+ */
+function server_rack(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const body = mat('metal', 0x6c747e);
+  const frame = mat('metal', 0x464c54);
+  const mesh = mat('metal', 0x8a929a);
+  const cyan = mat('glass', 0x7ad8e8, 0.95);
+  const amber = mat('glass', 0xe8b860, 0.95);
+  for (const m of [cyan, amber]) {
+    if (m instanceof THREE.MeshStandardMaterial) {
+      m.emissive = m.color.clone();
+      m.emissiveIntensity = 0.45;
+    }
+  }
+  const units = Math.max(1, Math.round(w / 0.6));
+  const unitW = w / units;
+  for (let i = 0; i < units; i++) {
+    const cx = -w / 2 + unitW * (i + 0.5);
+    box(g, body, unitW - 0.02, h * 0.98, d * 0.96, cx, h * 0.49, 0);
+    box(g, frame, unitW, 0.04, d, cx, h - 0.02, 0);
+    box(g, mesh, unitW * 0.82, h * 0.86, 0.015, cx, h * 0.5, d / 2 - 0.004);
+    for (let k = 0; k < 6; k++) {
+      const y = h * (0.18 + k * 0.12);
+      box(g, frame, unitW * 0.74, 0.012, 0.012, cx, y - 0.04, d / 2 + 0.004);
+      box(g, (i + k) % 3 === 0 ? amber : cyan, 0.03, 0.012, 0.01, cx - unitW * 0.28, y, d / 2 + 0.008);
+      box(g, cyan, 0.018, 0.012, 0.01, cx - unitW * 0.2, y, d / 2 + 0.008);
+    }
+  }
+  box(g, frame, w, 0.06, d, 0, 0.03, 0);
+}
+
+/** 監視卓（NOC）。天板の奥にモニターを 2〜3 面、collision 箱の高さ内に収める。 */
+function noc_console(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const desk = mat('metal', 0x8c949c);
+  const dark = mat('metal', 0x24282e);
+  const screen = mat('glass', 0x4a7ea0, 0.92);
+  if (screen instanceof THREE.MeshStandardMaterial) {
+    screen.emissive = new THREE.Color(0x3a6a8a);
+    screen.emissiveIntensity = 0.5;
+  }
+  const deskH = Math.min(0.76, h * 0.6);
+  box(g, desk, w, 0.05, d, 0, deskH - 0.025, 0);
+  box(g, dark, w * 0.96, deskH - 0.05, d * 0.12, 0, (deskH - 0.05) / 2, -d * 0.4);
+  box(g, desk, 0.05, deskH - 0.05, d * 0.9, -w / 2 + 0.03, (deskH - 0.05) / 2, 0);
+  box(g, desk, 0.05, deskH - 0.05, d * 0.9, w / 2 - 0.03, (deskH - 0.05) / 2, 0);
+  const n = w >= 1.6 ? 3 : 2;
+  const monW = Math.min(0.6, (w * 0.9) / n - 0.04);
+  const monH = Math.max(0.2, Math.min(0.38, h - deskH - 0.12));
+  for (let i = 0; i < n; i++) {
+    const x = (i - (n - 1) / 2) * (monW + 0.05);
+    box(g, dark, 0.05, 0.1, 0.05, x, deskH + 0.05, -d * 0.26);
+    box(g, dark, monW, monH, 0.04, x, deskH + 0.1 + monH / 2, -d * 0.28);
+    box(g, screen, monW * 0.92, monH * 0.86, 0.01, x, deskH + 0.1 + monH / 2, -d * 0.28 + 0.025);
+  }
+  box(g, dark, w * 0.3, 0.02, 0.16, 0, deskH + 0.01, d * 0.12);
+}
+
+/** 精密空調（CRAC）ユニット。前面に吸気ルーバー、上部に操作パネル。 */
+function cooling_unit(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const body = mat('metal', 0xc8ccd0);
+  const dark = mat('metal', 0x4a5058);
+  const panel = mat('glass', 0x6ab0c0, 0.9);
+  box(g, body, w, h * 0.96, d * 0.96, 0, h * 0.48, 0);
+  box(g, dark, w, h * 0.04, d, 0, h * 0.98, 0);
+  const slats = Math.max(4, Math.round(h / 0.16));
+  for (let i = 0; i < slats; i++) {
+    const y = h * 0.08 + (h * 0.62 * i) / (slats - 1);
+    box(g, dark, w * 0.86, 0.02, 0.02, 0, y, d / 2 + 0.005);
+  }
+  box(g, dark, w * 0.3, h * 0.12, 0.02, w * 0.25, h * 0.84, d / 2 + 0.005);
+  box(g, panel, w * 0.2, h * 0.06, 0.01, w * 0.25, h * 0.85, d / 2 + 0.017);
+  box(g, mat('linen', 0xd8b830), w * 0.16, 0.05, 0.012, -w * 0.3, h * 0.86, d / 2 + 0.008);
+}
+
 const BUILDERS: Record<string, Builder> = {
   bed, hbed, piano, stretcher, ivstand, curtain, medcab, bar, sofa, table, low_table: table, teller, vault, bench,
   column, desk, chair, partition, shelf, metal_rack: shelf, tool_shelf: shelf, pallet, container, crates: container,
   toilet, sink, stall, rail, wardrobe, fridge, bathtub, counter, tv_board: desk, lamp, engawa, post,
   planter, island: counter, banquet_table: table, dining_table: table, conf_table: table,
+  booth_seat, kitchen_counter, order_counter, server_rack, noc_console, cooling_unit,
 };
 
 /** 小道具メッシュ。未知の prop は null（呼び出し側が箱のまま描く）。原点は足元中心。 */

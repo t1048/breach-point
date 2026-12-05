@@ -56,6 +56,8 @@ describe('motif scenery', () => {
       warehouse: 'shelf',
       embassy: 'banquet_table',
       japanese_house: 'bed',
+      diner: 'booth_seat',
+      datacenter: 'server_rack',
     };
     for (const id of SEEDED_MOTIF_IDS) {
       const map = mapFor(id);

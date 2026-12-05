@@ -29,20 +29,20 @@ const STAGE_EN: Record<string, { name: string; size: string; tagline: string; de
   random_small: {
     name: 'Compact',
     size: 'Small',
-    tagline: 'Houses, small shops & offices · 1-2F',
-    description: 'A compact building — usually a family home, sometimes a small clubhouse, office, warehouse or clinic. Short sightlines, quick to clear.',
+    tagline: 'Houses, diners & small offices · 1-2F',
+    description: 'A compact building — usually a family home, sometimes a late-night diner, small clubhouse, office, warehouse or clinic. Short sightlines, quick to clear.',
   },
   random_house: {
     name: 'Standard',
     size: 'Medium',
-    tagline: 'Mansions, offices, bank branches, hospitals · up to 3F',
-    description: 'A mid-size building with courtyards — a mansion, office, bank branch, hospital, clubhouse or warehouse. Multiple breach points and linked floors.',
+    tagline: 'Mansions, offices, banks, hospitals, data centers · up to 3F',
+    description: 'A mid-size building with courtyards — a mansion, office, bank branch, hospital, diner, data center, clubhouse or warehouse. Multiple breach points and linked floors.',
   },
   random_embassy: {
     name: 'Large',
     size: 'Large',
-    tagline: 'Embassies, bank HQs, hospitals, presidential jet and more',
-    description: 'A large facility — embassy, bank headquarters, hospital, office tower or warehouse compound — or a hijacked presidential jumbo jet parked on the apron (up to 3 decks, airstair breach).',
+    tagline: 'Embassies, bank HQs, data centers, presidential jet and more',
+    description: 'A large facility — embassy, bank headquarters, hospital, office tower, data center or warehouse compound — or a hijacked presidential jumbo jet parked on the apron (up to 3 decks, airstair breach).',
   },
 };
 
@@ -150,6 +150,20 @@ const MOTIF_EN: Record<string, { label: string; summaries: [string, string] }> =
     summaries: [
       'Six hours into an armed occupation of a diplomatic compound. High-value civilians remain inside; breach decisively and protect all embassy staff.',
       'A six-hour siege at the embassy complex is reaching a critical juncture. Coordinate carefully across grand corridors and executive suites.',
+    ],
+  },
+  diner: {
+    label: 'Diner / Restaurant',
+    summaries: [
+      'Six hours into a barricade at a late-night diner. Clear the booth seating, then push through the stainless kitchen and walk-in cooler to secure trapped staff and customers.',
+      'A drawn-out diner standoff has reached its final phase. High-backed booths cut sightlines and the cramped kitchen hides blind corners; clear each zone deliberately.',
+    ],
+  },
+  datacenter: {
+    label: 'Data Center',
+    summaries: [
+      'Armed suspects have held a suburban data center for six hours on backup power. Tall server rack aisles break up every sightline; clear them one row at a time.',
+      'Six hours into a data center siege, both sides are worn down. Watch the ends of each rack row and the NOC and UPS rooms as you clear zone by zone.',
     ],
   },
   air_force_one: {
@@ -403,6 +417,26 @@ const ROOM_NAME_EN: Record<string, string> = {
   '梱包室': 'Packing Room',
   '機械室': 'Machinery Room',
   '更衣室': 'Locker Room',
+  // Diner
+  'メインダイニング': 'Main Dining Room',
+  '客席フロア': 'Dining Floor',
+  '仕込み場': 'Prep Kitchen',
+  '洗い場': 'Dish Room',
+  '保冷庫': 'Walk-in Cooler',
+  '店長室': "Manager's Office",
+  '従業員通路': 'Staff Corridor',
+  '従業員階段': 'Staff Stairs',
+  'テラス席': 'Patio Seating',
+  '店前駐車場': 'Front Parking Lot',
+  // Data center
+  'メインサーバーホール': 'Main Server Hall',
+  'サーバー室': 'Server Hall',
+  'ラック区画': 'Rack Bay',
+  '監視室': 'NOC Room',
+  '冷却機械室': 'Cooling Plant',
+  '電源室': 'UPS Room',
+  'セキュリティ通路': 'Secure Corridor',
+  '正面ゲート': 'Front Gate',
   // Embassy
   '大広間': 'Grand Hall',
   'レセプションホール': 'Reception Hall',
