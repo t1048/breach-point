@@ -7,7 +7,7 @@ import type {
   MotifId,
   RoomDef,
 } from '../core/types';
-import { DEDICATED_MOTIF_IDS, MOTIF_IDS } from '../core/types';
+import { DEDICATED_MOTIF_IDS, LATE_MOTIF_IDS, MOTIF_IDS } from '../core/types';
 import type { TextureName } from './Materials';
 import { normalizeSeed, Rng } from './generator/Rng';
 
@@ -374,6 +374,97 @@ export const MOTIFS: readonly MotifDef[] = [
     decals: ['vault', 'sign', 'stripe', 'scuff', 'dirt', 'hazard'],
     categoryWeight: { living_hub: 1.2, wing_private: 0.65, study_office: 1.55, basement_utility: 1.45, garage: 0.65, corridor: 1.2, courtyard: 0.8, terrace: 0.65 },
     profileWeight: { flat: 0.6, two_story: 0.8, basement: 2.2, three_level: 1.6 },
+  },
+  {
+    id: 'downtown',
+    label: '市街地ビル',
+    accentCss: css(0xe8cf8a),
+    summaries: [
+      '繁華街のレンガ造りビル「メリディアン信託」の籠城から6時間が経過。通りは封鎖済み。1階の店舗窓口から上階のテナントまで、階ごとに制圧を進めよ。',
+      '夜の市街地、包囲下で消耗した武装グループが雑居ビルに立てこもったまま。ショーウィンドウ越しの射線と上階の窓に注意し、段階的に突入せよ。',
+    ],
+    atmosphere: {
+      // タイトル画面と同じ夜の市街地（月明かりと街の照り返し）
+      background: 0x0b1220,
+      fog: 0x121c2c,
+      fogNear: 22,
+      fogFar: 90,
+      hemiSky: 0x5a74a0,
+      hemiGround: 0x1a1612,
+      hemiIntensity: 0.55,
+      sunColor: 0x9db8e8,
+      sunIntensity: 0.9,
+      roomLights: [0xffb870, 0xffd9a8, 0xe6eef8, 0xffc98a],
+      roomIntensity: 11,
+      exposure: 1.1,
+    },
+    palette: {
+      id: 'downtown',
+      wall: 0xcfc4b4,
+      wallAlt: 0xb4a894,
+      grout: 0x9a9890,
+      tileA: 0xeeeae2,
+      tileB: 0xd0ccc2,
+      carpetA: 0x2c3f62,
+      carpetB: 0x1a2844,
+      woodA: 0x8d7048,
+      woodB: 0x5e4830,
+      metalA: 0xc5ccd4,
+      metalB: 0x8a949e,
+      marbleA: 0xe2ded4,
+      marbleVein: 0xb7a48a,
+      brickA: 0x8a5a48,
+      brickB: 0x6c4636,
+      mortar: 0x9a8c82,
+      ceiling: 0xe9e6de,
+      ceilingLine: 0xc8c2b4,
+      linenA: 0xd8d4c8,
+      linenB: 0xb7b2a4,
+      accent: 0xc8a24a,
+      concrete: 0x6a6e74,
+      doorA: 0xdedad2,
+      doorB: 0xc2beb4,
+      frame: 0x8a929c,
+      wallStyle: 'plaster',
+      ceilingStyle: 'acoustic',
+      signText: 'MERIDIAN TRUST',
+    },
+    tint: { wood: 0xb09060, metal: 0xc8d0d8, fabric: 0xc8c4b8 },
+    interiorTex: 'plaster',
+    exteriorTex: 'brick',
+    ceilingTex: 'ceiling',
+    roofTex: 'concrete',
+    groundTex: 'concrete',
+    stairTex: 'concrete',
+    floorTex: {
+      wet: 'tile',
+      service: 'concrete',
+      circ: 'linoleum',
+      private: 'carpet',
+      work: 'carpet',
+      outdoor: 'concrete',
+      approach: 'concrete',
+      secure: 'concrete',
+      social: 'marble',
+      stair: 'concrete',
+    },
+    props: { vehicle: 'metal', tall: 'metal', low: 'linen', counter: 'marble', misc: 'wood' },
+    roomNames: {
+      wet: '化粧室',
+      service: ['管理人室', '倉庫', '機械室', '後方事務'],
+      circ: ['エレベーターホール', '共用廊下', '北側通路', '南側通路'],
+      private: ['テナント事務所', '応接室', '住居'],
+      work: ['窓口', '融資相談室', '貸事務所', '法律事務所'],
+      outdoor: '裏通り',
+      approach: '歩道',
+      secure: ['金庫室', '貸金庫室'],
+      social: ['店舗ロビー', '待合コーナー', '1階店舗'],
+      stair: '内階段',
+    },
+    decals: ['sign', 'vault', 'scuff', 'dirt', 'stripe', 'blood'],
+    categoryWeight: { living_hub: 1.2, wing_private: 0.65, study_office: 1.55, basement_utility: 1.45, garage: 0.65, corridor: 1.2, courtyard: 0.8, terrace: 0.65 },
+    // タイトル画面のように通りから上階の窓が見える建物が中心（地上 1 層だけの平屋・地下のみは稀）
+    profileWeight: { flat: 0.1, two_story: 3.0, basement: 0.15, three_level: 3.0 },
   },
   {
     id: 'office',
@@ -1549,7 +1640,7 @@ const BY_ID = new Map<MotifId, MotifDef>(MOTIFS.map((m) => [m.id, m]));
 /** 専用生成器が間取りごと決めるモチーフ。正本は types.ts。 */
 export { DEDICATED_MOTIF_IDS };
 /** 開放階段（3-2）の対象モチーフ。定数の置き場はここ 1 か所。 */
-export const OPEN_STAIR_MOTIFS: ReadonlySet<MotifId> = new Set<MotifId>(['hospital', 'embassy', 'bank', 'clubhouse', 'office', 'datacenter', 'museum', 'biolab']);
+export const OPEN_STAIR_MOTIFS: ReadonlySet<MotifId> = new Set<MotifId>(['hospital', 'embassy', 'bank', 'clubhouse', 'office', 'datacenter', 'museum', 'biolab', 'downtown']);
 /** 部屋名割り当て用の乱数ストリーム XOR（generator の他ストリームと衝突しない値）。 */
 const ROOM_NAME_SEED_XOR = 0x2f6b1c3d;
 const ROOM_ROLES: readonly RoomRole[] = ['wet', 'service', 'circ', 'private', 'work', 'outdoor', 'approach', 'secure', 'social', 'stair'];
@@ -1566,9 +1657,18 @@ export function motifById(id: MotifId): MotifDef {
 }
 
 /** 同じシードなら同じモチーフ。生成器の乱数ストリームは消費しない。 */
+// 後から追加したモチーフ（LATE_MOTIF_IDS）は既存シードの割り当てを変えないよう、別ハッシュで一定割合だけ差し替える
+const LEGACY_SEEDED = SEEDED_MOTIFS.filter((m) => !LATE_MOTIF_IDS.has(m.id));
+const LATE_SEEDED = SEEDED_MOTIFS.filter((m) => LATE_MOTIF_IDS.has(m.id));
+
 export function motifFromSeed(seed: number): MotifDef {
-  const h = Math.imul(normalizeSeed(seed) ^ 0x9e3779b1, 0x85ebca6b) >>> 0;
-  return SEEDED_MOTIFS[h % SEEDED_MOTIFS.length]!;
+  const n = normalizeSeed(seed);
+  const h = Math.imul(n ^ 0x9e3779b1, 0x85ebca6b) >>> 0;
+  let h2 = Math.imul(n ^ 0x3c6ef372, 0xc2b2ae35) >>> 0;
+  h2 = (h2 ^ (h2 >>> 15)) >>> 0;
+  const slot = h2 % SEEDED_MOTIFS.length;
+  if (slot < LATE_SEEDED.length) return LATE_SEEDED[slot]!;
+  return LEGACY_SEEDED[h % LEGACY_SEEDED.length]!;
 }
 
 export function roleOf(id: string): RoomRole {
@@ -1644,7 +1744,7 @@ function coverTex(motif: MotifDef, box: BoxDef, room: RoomDef | undefined): Text
 }
 
 /** 2 階以上の屋外区画を「屋上テラス」と呼ぶ施設 */
-const ROOF_TERRACE_MOTIFS: ReadonlySet<MotifId> = new Set<MotifId>(['office', 'hospital', 'bank', 'datacenter', 'museum', 'biolab']);
+const ROOF_TERRACE_MOTIFS: ReadonlySet<MotifId> = new Set<MotifId>(['office', 'hospital', 'bank', 'datacenter', 'museum', 'biolab', 'downtown']);
 
 /**
  * 生成済みマップの座標・扉・スポーンは動かさず、部屋名とマテリアルだけをモチーフへ寄せる。
@@ -1773,6 +1873,7 @@ const FACILITY_FURNITURE_REMAP: Partial<Record<MotifId, Record<string, string | 
     podium: 'counter',
   },
   bank: { ...OFFICE_LIKE_REMAP },
+  downtown: { ...OFFICE_LIKE_REMAP },
   office: { ...OFFICE_LIKE_REMAP },
   embassy: { ...OFFICE_LIKE_REMAP, wardrobe: 'shelf', bookshelf: 'bookshelf', console: 'console' },
   clubhouse: {

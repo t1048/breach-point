@@ -33,6 +33,7 @@ const HALL_NAME: Record<MotifId, string> = {
   hospital: 'メインホール',
   clubhouse: 'メインラウンジ',
   bank: '窓口ホール',
+  downtown: '店舗ロビー',
   office: 'ロビー',
   warehouse: '荷捌きホール',
   embassy: 'レセプションホール',
@@ -52,6 +53,7 @@ const TOILET_NAME: Record<MotifId, string> = {
   hospital: 'トイレ',
   clubhouse: '化粧室',
   bank: '化粧室',
+  downtown: 'トイレ',
   office: 'トイレ',
   warehouse: 'トイレ',
   embassy: '化粧室',
@@ -71,6 +73,7 @@ const HALL_FLOOR: Record<MotifId, string> = {
   hospital: 'linoleum',
   clubhouse: 'carpet',
   bank: 'marble',
+  downtown: 'marble',
   office: 'carpet',
   warehouse: 'concrete',
   embassy: 'marble',
@@ -130,6 +133,7 @@ const ICE_MACHINE: Spec = { prop: 'ice_machine', width: 0.95, depth: 0.75, heigh
 const APPROACH_PROPS: Partial<Record<MotifId, readonly Spec[]>> = {
   hospital: [BOLLARD, BOLLARD, WAITING_BENCH_AP],
   bank: [ATM_KIOSK, BOLLARD, BOLLARD],
+  downtown: [ATM_KIOSK, SIGN_BOARD, BOLLARD],
   clubhouse: [VALET_STAND, VALET_STAND, SIGN_BOARD],
   diner: [OUTDOOR_TABLE_AP, OUTDOOR_TABLE_AP, SIGN_BOARD],
   datacenter: [GENERATOR_UNIT, BOLLARD, BOLLARD],
@@ -146,6 +150,7 @@ const FILLERS: Partial<Record<MotifId, readonly Spec[]>> = {
   hospital: [{ prop: 'medcab', width: 0.95, depth: 0.42, height: 1.75, place: 'wall' }, { prop: 'shelf', width: 1.5, depth: 0.45, height: 1.8, place: 'wall' }],
   clubhouse: [BOOKSHELF, { prop: 'bar', width: 2.0, depth: 0.7, height: 1.05, place: 'wall' }],
   bank: [FILE_CABINET, BOOKSHELF],
+  downtown: [FILE_CABINET, BOOKSHELF],
   office: [FILE_CABINET, { prop: 'partition', width: 1.7, depth: 0.08, height: 1.45, place: 'center' }],
   warehouse: [PALLET_RACK_WALL, { prop: 'container', width: 1.35, depth: 0.95, height: 1.25, place: 'wall' }],
   embassy: [FILE_CABINET, BOOKSHELF],
@@ -157,7 +162,7 @@ const FILLERS: Partial<Record<MotifId, readonly Spec[]>> = {
   biolab: [FUME_HOOD, BIO_TANK],
 };
 
-const WARM_HALL_LAMP: ReadonlySet<MotifId> = new Set<MotifId>(['clubhouse', 'bank', 'embassy', 'japanese_house', 'diner', 'residence', 'motel']);
+const WARM_HALL_LAMP: ReadonlySet<MotifId> = new Set<MotifId>(['clubhouse', 'bank', 'downtown', 'embassy', 'japanese_house', 'diner', 'residence', 'motel']);
 
 const ROOM_PROPS: Record<MotifId, Partial<Record<RoomRole, Spec[]>>> = {
   hospital: {
@@ -218,6 +223,24 @@ const ROOM_PROPS: Record<MotifId, Partial<Record<RoomRole, Spec[]>>> = {
     ],
     service: [FILE_CABINET, { prop: 'desk', width: 1.4, depth: 0.7, height: 0.75, place: 'wall' }],
     private: [EXEC_DESK, BOOKSHELF],
+  },
+  // 1 階は信託銀行の店舗、上階は貸事務所とテナント・住居が混在する
+  downtown: {
+    social: [
+      { prop: 'teller', width: 2.6, depth: 0.75, height: 1.15, place: 'wall' },
+      { prop: 'bench', width: 1.5, depth: 0.5, height: 0.82, place: 'wall' },
+    ],
+    secure: [
+      { prop: 'vault', width: 1.35, depth: 0.38, height: 2.05, place: 'wall' },
+      { prop: 'safe', width: 0.9, depth: 0.8, height: 1.5, place: 'wall' },
+    ],
+    work: [
+      { prop: 'desk', width: 1.45, depth: 0.7, height: 0.75, place: 'wall' },
+      { prop: 'chair', width: 0.5, depth: 0.5, height: 0.9, place: 'center' },
+      FILE_CABINET,
+    ],
+    service: [{ prop: 'shelf', width: 1.4, depth: 0.45, height: 1.8, place: 'wall' }, { prop: 'crates', width: 1.0, depth: 0.8, height: 1.0, place: 'wall' }],
+    private: [{ prop: 'sofa', width: 2.0, depth: 0.85, height: 0.85, place: 'wall' }, BOOKSHELF],
   },
   office: {
     work: [
@@ -614,7 +637,7 @@ function placeHallSignature(covers: BoxDef[], map: GeneratedMapRaw, hall: RoomDe
     tryWithShrink({ prop: 'bar', width: 2.3, depth: 0.7, height: 1.05, place: 'wall' });
     return;
   }
-  if (motifId === 'bank') {
+  if (motifId === 'bank' || motifId === 'downtown') {
     for (let n = 4; n >= 2 && !covers.some((c) => c.prop === 'teller_line'); n--) {
       placeSignatureAgainstWall(covers, map, hall, { prop: 'teller_line', width: round3(n * 1.3), depth: 0.8, height: 2.2, place: 'wall' }, rng);
     }
@@ -1727,7 +1750,7 @@ export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
     }
     placeRowsInRooms(covers, map, byRole('social'), hall, rng, CHAIR_ROWS, 4, 2);
   }
-  if (motif.id === 'bank' && hall) {
+  if ((motif.id === 'bank' || motif.id === 'downtown') && hall) {
     // 窓口ホール: 窓口列は placeHallSignature で予約済み。客側の待合椅子を並べる
     placeRows(covers, map, hall, rng, CHAIR_ROWS, 2);
   }
@@ -1775,7 +1798,7 @@ export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
   if (hall && motif.id === 'clubhouse') {
     for (const spec of ROOM_PROPS.clubhouse.social ?? []) placeSpec(covers, map, hall, spec, rng, limit[spec.prop] ?? 1);
   }
-  if (hall && motif.id === 'bank') {
+  if (hall && (motif.id === 'bank' || motif.id === 'downtown')) {
     for (const spec of ROOM_PROPS.bank.social ?? []) placeSpec(covers, map, hall, spec, rng, limit[spec.prop] ?? 1);
   }
   if (hall && motif.id === 'warehouse') {

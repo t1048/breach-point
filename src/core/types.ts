@@ -155,11 +155,17 @@ export interface BriefingDef {
 }
 
 /** ランダム生成マップの施設モチーフ。シードから一意に決まり、見た目と部屋の出方を変える。 */
-export const MOTIF_IDS = ['hospital', 'clubhouse', 'bank', 'office', 'warehouse', 'embassy', 'residence', 'japanese_house', 'air_force_one', 'diner', 'datacenter', 'motel', 'museum', 'biolab', 'supermarket', 'cargo_ship'] as const;
+export const MOTIF_IDS = ['hospital', 'clubhouse', 'bank', 'office', 'warehouse', 'embassy', 'residence', 'japanese_house', 'air_force_one', 'diner', 'datacenter', 'motel', 'museum', 'biolab', 'supermarket', 'cargo_ship', 'downtown'] as const;
 export type MotifId = (typeof MOTIF_IDS)[number];
 
 /** 専用生成器が間取りごと決めるモチーフ。モジュラー建物の飾り・allowedMotifs には使わない。 */
 export const DEDICATED_MOTIF_IDS: ReadonlySet<MotifId> = new Set<MotifId>(['air_force_one', 'supermarket', 'cargo_ship']);
+
+/**
+ * 後から追加したモチーフ。既存シードの建物（共有 URL・お気に入り）を変えないよう、
+ * 従来の一覧で選ぶ前に別ハッシュで一定割合だけ割り当てる（Motif.motifFromSeed / StageVariant）。
+ */
+export const LATE_MOTIF_IDS: ReadonlySet<MotifId> = new Set<MotifId>(['downtown']);
 
 export interface MapData {
   id: string;
@@ -225,6 +231,11 @@ export interface StageVariant {
   weight: number;
   /** 施設モチーフの重み。省略時は全モチーフ均等（生成器が固有モチーフを持つ機内などは不要） */
   motifs?: Partial<Record<MotifId, number>>;
+  /**
+   * 後から足した建物候補。別ハッシュで重みの割合だけ先に判定し、外れたら従来の候補から従来の乱数で選ぶ
+   * （この候補に当たったシード以外は、追加前と同じ建物になる）。
+   */
+  late?: boolean;
 }
 
 export interface StagesData {
@@ -899,13 +910,73 @@ export interface CargoShipGeneratorTemplate {
   entities: ModularEntitiesDef;
 }
 
+/** 市街地ビルの各階の部屋候補。front は正面側（通り側）の帯、rear は奥の帯（階段室の間）に並ぶ */
+export interface DowntownFloorDef {
+  front: { count: NumRange; defs: DedicatedRoomDef[] };
+  rear: { count: NumRange; defs: DedicatedRoomDef[] };
+}
+
+/**
+ * 通りに面したレンガ造りの市街地ビル（地上 3 階・箱形）の生成テンプレート。
+ * 各階は奥行方向に「正面の部屋 / 廊下 / 奥の帯（両端の階段室と便所・倉庫・金庫）」の 3 帯。
+ * 1F は銀行の店舗（中央のロビーと窓口列・裏口）、2F は銀行の事務、3F は貸事務所。
+ */
+export interface DowntownGeneratorTemplate {
+  type: 'downtown';
+  id: string;
+  name: string;
+  summaries: string[];
+  wallThickness: number;
+  slabThickness: number;
+  snap: ModularSnap;
+  maxAttempts: number;
+  /** 室内の有効高（床から天井）。階高 − スラブ厚以下 */
+  ceilingHeight: number;
+  /** 階段（主階段・避難階段で共通）。階高 = steps × rise。landing は階段室両端の踊り場の長さ */
+  stairs: { steps: number; rise: number; run: number; width: number; landing: number; railHeight: number };
+  building: {
+    /** 正面幅（通りに面した長さ） */
+    width: NumRange;
+    /** 正面側の部屋の奥行 */
+    frontDepth: NumRange;
+    corridorDepth: NumRange;
+    /** 奥の帯（階段室・便所・倉庫・金庫）の奥行 */
+    rearDepth: NumRange;
+    /** 1F 中央のロビーの幅 */
+    lobbyWidth: NumRange;
+    /** 屋上の胸壁の高さ */
+    parapetHeight: number;
+  };
+  names: { street: string; rearLane: string; corridor: string; mainStair: string; emergencyStair: string };
+  corridorSpawnWeight: number;
+  /** 1F 中央のロビー（正面入口・窓口列） */
+  lobby: DedicatedRoomDef;
+  /** 窓口カウンター（ロビーの奥寄りに正面と平行に並べる） */
+  teller: { setback: number; depth: number; height: number; gate: number; segment: number };
+  /** 1F 奥の帯の裏口（裏通りへの扉を持つ） */
+  rearEntry: DedicatedRoomDef;
+  /** 1F・2F・3F の部屋候補（1F の front はロビーの左右に並ぶ） */
+  floors: [DowntownFloorDef, DowntownFloorDef, DowntownFloorDef];
+  lot: { frontDepth: number; rearDepth: number };
+  /** 上階の窓 */
+  window: { width: number; height: number; sill: number; spacing: number };
+  /** 1F 正面のショーウィンドウ */
+  showWindow: { width: number; height: number; sill: number; spacing: number };
+  site: DedicatedSiteDef;
+  door: DedicatedDoorDef & { entranceWidth: number };
+  furnitureGap: number;
+  wallClearance: number;
+  entities: ModularEntitiesDef;
+}
+
 /** 生成テンプレート（validateGeneratorTemplate の戻り値・generator/index.ts の generateMap の入力）。 */
 export type GeneratorTemplate =
   | HouseGeneratorTemplate
   | ModularGeneratorTemplate
   | AircraftGeneratorTemplate
   | SupermarketGeneratorTemplate
-  | CargoShipGeneratorTemplate;
+  | CargoShipGeneratorTemplate
+  | DowntownGeneratorTemplate;
 /** GeneratorTemplate の別名（WP-1 からの互換） */
 export type AnyGeneratorTemplate = GeneratorTemplate;
 

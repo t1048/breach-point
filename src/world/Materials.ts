@@ -738,6 +738,7 @@ function paintGlassPalette(ctx: CanvasRenderingContext2D, w: number, h: number, 
 const DECAL_SUBTITLE: Readonly<Record<string, string>> = {
   hospital: 'EMERGENCY',
   bank: 'RESTRICTED',
+  downtown: 'EST. 1928',
   datacenter: 'RESTRICTED',
   diner: 'OPEN 24H',
   motel: 'VACANCY',

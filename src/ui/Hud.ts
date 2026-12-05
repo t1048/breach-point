@@ -7,7 +7,7 @@ import type { WeaponSystem } from '../weapons/WeaponSystem';
 import type { Flashbang } from '../weapons/Flashbang';
 import type { Mission } from '../rules/Mission';
 import type { SquadSystem } from '../modes/swat_mode/Squad';
-import { getLocale, isEn, t, tMotifLabel, tWeaponName } from '../core/i18n';
+import { getLocale, isEn, t, tWeaponName } from '../core/i18n';
 import { unlockLevel } from '../rules/Progression';
 
 const MAX_DT = 0.05;
@@ -82,7 +82,6 @@ const STYLE = `
 .cqb-hud .obj-tag{font:bold 10px sans-serif;margin-left:5px;padding:1px 5px;border-radius:3px;background:rgba(242,193,78,.2);color:#ffd978}
 .cqb-hud .obj-tag.red{background:rgba(255,90,90,.24);color:#ffb0b0}
 .cqb-hud .obj-subhint{margin-top:6px;padding-top:5px;border-top:1px solid rgba(110,145,180,.22);font-size:11px;color:#9cc2df;text-align:right}
-.cqb-hud .motif-chip{align-self:flex-end;font:bold 12px sans-serif;letter-spacing:.12em;padding:4px 10px}
 `;
 
 interface RadioEntry {
@@ -255,8 +254,6 @@ export class Hud {
   private readonly rosterListEl = document.createElement('div');
   private readonly rosterLookEl = document.createElement('div');
   private readonly rosterRows: RosterRowRefs[] = [];
-  private readonly motifChipEl: HTMLDivElement | null = null;
-  private readonly motifInfo?: { id?: string; label: string; color: string };
   private readonly radioEl = document.createElement('div');
   private readonly promptEl = document.createElement('div');
   private readonly interactEl = document.createElement('div');
@@ -315,9 +312,7 @@ export class Hud {
     private readonly interaction?: Interaction,
     private readonly mission?: Mission,
     private readonly squad?: SquadSystem,
-    motif?: { id?: string; label: string; color: string },
   ) {
-    this.motifInfo = motif;
     this.styleEl.textContent = STYLE;
     this.root.className = 'cqb-hud';
 
@@ -379,14 +374,6 @@ export class Hud {
     bottomLeft.append(this.rosterEl, playerBar);
 
     this.topRightSlot.className = 'top-right';
-    if (motif) {
-      const chip = document.createElement('div');
-      chip.className = 'panel motif-chip';
-      chip.style.color = motif.color;
-      chip.style.borderColor = motif.color;
-      this.motifChipEl = chip;
-      this.topRightSlot.appendChild(chip);
-    }
     this.objPanelEl.className = 'obj-panel';
     const oHead = document.createElement('div');
     oHead.className = 'obj-head';
@@ -473,15 +460,6 @@ export class Hud {
       'クリックで開始 — WASD移動 / Shift静音 / C屈み(切替) / Q,Eリーン / 左クリック射撃 / 右クリック部隊指揮 / Zクイック指示 / X集合 / Space警告 / F開閉・拘束 / 1-4・中クリック装備 / ESCポーズ',
       'Click to Lock Mouse — WASD Move / Shift Walk / C Crouch (Toggle) / Q,E Lean / LMB Fire / RMB Squad Menu / Z Quick Order / X Fall In / Space Shout / F Interact / 1-4 / MMB Gear / ESC Pause',
     );
-    if (this.motifChipEl && this.motifInfo) {
-      const m = this.motifInfo;
-      const isHouse = m.id === 'residence' || m.id === 'japanese_house';
-      this.motifChipEl.textContent = isEn()
-        ? tMotifLabel(m.id ?? '', m.label)
-        : isHouse
-          ? m.label
-          : `施設 ${m.label}`;
-    }
   }
 
   setPaused(paused: boolean): void {

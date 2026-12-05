@@ -5,6 +5,7 @@ import { generateAircraft } from './AircraftGenerator';
 import { generateHouse } from './HouseGenerator';
 import { generateModularMap } from './ModularGenerator';
 import { generateSupermarket } from './SupermarketGenerator';
+import { generateDowntown } from './DowntownGenerator';
 import { generateCargoShip } from './CargoShipGenerator';
 import { normalizeSeed } from './Rng';
 
@@ -122,14 +123,17 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
   const hasBasement = indoorRooms.some((r) => (r.floorY ?? 0) < -0.5);
   const hasUpper = indoorRooms.some((r) => (r.floorY ?? 0) > 1.5);
   const hasMultiFloor = hasBasement || hasUpper;
+  const hasThirdFloor = indoorRooms.some((r) => (r.floorY ?? 0) > 4.5);
   const storyDesc =
     hasBasement && hasUpper
       ? '地下を含む3層構造'
-      : hasUpper
-        ? '二階建て'
-        : hasBasement
-          ? '地下階を備える構成'
-          : '平屋';
+      : hasThirdFloor
+        ? '地上3階建て'
+        : hasUpper
+          ? '二階建て'
+          : hasBasement
+            ? '地下階を備える構成'
+            : '平屋';
   const approachRoom =
     rooms.find((r) => r.outdoor && /(front_approach|approach|porch)/i.test(r.id)) ??
     rooms.find((r) => r.outdoor);
@@ -185,6 +189,19 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
       const vaultClause = hasVault ? '金庫室周辺の遮蔽と' : '';
       const tellerClause = hasTeller ? '大理石の窓口カウンター裏' : '館内の要所';
       return `長時間の膠着状態が続く銀行事案（${storyDesc}）。${vaultClause}${tellerClause}を警戒しつつ、${entryFrom}段階的に制圧を進めよ。`;
+    }
+    case 'downtown': {
+      const hasVault = hasRoom(/金庫室|貸金庫室/);
+      const zones = joinZones([
+        hasRoom(/店舗ロビー|窓口|1階店舗/) && '1階の店舗窓口',
+        hasRoom(/貸事務所|法律事務所|テナント事務所/) && '上階のテナント',
+        hasRoom(/住居/) && '住居階',
+        hasVault && '金庫室',
+      ]);
+      if (variant === 0) {
+        return `繁華街のレンガ造りビル「メリディアン信託」の籠城から6時間が経過した（${storyDesc}）。通りは警察車両で封鎖済み。${entryFrom}進入し、${zones}を順に制圧せよ。`;
+      }
+      return `夜の市街地で膠着が続く雑居ビル事案（${storyDesc}）。ショーウィンドウ越しの射線と階段の上からの待ち伏せに警戒し、${entryFrom}階ごとに制圧を進めよ。`;
     }
     case 'office': {
       const zones = joinZones([
@@ -380,6 +397,12 @@ export function generateMap(
       throw new Error(`[generator:${template.id}] type "supermarket" の生成には doors.json の扉高 (doorLeafHeight) が必要です`);
     }
     return reconcileBriefingSummary(generateSupermarket(template, normSeed, mapId, doorLeafHeight));
+  }
+  if (template.type === 'downtown') {
+    if (doorLeafHeight === undefined) {
+      throw new Error(`[generator:${template.id}] type "downtown" の生成には doors.json の扉高 (doorLeafHeight) が必要です`);
+    }
+    return reconcileBriefingSummary(generateDowntown(template, normSeed, mapId, doorLeafHeight));
   }
   if (template.type === 'cargo_ship') {
     if (doorLeafHeight === undefined) {

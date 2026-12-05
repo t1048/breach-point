@@ -289,6 +289,7 @@ function fallbackCoversForMotif(motifId: MotifId): Omit<FurnitureDef, 'count'>[]
       ];
     case 'office':
     case 'bank':
+    case 'downtown':
     case 'embassy':
       return [
         { id: 'desk', width: 1.4, depth: 0.75, height: 0.78, place: 'center', chance: 1 },

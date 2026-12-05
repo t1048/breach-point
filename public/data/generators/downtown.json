@@ -1,0 +1,1084 @@
+{
+  "type": "downtown",
+  "id": "downtown",
+  "name": "市街地ビル",
+  "summaries": [
+    "繁華街のレンガ造りビル「メリディアン信託」に容疑者らが立てこもってから6時間が経過した。通りは警察車両で封鎖済みで、双方とも消耗している。正面入口か裏口から踏み込み、1階の店舗から3階の貸事務所まで階ごとに制圧せよ。",
+    "夜の市街地で膠着が続く地上3階建てのビル事案。ショーウィンドウ越しの射線と、両端の階段室の上からの待ち伏せに警戒し、人質を全員確保せよ。"
+  ],
+  "wallThickness": 0.2,
+  "slabThickness": 0.2,
+  "ceilingHeight": 2.8,
+  "snap": 0.25,
+  "maxAttempts": 40,
+  "stairs": {
+    "steps": 15,
+    "rise": 0.2,
+    "run": 0.26,
+    "width": 1.1,
+    "landing": 1.8,
+    "railHeight": 1.05
+  },
+  "building": {
+    "width": {
+      "min": 21,
+      "max": 24
+    },
+    "frontDepth": {
+      "min": 5.0,
+      "max": 6.5
+    },
+    "corridorDepth": {
+      "min": 1.75,
+      "max": 2.25
+    },
+    "rearDepth": {
+      "min": 3.5,
+      "max": 4.0
+    },
+    "lobbyWidth": {
+      "min": 8,
+      "max": 10.5
+    },
+    "parapetHeight": 0.9
+  },
+  "names": {
+    "street": "表通り",
+    "rearLane": "裏通り",
+    "corridor": "廊下",
+    "mainStair": "内階段",
+    "emergencyStair": "避難階段"
+  },
+  "corridorSpawnWeight": 0.5,
+  "lobby": {
+    "id": "bank_lobby",
+    "name": "店舗ロビー",
+    "width": {
+      "min": 8,
+      "max": 10.5
+    },
+    "spawnWeight": 2.0,
+    "floorMaterial": "marble",
+    "weight": 1,
+    "minCount": 1,
+    "maxCount": 1,
+    "furniture": [
+      {
+        "id": "bench",
+        "width": 1.5,
+        "depth": 0.5,
+        "height": 0.82,
+        "place": "wall",
+        "chance": 0.9,
+        "count": {
+          "min": 1,
+          "max": 2
+        }
+      },
+      {
+        "id": "atm_kiosk",
+        "width": 0.9,
+        "depth": 0.65,
+        "height": 1.85,
+        "place": "wall",
+        "chance": 0.7,
+        "count": {
+          "min": 1,
+          "max": 1
+        }
+      }
+    ]
+  },
+  "teller": {
+    "setback": 1.9,
+    "depth": 0.75,
+    "height": 1.15,
+    "gate": 1.3,
+    "segment": 2.6
+  },
+  "rearEntry": {
+    "id": "staff_entrance",
+    "name": "通用口",
+    "width": {
+      "min": 2.4,
+      "max": 3.5
+    },
+    "spawnWeight": 0.8,
+    "floorMaterial": "concrete",
+    "weight": 1,
+    "minCount": 1,
+    "maxCount": 1,
+    "furniture": [
+      {
+        "id": "gear_locker",
+        "width": 0.9,
+        "depth": 0.5,
+        "height": 1.9,
+        "place": "wall",
+        "chance": 0.6,
+        "count": {
+          "min": 1,
+          "max": 1
+        }
+      }
+    ]
+  },
+  "floors": [
+    {
+      "front": {
+        "count": {
+          "min": 2,
+          "max": 4
+        },
+        "defs": [
+          {
+            "id": "back_office",
+            "name": "後方事務室",
+            "width": {
+              "min": 3,
+              "max": 7
+            },
+            "spawnWeight": 1.6,
+            "floorMaterial": "wood",
+            "weight": 2,
+            "minCount": 1,
+            "maxCount": 1,
+            "furniture": [
+              {
+                "id": "desk",
+                "width": 1.45,
+                "depth": 0.7,
+                "height": 0.75,
+                "place": "wall",
+                "chance": 1,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              },
+              {
+                "id": "chair",
+                "width": 0.5,
+                "depth": 0.5,
+                "height": 0.9,
+                "place": "center",
+                "chance": 0.8,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              },
+              {
+                "id": "file_cabinet",
+                "width": 1.4,
+                "depth": 0.55,
+                "height": 1.4,
+                "place": "wall",
+                "chance": 0.8,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              }
+            ]
+          },
+          {
+            "id": "reception_room",
+            "name": "応接室",
+            "width": {
+              "min": 3,
+              "max": 6
+            },
+            "spawnWeight": 1.2,
+            "floorMaterial": "wood",
+            "weight": 1.5,
+            "minCount": 0,
+            "maxCount": 1,
+            "furniture": [
+              {
+                "id": "sofa",
+                "width": 2.0,
+                "depth": 0.85,
+                "height": 0.85,
+                "place": "wall",
+                "chance": 0.9,
+                "count": {
+                  "min": 1,
+                  "max": 1
+                }
+              },
+              {
+                "id": "coffee_table",
+                "width": 1.1,
+                "depth": 0.6,
+                "height": 0.45,
+                "place": "center",
+                "chance": 0.8,
+                "count": {
+                  "min": 1,
+                  "max": 1
+                }
+              }
+            ]
+          },
+          {
+            "id": "atm_corner",
+            "name": "ATMコーナー",
+            "width": {
+              "min": 3,
+              "max": 5
+            },
+            "spawnWeight": 0.8,
+            "floorMaterial": "tile",
+            "weight": 1,
+            "minCount": 0,
+            "maxCount": 1,
+            "furniture": [
+              {
+                "id": "atm_kiosk",
+                "width": 0.9,
+                "depth": 0.65,
+                "height": 1.85,
+                "place": "wall",
+                "chance": 1,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              }
+            ]
+          },
+          {
+            "id": "loan_office",
+            "name": "融資相談室",
+            "width": {
+              "min": 3,
+              "max": 6
+            },
+            "spawnWeight": 1.2,
+            "floorMaterial": "wood",
+            "weight": 1.2,
+            "minCount": 0,
+            "maxCount": 1,
+            "furniture": [
+              {
+                "id": "desk",
+                "width": 1.45,
+                "depth": 0.7,
+                "height": 0.75,
+                "place": "wall",
+                "chance": 1,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              },
+              {
+                "id": "chair",
+                "width": 0.5,
+                "depth": 0.5,
+                "height": 0.9,
+                "place": "center",
+                "chance": 0.8,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "rear": {
+        "count": {
+          "min": 1,
+          "max": 3
+        },
+        "defs": [
+          {
+            "id": "vault_room",
+            "name": "金庫室",
+            "width": {
+              "min": 2.6,
+              "max": 4.0
+            },
+            "spawnWeight": 1.4,
+            "floorMaterial": "concrete",
+            "weight": 1,
+            "minCount": 1,
+            "maxCount": 1,
+            "furniture": [
+              {
+                "id": "vault",
+                "width": 1.35,
+                "depth": 0.38,
+                "height": 2.05,
+                "place": "wall",
+                "chance": 1,
+                "count": {
+                  "min": 1,
+                  "max": 1
+                }
+              },
+              {
+                "id": "safe",
+                "width": 0.9,
+                "depth": 0.8,
+                "height": 1.5,
+                "place": "wall",
+                "chance": 0.8,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              }
+            ]
+          },
+          {
+            "id": "toilet",
+            "name": "トイレ",
+            "width": {
+              "min": 2.4,
+              "max": 3.0
+            },
+            "spawnWeight": 0.6,
+            "floorMaterial": "tile",
+            "weight": 1,
+            "minCount": 1,
+            "maxCount": 1,
+            "furniture": [
+              {
+                "id": "stall",
+                "width": 1.0,
+                "depth": 1.0,
+                "height": 2.0,
+                "place": "wall",
+                "chance": 1,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              },
+              {
+                "id": "sink",
+                "width": 0.6,
+                "depth": 0.45,
+                "height": 0.9,
+                "place": "wall",
+                "chance": 0.8,
+                "count": {
+                  "min": 1,
+                  "max": 1
+                }
+              }
+            ]
+          },
+          {
+            "id": "storage",
+            "name": "倉庫",
+            "width": {
+              "min": 2.4,
+              "max": 4.0
+            },
+            "spawnWeight": 1.0,
+            "floorMaterial": "concrete",
+            "weight": 1.2,
+            "minCount": 0,
+            "maxCount": 1,
+            "furniture": [
+              {
+                "id": "shelf",
+                "width": 1.4,
+                "depth": 0.45,
+                "height": 1.8,
+                "place": "wall",
+                "chance": 1,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              },
+              {
+                "id": "crates",
+                "width": 1.0,
+                "depth": 0.8,
+                "height": 1.0,
+                "place": "corner",
+                "chance": 0.8,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "front": {
+        "count": {
+          "min": 3,
+          "max": 4
+        },
+        "defs": [
+          {
+            "id": "manager_office",
+            "name": "支店長室",
+            "width": {
+              "min": 4,
+              "max": 7
+            },
+            "spawnWeight": 1.4,
+            "floorMaterial": "wood",
+            "weight": 1.5,
+            "minCount": 1,
+            "maxCount": 1,
+            "furniture": [
+              {
+                "id": "exec_desk",
+                "width": 1.9,
+                "depth": 0.9,
+                "height": 0.78,
+                "place": "wall",
+                "chance": 1,
+                "count": {
+                  "min": 1,
+                  "max": 1
+                }
+              },
+              {
+                "id": "bookshelf",
+                "width": 1.0,
+                "depth": 0.4,
+                "height": 1.95,
+                "place": "wall",
+                "chance": 0.7,
+                "count": {
+                  "min": 1,
+                  "max": 1
+                }
+              },
+              {
+                "id": "sofa",
+                "width": 2.0,
+                "depth": 0.85,
+                "height": 0.85,
+                "place": "wall",
+                "chance": 0.9,
+                "count": {
+                  "min": 1,
+                  "max": 1
+                }
+              }
+            ]
+          },
+          {
+            "id": "loan_office",
+            "name": "融資相談室",
+            "width": {
+              "min": 3.5,
+              "max": 6
+            },
+            "spawnWeight": 1.2,
+            "floorMaterial": "wood",
+            "weight": 1.2,
+            "minCount": 0,
+            "maxCount": 1,
+            "furniture": [
+              {
+                "id": "desk",
+                "width": 1.45,
+                "depth": 0.7,
+                "height": 0.75,
+                "place": "wall",
+                "chance": 1,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              },
+              {
+                "id": "chair",
+                "width": 0.5,
+                "depth": 0.5,
+                "height": 0.9,
+                "place": "center",
+                "chance": 0.8,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              }
+            ]
+          },
+          {
+            "id": "clerk_office",
+            "name": "事務室",
+            "width": {
+              "min": 5,
+              "max": 9
+            },
+            "spawnWeight": 1.8,
+            "floorMaterial": "wood",
+            "weight": 2,
+            "minCount": 1,
+            "maxCount": 2,
+            "furniture": [
+              {
+                "id": "desk",
+                "width": 1.45,
+                "depth": 0.7,
+                "height": 0.75,
+                "place": "wall",
+                "chance": 1,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              },
+              {
+                "id": "chair",
+                "width": 0.5,
+                "depth": 0.5,
+                "height": 0.9,
+                "place": "center",
+                "chance": 0.8,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              },
+              {
+                "id": "file_cabinet",
+                "width": 1.4,
+                "depth": 0.55,
+                "height": 1.4,
+                "place": "wall",
+                "chance": 0.8,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              }
+            ]
+          },
+          {
+            "id": "meeting_room",
+            "name": "会議室",
+            "width": {
+              "min": 4,
+              "max": 7
+            },
+            "spawnWeight": 1.2,
+            "floorMaterial": "wood",
+            "weight": 1.2,
+            "minCount": 0,
+            "maxCount": 1,
+            "furniture": [
+              {
+                "id": "conf_table",
+                "width": 2.4,
+                "depth": 1.1,
+                "height": 0.74,
+                "place": "center",
+                "chance": 1,
+                "count": {
+                  "min": 1,
+                  "max": 1
+                }
+              },
+              {
+                "id": "chair",
+                "width": 0.5,
+                "depth": 0.5,
+                "height": 0.9,
+                "place": "center",
+                "chance": 0.8,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "rear": {
+        "count": {
+          "min": 1,
+          "max": 3
+        },
+        "defs": [
+          {
+            "id": "toilet",
+            "name": "トイレ",
+            "width": {
+              "min": 2.4,
+              "max": 3.0
+            },
+            "spawnWeight": 0.6,
+            "floorMaterial": "tile",
+            "weight": 1,
+            "minCount": 1,
+            "maxCount": 1,
+            "furniture": [
+              {
+                "id": "stall",
+                "width": 1.0,
+                "depth": 1.0,
+                "height": 2.0,
+                "place": "wall",
+                "chance": 1,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              },
+              {
+                "id": "sink",
+                "width": 0.6,
+                "depth": 0.45,
+                "height": 0.9,
+                "place": "wall",
+                "chance": 0.8,
+                "count": {
+                  "min": 1,
+                  "max": 1
+                }
+              }
+            ]
+          },
+          {
+            "id": "archive",
+            "name": "書庫",
+            "width": {
+              "min": 2.4,
+              "max": 4.0
+            },
+            "spawnWeight": 1.0,
+            "floorMaterial": "concrete",
+            "weight": 1.2,
+            "minCount": 0,
+            "maxCount": 1,
+            "furniture": [
+              {
+                "id": "file_cabinet",
+                "width": 1.4,
+                "depth": 0.55,
+                "height": 1.4,
+                "place": "wall",
+                "chance": 0.8,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              },
+              {
+                "id": "shelf",
+                "width": 1.4,
+                "depth": 0.45,
+                "height": 1.8,
+                "place": "wall",
+                "chance": 1,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              }
+            ]
+          },
+          {
+            "id": "pantry",
+            "name": "給湯室",
+            "width": {
+              "min": 2.4,
+              "max": 3.5
+            },
+            "spawnWeight": 0.8,
+            "floorMaterial": "tile",
+            "weight": 1,
+            "minCount": 0,
+            "maxCount": 1,
+            "furniture": [
+              {
+                "id": "kitchen_counter",
+                "width": 1.9,
+                "depth": 0.75,
+                "height": 0.92,
+                "place": "wall",
+                "chance": 1,
+                "count": {
+                  "min": 1,
+                  "max": 1
+                }
+              },
+              {
+                "id": "fridge",
+                "width": 0.8,
+                "depth": 0.7,
+                "height": 1.8,
+                "place": "corner",
+                "chance": 0.7,
+                "count": {
+                  "min": 1,
+                  "max": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "front": {
+        "count": {
+          "min": 3,
+          "max": 4
+        },
+        "defs": [
+          {
+            "id": "law_office",
+            "name": "法律事務所",
+            "width": {
+              "min": 5,
+              "max": 9
+            },
+            "spawnWeight": 1.6,
+            "floorMaterial": "wood",
+            "weight": 1.5,
+            "minCount": 1,
+            "maxCount": 1,
+            "furniture": [
+              {
+                "id": "exec_desk",
+                "width": 1.9,
+                "depth": 0.9,
+                "height": 0.78,
+                "place": "wall",
+                "chance": 1,
+                "count": {
+                  "min": 1,
+                  "max": 1
+                }
+              },
+              {
+                "id": "bookshelf",
+                "width": 1.0,
+                "depth": 0.4,
+                "height": 1.95,
+                "place": "wall",
+                "chance": 0.7,
+                "count": {
+                  "min": 1,
+                  "max": 1
+                }
+              },
+              {
+                "id": "file_cabinet",
+                "width": 1.4,
+                "depth": 0.55,
+                "height": 1.4,
+                "place": "wall",
+                "chance": 0.8,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              }
+            ]
+          },
+          {
+            "id": "rental_office",
+            "name": "貸事務所",
+            "width": {
+              "min": 4,
+              "max": 8
+            },
+            "spawnWeight": 1.6,
+            "floorMaterial": "wood",
+            "weight": 2,
+            "minCount": 1,
+            "maxCount": 2,
+            "furniture": [
+              {
+                "id": "desk",
+                "width": 1.45,
+                "depth": 0.7,
+                "height": 0.75,
+                "place": "wall",
+                "chance": 1,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              },
+              {
+                "id": "chair",
+                "width": 0.5,
+                "depth": 0.5,
+                "height": 0.9,
+                "place": "center",
+                "chance": 0.8,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              },
+              {
+                "id": "file_cabinet",
+                "width": 1.4,
+                "depth": 0.55,
+                "height": 1.4,
+                "place": "wall",
+                "chance": 0.8,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              }
+            ]
+          },
+          {
+            "id": "reception_room",
+            "name": "応接室",
+            "width": {
+              "min": 3.5,
+              "max": 6
+            },
+            "spawnWeight": 1.2,
+            "floorMaterial": "wood",
+            "weight": 1.2,
+            "minCount": 0,
+            "maxCount": 1,
+            "furniture": [
+              {
+                "id": "sofa",
+                "width": 2.0,
+                "depth": 0.85,
+                "height": 0.85,
+                "place": "wall",
+                "chance": 0.9,
+                "count": {
+                  "min": 1,
+                  "max": 1
+                }
+              },
+              {
+                "id": "coffee_table",
+                "width": 1.1,
+                "depth": 0.6,
+                "height": 0.45,
+                "place": "center",
+                "chance": 0.8,
+                "count": {
+                  "min": 1,
+                  "max": 1
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "rear": {
+        "count": {
+          "min": 1,
+          "max": 3
+        },
+        "defs": [
+          {
+            "id": "toilet",
+            "name": "トイレ",
+            "width": {
+              "min": 2.4,
+              "max": 3.0
+            },
+            "spawnWeight": 0.6,
+            "floorMaterial": "tile",
+            "weight": 1,
+            "minCount": 1,
+            "maxCount": 1,
+            "furniture": [
+              {
+                "id": "stall",
+                "width": 1.0,
+                "depth": 1.0,
+                "height": 2.0,
+                "place": "wall",
+                "chance": 1,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              },
+              {
+                "id": "sink",
+                "width": 0.6,
+                "depth": 0.45,
+                "height": 0.9,
+                "place": "wall",
+                "chance": 0.8,
+                "count": {
+                  "min": 1,
+                  "max": 1
+                }
+              }
+            ]
+          },
+          {
+            "id": "storage",
+            "name": "倉庫",
+            "width": {
+              "min": 2.4,
+              "max": 4.0
+            },
+            "spawnWeight": 1.0,
+            "floorMaterial": "concrete",
+            "weight": 1.2,
+            "minCount": 0,
+            "maxCount": 1,
+            "furniture": [
+              {
+                "id": "shelf",
+                "width": 1.4,
+                "depth": 0.45,
+                "height": 1.8,
+                "place": "wall",
+                "chance": 1,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              },
+              {
+                "id": "crates",
+                "width": 1.0,
+                "depth": 0.8,
+                "height": 1.0,
+                "place": "corner",
+                "chance": 0.8,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              }
+            ]
+          },
+          {
+            "id": "janitor",
+            "name": "管理人室",
+            "width": {
+              "min": 2.4,
+              "max": 4.0
+            },
+            "spawnWeight": 1.0,
+            "floorMaterial": "wood",
+            "weight": 1,
+            "minCount": 0,
+            "maxCount": 1,
+            "furniture": [
+              {
+                "id": "desk",
+                "width": 1.45,
+                "depth": 0.7,
+                "height": 0.75,
+                "place": "wall",
+                "chance": 1,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              },
+              {
+                "id": "shelf",
+                "width": 1.4,
+                "depth": 0.45,
+                "height": 1.8,
+                "place": "wall",
+                "chance": 1,
+                "count": {
+                  "min": 1,
+                  "max": 2
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "lot": {
+    "frontDepth": 11,
+    "rearDepth": 4
+  },
+  "window": {
+    "width": 1.2,
+    "height": 1.3,
+    "sill": 0.9,
+    "spacing": 3.0
+  },
+  "showWindow": {
+    "width": 2.0,
+    "height": 1.6,
+    "sill": 0.7,
+    "spacing": 2.8
+  },
+  "site": {
+    "rotationsAllowed": [
+      0,
+      90,
+      180,
+      270
+    ],
+    "mirrorAllowed": true,
+    "margin": 3,
+    "spawnSetback": 8,
+    "allyLateralOffset": 1.15,
+    "allyBackOffset": 0.6,
+    "approachName": "表通り"
+  },
+  "door": {
+    "width": 1.2,
+    "maxAngle": 105,
+    "margin": 0.2,
+    "swingClearance": 0.35,
+    "lockedChance": 0.3,
+    "maxLocked": 3,
+    "entranceWidth": 1.8
+  },
+  "furnitureGap": 0.6,
+  "wallClearance": 0.6,
+  "entities": {
+    "suspects": {
+      "min": 3,
+      "max": 6
+    },
+    "civilians": {
+      "min": 3,
+      "max": 6
+    },
+    "suspectProfiles": [
+      {
+        "profile": "armed_militant",
+        "weight": 3,
+        "max": 6
+      },
+      {
+        "profile": "nervous_robber",
+        "weight": 3,
+        "max": 6
+      },
+      {
+        "profile": "hardcore_leader",
+        "weight": 1,
+        "max": 1
+      }
+    ],
+    "civilianProfile": "frightened_civilian",
+    "minSpawnDistance": 10,
+    "hostagePairChance": 0.5,
+    "clearance": 0.45,
+    "briefingUncertainty": 2,
+    "minEntitySeparation": 1.0
+  }
+}

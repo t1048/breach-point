@@ -304,6 +304,7 @@ export class App {
     this.textures = acquireSharedTextures(() => new TextureLibrary());
     this.textures.bindPalette(visual ? visual.palette : null);
     this.world = new WorldBuilder(map, this.textures, quality);
+    this.world.addSiegePerimeter();
     this.scene.add(this.world.root);
     this.scene.environment = this.envTex;
     this.scene.environmentIntensity = 0.35;
@@ -874,7 +875,6 @@ export class App {
       this.interaction,
       this.mission ?? undefined,
       suspect ? undefined : (this.squad ?? undefined),
-      motif ? { id: motif.id, label: motif.label, color: motif.accentCss } : undefined,
     );
     if (this.medkit) {
       const kit = this.medkit;
