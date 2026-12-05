@@ -32,7 +32,7 @@ describe('motif scenery', () => {
     expect(piano).not.toBeNull();
     expect(bed!.children.length).toBeGreaterThan(6);
     expect(piano!.children.length).toBeGreaterThan(8);
-    expect(buildScenery({ x: 0, z: 0, width: 1, height: 1, depth: 1, prop: 'car' }, mat)).toBeNull();
+    expect(buildScenery({ x: 0, z: 0, width: 1, height: 1, depth: 1, prop: 'spaceship' }, mat)).toBeNull();
   });
 
   it('keeps prop ids through map validation', () => {
@@ -41,7 +41,8 @@ describe('motif scenery', () => {
     const props = validated.covers.map((c) => c.prop).filter((p): p is string => !!p);
     expect(props).toContain('toilet');
     expect(props).toContain('hbed');
-    expect(props).toContain('lamp');
+    // 病院のホールは蛍光灯のみ（真鍮の吊り灯は暖色系モチーフだけ）
+    expect(props).not.toContain('lamp');
     expect(validated.rooms.some((r) => r.name.includes('トイレ') || r.name.includes('メインホール'))).toBe(true);
     expect(validated.playerSpawn).toEqual(map.playerSpawn);
     expect(validated.doors.map((d) => d.id).sort()).toEqual(map.doors.map((d) => d.id).sort());
@@ -56,6 +57,8 @@ describe('motif scenery', () => {
       warehouse: 'shelf',
       embassy: 'banquet_table',
       japanese_house: 'bed',
+      diner: 'booth_seat',
+      datacenter: 'server_rack',
     };
     for (const id of SEEDED_MOTIF_IDS) {
       const map = mapFor(id);

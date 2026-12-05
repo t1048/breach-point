@@ -1153,7 +1153,7 @@ function buildOnce(
         if (rectsOverlap(expanded, spawnZone)) continue;
         if (airstairFootprints.some((fp) => rectsOverlap(expanded, fp))) continue;
         if (hatchRect && rectsOverlap(expanded, hatchRect)) continue;
-        coversBeforeProps.push(boxFromBounds(ex0, ex1, ez0, ez1, 0.7, 1.6, 'metal'));
+        coversBeforeProps.push({ ...boxFromBounds(ex0, ex1, ez0, ez1, 0.7, 1.6, 'metal'), prop: 'jet_engine' });
       }
     }
   }

@@ -99,9 +99,9 @@ npm run preview
 
 | ID | 広さ | 構成・特徴 |
 | --- | --- | --- |
-| `random_small` | **小** | `generators/house_compact.json`（平屋 / 2F / B1+1F）。施設の種類は 民家 5・和風民家 4・クラブハウス 2・オフィス 2・倉庫 2・病院（診療所）1 の重み。銀行・大使館は出ない。 |
-| `random_house` | **中** | `generators/house.json`（中庭付き・最大 B1+1F+2F）。民家 3・オフィス 3・和風民家 2・クラブハウス 2・病院 2・銀行（支店）2・倉庫 2。大使館は出ない。 |
-| `random_embassy` | **大** | 5/6 で `generators/embassy.json`（最大 2 階段コア・中庭・地下）: 大使館 4・病院 3・オフィス 3・銀行（本店）3・倉庫 2・クラブハウス 1・民家（大邸宅）1。1/6 で `generators/air_force_one.json` の大統領専用機（最大 3 デッキ・タラップ突入）。 |
+| `random_small` | **小** | `generators/house_compact.json`（平屋 / 2F / B1+1F）。施設の種類は 民家 5・和風民家 4・レストラン 3・クラブハウス 2・オフィス 2・倉庫 2・病院（診療所）1 の重み。銀行・大使館は出ない。 |
+| `random_house` | **中** | `generators/house.json`（中庭付き・最大 B1+1F+2F）。民家 3・オフィス 3・レストラン 3・和風民家 2・クラブハウス 2・病院 2・銀行（支店）2・倉庫 2・データセンター 2。大使館は出ない。 |
+| `random_embassy` | **大** | 5/6 で `generators/embassy.json`（最大 2 階段コア・中庭・地下）: 大使館 4・病院 3・オフィス 3・銀行（本店）3・データセンター 3・倉庫 2・クラブハウス 1・民家（大邸宅）1。1/6 で `generators/air_force_one.json` の大統領専用機（最大 3 デッキ・タラップ突入）。 |
 
 建物の候補と重みは `public/data/stages.json` の `variants`（`generator`・`weight`・`motifs`）で決まり、シードから一意に選ばれます（同じシードなら同じ建物）。
 
