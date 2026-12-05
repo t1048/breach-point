@@ -106,7 +106,7 @@
     "loopCount1F": { "min": 1, "max": 3 },
     "loopCountOther": { "min": 1, "max": 2 },
     "extraDoorChance": 0.3,
-    "secondaryExteriorDoorChance": 0.55,
+    "secondaryExteriorDoorChance": 0.95,
     "maxExteriorDoors": 4
   },
   "door": {
@@ -361,6 +361,7 @@
       "minCount": 0,
       "maxCount": 2,
       "weight": 1.4,
+      "private": true,
       "width": { "min": 4.0, "max": 5.25 },
       "depth": { "min": 4.0, "max": 5.25 },
       "exteriorRequirement": "interior_ok",

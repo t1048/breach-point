@@ -4,6 +4,7 @@ import {
   drawFloorPlan,
   floorLabelAt,
   type FloorPlanAllyState,
+  type FloorPlanBreaker,
   type FloorPlanContact,
   type FloorPlanEnemy,
 } from '../../../src/ui/Minimap';
@@ -21,6 +22,7 @@ export type PlanLayerKey =
   | 'doors'
   | 'stairs'
   | 'entities'
+  | 'breaker'
   | 'spawn';
 
 export type PlanLayers = Record<PlanLayerKey, boolean>;
@@ -34,6 +36,7 @@ export function createDefaultLayers(): PlanLayers {
     doors: true,
     stairs: true,
     entities: true,
+    breaker: true,
     spawn: true,
   };
 }
@@ -119,6 +122,7 @@ export class PlanCanvas {
   private readonly resizeObserver: ResizeObserver;
 
   private map: MapData | null = null;
+  private breaker: FloorPlanBreaker | null = null;
   private floorLevels: number[] = [];
   private activeFloorY: number | undefined = undefined;
   private selectedRoomId: string | null = null;
@@ -159,8 +163,9 @@ export class PlanCanvas {
     window.addEventListener('mouseup', this.onMouseUp);
   }
 
-  setMap(map: MapData | null, resetCamera = true): FloorTabInfo[] {
+  setMap(map: MapData | null, resetCamera = true, breaker: FloorPlanBreaker | null = null): FloorTabInfo[] {
     this.map = map;
+    this.breaker = map ? breaker : null;
     this.selectedRoomId = null;
     if (!map) {
       this.floorLevels = [];
@@ -445,6 +450,7 @@ export class PlanCanvas {
       enemies,
       contacts,
       allies,
+      breaker: this.layers.breaker ? (this.breaker ?? undefined) : undefined,
     });
 
     if (this.layers.grid) {

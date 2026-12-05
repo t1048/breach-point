@@ -940,6 +940,7 @@ function buildOnce(
     );
   }
 
+  let hasAftAirstair = false;
   if (aftWanted && aftEntryRoom) {
     const aftDoorX = snapTo((aftEntryRoom.rect.x0 + aftEntryRoom.rect.x1) / 2, s);
     const pLo = aftDoorX - pw / 2 - 1;
@@ -947,6 +948,7 @@ function buildOnce(
     const overlapsWing = wingXRanges.some(([wx0, wx1]) => pLo < wx1 && wx0 < pHi);
     if (!overlapsWing) {
       addAirstair('airstair_aft', 'airstair_aft_platform', '後方タラップ上', aftEntryRoom.id, aftDoorX);
+      hasAftAirstair = true;
     }
   }
 
@@ -1162,9 +1164,56 @@ function buildOnce(
     grid.addKeepOut(openingStrip(o, o.width / 2 + OPENING_SIDE_PAD, -reach, reach), o.floorY);
   }
   for (const r of rooms) {
-    if (r.outdoor || r.isStair || r.isCorridor) continue;
+    if (r.outdoor || r.isStair) continue;
     const interior = inset(r.rect, t / 2 + INDOOR_FURNITURE_INSET);
     if (interior.x1 <= interior.x0 || interior.z1 <= interior.z0) continue;
+    if (r.isCorridor) {
+      if (r.level === 'M' && r.rect.x1 - r.rect.x0 >= 6) {
+        const cartLen = 0.9;
+        const cartDepth = 0.45;
+        const cartHeight = 0.9;
+        const passableWidth = r.rect.z1 - r.rect.z0 - t - INDOOR_FURNITURE_INSET - cartDepth;
+        if (passableWidth >= 1.1 - EPS && interior.x1 - interior.x0 >= cartLen) {
+          const corrOps = openings.filter((o) => o.level === 'M' && (o.roomA === r.id || o.roomB === r.id));
+          const minDistTo = (wallZ: number): number => {
+            let best = Infinity;
+            for (const o of corrOps) {
+              const p = openingPoint(o);
+              best = Math.min(best, Math.abs(p.z - wallZ));
+            }
+            return best;
+          };
+          const useZ0 = minDistTo(r.rect.z0) >= minDistTo(r.rect.z1);
+          const cz0 = useZ0 ? interior.z0 : round3(interior.z1 - cartDepth);
+          const cz1 = useZ0 ? round3(interior.z0 + cartDepth) : interior.z1;
+          const yaw = useZ0 ? 0 : 180;
+          const count = rng.int(1, 2);
+          for (let k = 0; k < count; k++) {
+            for (let tries = 0; tries < MAX_FURNITURE_TRIES; tries++) {
+              const cx0 = round3(rng.range(interior.x0, interior.x1 - cartLen));
+              const cx1 = round3(cx0 + cartLen);
+              const rect: Rect = { x0: cx0, z0: cz0, x1: cx1, z1: cz1 };
+              const placed = grid.placeBox(
+                rect,
+                {
+                  x: round3((cx0 + cx1) / 2),
+                  z: round3((cz0 + cz1) / 2),
+                  width: cartLen,
+                  depth: cartDepth,
+                  height: cartHeight,
+                  yaw,
+                  prop: 'counter',
+                },
+                r.floorY,
+                tpl.furnitureGap,
+              );
+              if (placed) break;
+            }
+          }
+        }
+      }
+      continue;
+    }
     if (r.seating) {
       const sp = r.seating;
       for (let x = round3(interior.x0 + 1.75); x + sp.depth <= interior.x1 - 1.75 + EPS; x = round3(x + sp.pitch)) {
@@ -1201,7 +1250,18 @@ function buildOnce(
   }
 
   // 18. Entities
-  const entities = placeAircraftEntities(tpl, rng, grid, rooms, openings, fwdEntryRoom, spawn, indoorSq, isLastAttempt);
+  const entities = placeAircraftEntities(
+    tpl,
+    rng,
+    grid,
+    rooms,
+    openings,
+    fwdEntryRoom,
+    hasAftAirstair ? aftEntryRoom : null,
+    spawn,
+    indoorSq,
+    isLastAttempt,
+  );
 
   // 19. RoomDefs (unique display names)
   const nameTotals = new Map<string, number>();
@@ -1319,6 +1379,7 @@ function placeAircraftEntities(
   rooms: readonly InternalRoom[],
   openings: readonly InternalOpening[],
   fwdEntryRoom: InternalRoom,
+  aftEntryRoom: InternalRoom | null,
   spawn: { x: number; y: number; z: number },
   indoorSq: number,
   isLastAttempt: boolean,
@@ -1333,7 +1394,7 @@ function placeAircraftEntities(
     it: Rect;
   }
   const candidates: SpawnRoom[] = rooms
-    .filter((rm) => !rm.outdoor && !rm.isStair && rm !== fwdEntryRoom && rm.spawnWeight > 0)
+    .filter((rm) => !rm.outdoor && !rm.isStair && rm !== fwdEntryRoom && rm !== aftEntryRoom && rm.spawnWeight > 0)
     .map((room) => ({ room, it: inset(room.rect, t / 2 + r + ENTITY_WALL_PAD) }))
     .filter((c) => c.it.x1 > c.it.x0 && c.it.z1 > c.it.z0);
 
@@ -1341,8 +1402,8 @@ function placeAircraftEntities(
   const nSuspects = roster.suspects;
   const nCivilians = roster.hostages;
 
-  const okAt = (x: number, z: number, floorY: number, list: readonly EntityDef[]): boolean =>
-    dist3(x, floorY, z) >= ec.minSpawnDistance - EPS && grid.canStand(x, z, r, list, ec.minEntitySeparation, floorY);
+  const okAt = (x: number, z: number, floorY: number, list: readonly EntityDef[], minDist = ec.minSpawnDistance): boolean =>
+    dist3(x, floorY, z) >= minDist - EPS && grid.canStand(x, z, r, list, ec.minEntitySeparation, floorY);
 
   const openingsOf = (room: InternalRoom): { x: number; z: number }[] =>
     openings.filter((o) => o.roomA === room.id || o.roomB === room.id).map(openingPoint);
@@ -1389,7 +1450,7 @@ function placeAircraftEntities(
 
   const entities: EntityDef[] = [];
   const occupancy = new Map<InternalRoom, number>();
-  const tryIn = (c: SpawnRoom, near?: { x: number; z: number }): { x: number; z: number } | null => {
+  const tryIn = (c: SpawnRoom, near?: { x: number; z: number }, minDist = ec.minSpawnDistance): { x: number; z: number } | null => {
     for (let i = 0; i < MAX_ENTITY_TRIES; i++) {
       let x: number;
       let z: number;
@@ -1403,38 +1464,56 @@ function placeAircraftEntities(
         x = rng.range(c.it.x0, c.it.x1);
         z = rng.range(c.it.z0, c.it.z1);
       }
-      if (!okAt(round3(x), round3(z), c.room.floorY, entities)) continue;
+      if (!okAt(round3(x), round3(z), c.room.floorY, entities, minDist)) continue;
       return { x: round3(x), z: round3(z) };
     }
     return null;
   };
-  const pickRoom = (exclude: Set<SpawnRoom>): SpawnRoom | undefined =>
+  const pickRoom = (exclude: Set<SpawnRoom>, pool: readonly SpawnRoom[] = candidates): SpawnRoom | undefined =>
     rng.weighted(
-      candidates.filter((c) => !exclude.has(c)),
+      pool.filter((c) => !exclude.has(c)),
       (c) => c.room.spawnWeight / (1 + (occupancy.get(c.room) ?? 0)),
     );
 
   const suspectAt: { c: SpawnRoom; x: number; z: number }[] = [];
-  for (let i = 0; i < nSuspects; i++) {
+  const tryPlaceSuspect = (pool: readonly SpawnRoom[], minDist: number): boolean => {
     const tried = new Set<SpawnRoom>();
-    for (let k = 0; k < candidates.length; k++) {
-      const c = pickRoom(tried);
+    for (let k = 0; k < pool.length; k++) {
+      const c = pickRoom(tried, pool);
       if (!c) break;
       tried.add(c);
-      const pos = tryIn(c);
+      const pos = tryIn(c, undefined, minDist);
       if (!pos) continue;
       const prof = pickProfile();
-      if (!prof) break;
+      if (!prof) return false;
       entities.push(make('suspect', entities, pos.x, pos.z, c.room, prof));
       occupancy.set(c.room, (occupancy.get(c.room) ?? 0) + 1);
       suspectAt.push({ c, ...pos });
-      break;
+      return true;
     }
+    return false;
+  };
+  for (const lv of ['U', 'M', 'L'] as const) {
+    if (suspectAt.length >= nSuspects) break;
+    const deckPool = candidates.filter((c) => c.room.level === lv);
+    if (deckPool.length === 0) continue;
+    const minDist = lv === 'U' ? Math.min(ec.minSpawnDistance, 5.5) : ec.minSpawnDistance;
+    tryPlaceSuspect(deckPool, minDist);
   }
+  while (suspectAt.length < nSuspects) {
+    if (!tryPlaceSuspect(candidates, ec.minSpawnDistance)) break;
+  }
+
+  const pressRoom = candidates.find((c) => c.room.id.startsWith('press_cabin'));
   for (let i = 0; i < nCivilians; i++) {
     let pos: { x: number; z: number } | null = null;
     let at: SpawnRoom | undefined;
-    if (suspectAt.length > 0 && rng.chance(ec.hostagePairChance)) {
+    if (i === 0 && pressRoom) {
+      const pressSuspect = suspectAt.find((s) => s.c === pressRoom);
+      pos = (pressSuspect ? tryIn(pressRoom, pressSuspect) : null) ?? tryIn(pressRoom);
+      if (pos) at = pressRoom;
+    }
+    if (!pos && suspectAt.length > 0 && rng.chance(ec.hostagePairChance)) {
       const sAt = rng.pick(suspectAt);
       if (sAt) {
         pos = tryIn(sAt.c, sAt);

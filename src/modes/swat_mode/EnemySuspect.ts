@@ -25,7 +25,7 @@ import {
   type AmbushSpot,
   type Doorway,
 } from './Ambush';
-import { HostageShieldBehavior, hasEscapeRoute } from './HostageShield';
+import { HostageShieldBehavior } from './HostageShield';
 import { HumanoidBody } from '../../ai/shared/HumanoidBody';
 import type { TextureLibrary } from '../../world/Materials';
 import { Morale } from '../../ai/shared/Morale';
@@ -965,8 +965,8 @@ export class EnemySuspect implements HitTarget {
   }
 
   private updateAlert(dt: number): void {
-    if (this.ambushSpot && this.updateAmbush(dt)) return;
     if (this.tryAlertShield(dt)) return;
+    if (this.ambushSpot && this.updateAmbush(dt)) return;
     if (this.alertMoveTarget && this.combat && this.mobility && this.nav && this.blindLeft <= 0) {
       this.alertMoveElapsed += dt;
       const speedScale =
@@ -1111,7 +1111,6 @@ export class EnemySuspect implements HitTarget {
    *  - 高ストレス: 士気 < shield.moraleBelow（surrenderBelow 未満は降伏が優先）
    *  - 近距離に民間人: shield.civilianRange 内で直進路がある生存・未保持の民間人
    *  - プレイヤーを把握しており shield.playerRange 内
-   *  - 脱出路なし: プレイヤーから離れる直進路が escapeMinGain 以上確保できない（壁際/角）
    */
   private checkShieldEntry(dt: number): void {
     const sh = this.profile.shield;
@@ -1132,7 +1131,6 @@ export class EnemySuspect implements HitTarget {
     if (Math.hypot(k.x - this.body.px, k.z - this.body.pz) > sh.playerRange) return;
     const civ = this.shield.findCandidate();
     if (!civ) return;
-    if (hasEscapeRoute(this.ctx.colliders, { x: this.body.px, z: this.body.pz }, k, sh, this.body.footY)) return;
     this.shield.begin(civ);
     this.setState(SuspectState.HOSTAGE_SHIELD);
   }

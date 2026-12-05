@@ -1,6 +1,7 @@
 import type {
   BoxDef,
   GeneratedMapRaw,
+  ModularFurnitureDef,
   ModularGeneratorTemplate,
   ModuleCategory,
   MotifId,
@@ -55,7 +56,7 @@ export type DecalKind =
   | 'sign'
   | 'stripe';
 
-export type RoomRole = 'wet' | 'service' | 'circ' | 'private' | 'work' | 'outdoor' | 'secure' | 'social' | 'stair';
+export type RoomRole = 'wet' | 'service' | 'circ' | 'private' | 'work' | 'outdoor' | 'approach' | 'secure' | 'social' | 'stair';
 
 export interface MotifAtmosphere {
   background: number;
@@ -111,8 +112,8 @@ export const MOTIFS: readonly MotifDef[] = [
     label: '病院',
     accentCss: css(0x3ecf8e),
     summaries: [
-      '市立総合病院に武装グループが立てこもっている。冷たい蛍光灯の病棟廊下を区画ごとに制圧し、病室と薬品庫の人質を確保せよ。',
-      '救急外来から侵入した病院事案。処置室のストレッチャーと緑の誘導ラインに注意し、ナースステーションを先に抑えよ。',
+      '市立総合病院の立てこもり発生から6時間が経過。冷たい蛍光灯の病棟廊下を区画ごとに制圧し、各病室と人質を確保せよ。',
+      '包囲網の中で膠着する病院籠城事案。処置室のストレッチャーと緑の誘導ラインに注意し、ナースステーション側から制圧せよ。',
     ],
     atmosphere: {
       background: 0x5c6d7a,
@@ -173,6 +174,7 @@ export const MOTIFS: readonly MotifDef[] = [
       private: 'linoleum',
       work: 'tile',
       outdoor: 'concrete',
+      approach: 'concrete',
       secure: 'tile',
       social: 'tile',
       stair: 'linoleum',
@@ -184,7 +186,8 @@ export const MOTIFS: readonly MotifDef[] = [
       circ: '病棟廊下',
       private: '病室',
       work: 'ナースステーション',
-      outdoor: '救急搬入口',
+      outdoor: '中庭',
+      approach: '救急搬入口',
       secure: '薬品庫',
       social: '待合ホール',
       stair: '避難階段',
@@ -199,8 +202,8 @@ export const MOTIFS: readonly MotifDef[] = [
     label: 'クラブハウス',
     accentCss: css(0xe0a050),
     summaries: [
-      '会員制クラブハウスが占拠されている。暗いウッドパネルとカーペットのラウンジを、バーカウンターの死角に注意してクリアせよ。',
-      '深夜のクラブハウス事案。個室とワインセラー、テラスへの抜け道を先に押さえ、暖かい照明の奥を警戒せよ。',
+      '会員制クラブハウスの占拠から6時間目。暗いウッドパネルとカーペットのラウンジを、バーカウンターの死角に注意してクリアせよ。',
+      '長時間の籠城が終盤を迎えたクラブハウス事案。消耗した容疑者が潜む個室と暖色照明の奥を警戒し、確実に制圧せよ。',
     ],
     atmosphere: {
       background: 0x2c1814,
@@ -261,6 +264,7 @@ export const MOTIFS: readonly MotifDef[] = [
       private: 'carpet',
       work: 'wood',
       outdoor: 'concrete',
+      approach: 'concrete',
       secure: 'wood',
       social: 'carpet',
       stair: 'wood',
@@ -273,6 +277,7 @@ export const MOTIFS: readonly MotifDef[] = [
       private: '個室',
       work: '応接室',
       outdoor: 'テラス',
+      approach: 'エントランス前',
       secure: 'ワインセラー',
       social: 'ラウンジ',
       stair: '主階段',
@@ -286,8 +291,8 @@ export const MOTIFS: readonly MotifDef[] = [
     label: '銀行',
     accentCss: css(0x8eb4e8),
     summaries: [
-      '第一中央銀行の支店が襲撃されている。大理石のロビーと窓口カウンターを越え、地下金庫室の前で展開せよ。',
-      '銀行強盗の立てこもり。冷たい照明のホールと金属扉の金庫前室を区別し、窓口裏の事務区画を先に隔離せよ。',
+      '第一中央銀行の店舗籠城から6時間が経過。大理石のロビーと窓口カウンターを越え、要所ごとに制圧を進めよ。',
+      '包囲下で疲労を溜めた銀行強盗の立てこもり。冷たい照明のホールと窓口裏の事務区画を順に隔離せよ。',
     ],
     atmosphere: {
       background: 0x1a2433,
@@ -348,6 +353,7 @@ export const MOTIFS: readonly MotifDef[] = [
       private: 'carpet',
       work: 'marble',
       outdoor: 'concrete',
+      approach: 'concrete',
       secure: 'concrete',
       social: 'marble',
       stair: 'marble',
@@ -359,7 +365,8 @@ export const MOTIFS: readonly MotifDef[] = [
       circ: '銀行ホール',
       private: '役員室',
       work: '窓口',
-      outdoor: '正面広場',
+      outdoor: '中庭',
+      approach: '正面アプローチ',
       secure: '金庫室',
       social: 'ロビー',
       stair: '主階段',
@@ -373,8 +380,8 @@ export const MOTIFS: readonly MotifDef[] = [
     label: 'オフィス',
     accentCss: css(0x7ec8e8),
     summaries: [
-      'テナントオフィスが占拠されている。蛍光灯の執務フロアと会議室、サーバ室を順にクリアし、非常階段の上下を警戒せよ。',
-      '高層オフィスの立てこもり。カーペットの執務室とガラス越しのミーティング区画を、コピー機とデスクの陰から確認せよ。',
+      'テナントオフィスの籠城発生から6時間が経過。蛍光灯の執務フロアと会議室を順にクリアし、死角を潰して制圧せよ。',
+      '長時間包囲が続くオフィス立てこもり。カーペットの執務室と長廊下・デスクの陰に潜む容疑者を警戒し、人質を救出せよ。',
     ],
     atmosphere: {
       background: 0x8ea6ba,
@@ -435,6 +442,7 @@ export const MOTIFS: readonly MotifDef[] = [
       private: 'carpet',
       work: 'carpet',
       outdoor: 'concrete',
+      approach: 'concrete',
       secure: 'carpet',
       social: 'carpet',
       stair: 'tile',
@@ -446,7 +454,8 @@ export const MOTIFS: readonly MotifDef[] = [
       circ: 'オフィス廊下',
       private: '役員室',
       work: '執務室',
-      outdoor: '屋上',
+      outdoor: '中庭',
+      approach: '正面アプローチ',
       secure: '資料庫',
       social: 'ミーティング',
       stair: '非常階段',
@@ -460,8 +469,8 @@ export const MOTIFS: readonly MotifDef[] = [
     label: '倉庫',
     accentCss: css(0xe0b43a),
     summaries: [
-      '港湾倉庫がアジトになっている。むき出しのコンクリートと危険物の黄黒ラインを目印に、荷捌き場から保管区画へ押し込め。',
-      '物流倉庫の立てこもり。高い金属ラックとパレットの陰、ヤード側の開口を先に封鎖してから奥の危険物庫へ進め。',
+      '港湾倉庫での立てこもりから6時間目。むき出しのコンクリートと危険物の黄黒ラインを目印に、荷捌きから保管区画へ押し込め。',
+      '長時間の包囲で消耗戦となった物流倉庫事案。高い金属ラックとコンテナの陰に警戒し、各区画を制圧せよ。',
     ],
     atmosphere: {
       background: 0x6a6258,
@@ -522,6 +531,7 @@ export const MOTIFS: readonly MotifDef[] = [
       private: 'linoleum',
       work: 'concrete',
       outdoor: 'concrete',
+      approach: 'concrete',
       secure: 'concrete',
       social: 'concrete',
       stair: 'metal',
@@ -534,6 +544,7 @@ export const MOTIFS: readonly MotifDef[] = [
       private: '休憩室',
       work: '現場事務所',
       outdoor: 'ヤード',
+      approach: '搬入ヤード',
       secure: '危険物庫',
       social: '荷捌き',
       stair: '鉄階段',
@@ -547,8 +558,8 @@ export const MOTIFS: readonly MotifDef[] = [
     label: '大使館',
     accentCss: css(0xc8a45c),
     summaries: [
-      '在外大使館が武装組織に占拠されている。正面ロータリーから保安検査ロビーと館内大廊下を制圧し、大使執務室と機密保管庫の職員を保護せよ。',
-      '大使館複合施設での立てこもり事案。レセプションホールと領事窓口の死角、暗号通信室や上下階を結ぶ館内階段を警戒して進め。',
+      '在外大使館の占拠から6時間目。正面ロータリーから保安検査ロビーと館内大廊下を制圧し、館内の職員を保護せよ。',
+      '長時間の膠着が続く大使館複合施設事案。レセプションホールと領事窓口の死角、執務区画を警戒して進め。',
     ],
     atmosphere: {
       background: 0x465262,
@@ -609,6 +620,7 @@ export const MOTIFS: readonly MotifDef[] = [
       private: 'carpet',
       work: 'carpet',
       outdoor: 'concrete',
+      approach: 'concrete',
       secure: 'concrete',
       social: 'wood',
       stair: 'marble',
@@ -620,7 +632,8 @@ export const MOTIFS: readonly MotifDef[] = [
       circ: '館内大廊下',
       private: '大使執務室',
       work: '外交会議室',
-      outdoor: '正面ロータリー',
+      outdoor: '中庭',
+      approach: '正面ロータリー',
       secure: '機密保管庫',
       social: '領事窓口',
       stair: '館内階段',
@@ -635,8 +648,8 @@ export const MOTIFS: readonly MotifDef[] = [
     label: '民家',
     accentCss: css(0xc8c0b0),
     summaries: [
-      '郊外の民家に立てこもりが起きている。漆喰の壁と木の床の住宅を、玄関から各室へ順にクリアリングせよ。',
-      '通報を受けた一般住宅の現場。廊下と階段、リビングや寝室の家具の死角に注意しながら制圧せよ。',
+      '郊外の民家で籠城発生から6時間が経過。漆喰の壁と木の床の住宅を、玄関から各室へ順にクリアリングせよ。',
+      '長時間包囲の末に突入局面を迎えた一般住宅事案。廊下やリビング、寝室の家具の死角に注意しながら制圧せよ。',
     ],
     atmosphere: {
       background: 0x3a4656,
@@ -697,6 +710,7 @@ export const MOTIFS: readonly MotifDef[] = [
       private: 'wood',
       work: 'wood',
       outdoor: 'concrete',
+      approach: 'concrete',
       secure: 'wood',
       social: 'wood',
       stair: 'wood',
@@ -709,6 +723,7 @@ export const MOTIFS: readonly MotifDef[] = [
       private: '寝室',
       work: '書斎',
       outdoor: '前庭',
+      approach: '前庭',
       secure: '物置',
       social: 'リビング',
       stair: '階段',
@@ -722,8 +737,8 @@ export const MOTIFS: readonly MotifDef[] = [
     label: '和風民家',
     accentCss: css(0xc4783a),
     summaries: [
-      '住宅街の和風民家がアジトになっている。漆喰の壁と畳の座敷、縁側の開口を目印に、台所から寝室へ押し込め。',
-      '二階建ての和風民家で立てこもり。続き間の座敷と風呂場、木の階段を先に押さえてから奥の納戸へ進め。',
+      '住宅街の和風民家で立てこもりから6時間目。漆喰の壁と畳の座敷を目印に、台所から寝室へ押し込め。',
+      '包囲網の中で消耗戦となった和風民家事案。続き間の座敷と風呂場の死角に警戒し、各室を制圧せよ。',
     ],
     atmosphere: {
       background: 0xb7c0c8,
@@ -784,6 +799,7 @@ export const MOTIFS: readonly MotifDef[] = [
       private: 'tatami',
       work: 'wood',
       outdoor: 'wood',
+      approach: 'concrete',
       secure: 'wood',
       social: 'tatami',
       stair: 'wood',
@@ -796,6 +812,7 @@ export const MOTIFS: readonly MotifDef[] = [
       private: '寝室',
       work: '書斎',
       outdoor: '縁側',
+      approach: '門前アプローチ',
       secure: '納戸',
       social: '座敷',
       stair: '階段',
@@ -809,8 +826,8 @@ export const MOTIFS: readonly MotifDef[] = [
     label: '大統領専用機',
     accentCss: css(0x5b8fd6),
     summaries: [
-      '駐機中の大統領専用機が武装グループに占拠された。タラップから機内へ突入し、狭い機内通路と各区画を確実にクリアリングして搭乗者を救出せよ。',
-      '給油中の大統領専用機がハイジャックされた。上部デッキの操縦室と下部デッキの貨物室にも注意し、執務区画と報道席の人質を確保せよ。',
+      '駐機場でのハイジャック立てこもりから6時間が経過した大統領専用機。タラップから機内へ突入し、狭い機内通路と各区画を確実にクリアリングして搭乗者を救出せよ。',
+      '包囲網の中で6時間目の膠着を迎えた大統領専用機。各デッキの死角に注意し、執務区画を含む機内の人質を全員確保せよ。',
     ],
     atmosphere: {
       background: 0x47566b,
@@ -871,6 +888,7 @@ export const MOTIFS: readonly MotifDef[] = [
       private: 'carpet',
       work: 'carpet',
       outdoor: 'concrete',
+      approach: 'concrete',
       secure: 'metal',
       social: 'carpet',
       stair: 'carpet',
@@ -883,6 +901,7 @@ export const MOTIFS: readonly MotifDef[] = [
       private: '大統領私室',
       work: '執務室',
       outdoor: '駐機場',
+      approach: '駐機場エプロン',
       secure: '武器保管庫',
       social: '会議室',
       stair: '機内階段',
@@ -913,7 +932,8 @@ export function roleOf(id: string): RoomRole {
   if (/(bath|toilet|restroom|ensuite|wash|vanity)/.test(s)) return 'wet';
   if (/(kitchen|garage|motor|storage|closet|utility|plant|crate)/.test(s)) return 'service';
   if (/(vault|cellar|wine|archive|safe)/.test(s)) return 'secure';
-  if (/(court|terrace|balcony|approach|porch|yard)/.test(s)) return 'outdoor';
+  if (/(front_approach|approach)/.test(s)) return 'approach';
+  if (/(court|terrace|balcony|porch|yard)/.test(s)) return 'outdoor';
   if (/(reception|ldk|living|dining|banquet|waiting)/.test(s)) return 'social';
   if (/(genkan|hall|lobby|corridor|entry|foyer)/.test(s)) return 'circ';
   if (/(bed|suite|vip|master)/.test(s)) return 'private';
@@ -987,7 +1007,16 @@ export function dressWithMotif<T extends GeneratedMapRaw>(map: T, seed: number, 
   if (motif.id === 'residence') {
     return { ...map, name: `民家（${scaleLabel(map.id)}）`, motif: 'residence' };
   }
-  const roles = map.rooms.map((r) => motif.roomNames[roleOf(r.id)]);
+  const baseNameOf = (r: RoomDef): string => {
+    const role = roleOf(r.id);
+    if (role === 'outdoor' && (r.floorY ?? 0) > 0.5) {
+      if (motif.id === 'office' || motif.id === 'hospital' || motif.id === 'bank') {
+        return '屋上テラス';
+      }
+    }
+    return motif.roomNames[role];
+  };
+  const roles = map.rooms.map(baseNameOf);
   const totals = new Map<string, number>();
   for (const name of roles) totals.set(name, (totals.get(name) ?? 0) + 1);
   const seen = new Map<string, number>();
@@ -1042,6 +1071,92 @@ export function withMotifBias(tpl: ModularGeneratorTemplate, motif: MotifDef): M
       weight: m.weight * (motif.categoryWeight[m.category] ?? 1),
     })),
   };
+}
+
+const FACILITY_FURNITURE_REMAP: Partial<Record<MotifId, Record<string, string | null>>> = {
+  hospital: {
+    bathtub: null,
+    bed: 'hbed',
+    wardrobe: 'medcab',
+    shoe_cabinet: 'bench',
+    tv_board: 'medcab',
+    fridge: 'medcab',
+    island: 'counter',
+  },
+  bank: {
+    bathtub: null,
+    bed: 'desk',
+    wardrobe: 'shelf',
+    shoe_cabinet: 'bench',
+    tv_board: 'desk',
+    fridge: 'desk',
+    island: 'table',
+  },
+  office: {
+    bathtub: null,
+    bed: 'desk',
+    wardrobe: 'shelf',
+    shoe_cabinet: 'bench',
+    tv_board: 'desk',
+    fridge: 'desk',
+    island: 'table',
+  },
+  embassy: {
+    bathtub: null,
+    bed: 'desk',
+    wardrobe: 'shelf',
+    shoe_cabinet: 'bench',
+    tv_board: 'desk',
+    fridge: 'desk',
+    island: 'table',
+  },
+  clubhouse: {
+    bathtub: null,
+    bed: 'sofa',
+    wardrobe: 'shelf',
+    shoe_cabinet: 'bench',
+    tv_board: 'bar',
+    fridge: 'bar',
+    island: 'counter',
+  },
+  warehouse: {
+    bathtub: null,
+    bed: 'crates',
+    wardrobe: 'metal_rack',
+    shoe_cabinet: 'crates',
+    tv_board: 'crates',
+    fridge: 'metal_rack',
+    island: 'crates',
+  },
+};
+
+/**
+ * 住宅系テンプレートの家具定義をモチーフに適合する SCENERY_PROPS へ変換・除外する。
+ * residence / japanese_house / air_force_one はそのまま複製して返す。
+ * 当たり判定・配置寸法は変えない。
+ */
+export function remapFurnitureForMotif(
+  furniture: readonly ModularFurnitureDef[],
+  motifId: MotifId,
+): ModularFurnitureDef[] {
+  if (motifId === 'residence' || motifId === 'japanese_house' || motifId === 'air_force_one') {
+    return furniture.map((f) => ({ ...f, count: { ...f.count } }));
+  }
+  const table = FACILITY_FURNITURE_REMAP[motifId];
+  if (!table) {
+    return furniture.map((f) => ({ ...f, count: { ...f.count } }));
+  }
+  const out: ModularFurnitureDef[] = [];
+  for (const f of furniture) {
+    if (Object.prototype.hasOwnProperty.call(table, f.id)) {
+      const nextId = table[f.id];
+      if (nextId === null || nextId === undefined) continue;
+      out.push({ ...f, id: nextId, count: { ...f.count } });
+    } else {
+      out.push({ ...f, count: { ...f.count } });
+    }
+  }
+  return out;
 }
 
 export function isMotifId(value: string): value is MotifId {

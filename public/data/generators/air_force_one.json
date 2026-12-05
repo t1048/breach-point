@@ -403,7 +403,7 @@
     ]
   },
   "lowerDeck": {
-    "chance": 0.6,
+    "chance": 0.8,
     "stairRoomName": "下部デッキ階段",
     "stairRoomLowerName": "下部デッキ階段口",
     "passageName": "下部デッキ通路",

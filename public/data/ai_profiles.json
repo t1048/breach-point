@@ -58,7 +58,7 @@
       },
       "shield": {
         "moraleBelow": 45,
-        "civilianRange": 3.5,
+        "civilianRange": 4.5,
         "playerRange": 12,
         "escapeSearch": 4,
         "escapeMinGain": 3.0,
@@ -156,7 +156,7 @@
       },
       "shield": {
         "moraleBelow": 72,
-        "civilianRange": 3.5,
+        "civilianRange": 4.5,
         "playerRange": 12,
         "escapeSearch": 4,
         "escapeMinGain": 3.0,
@@ -291,7 +291,7 @@
       },
       "shield": {
         "moraleBelow": 55,
-        "civilianRange": 3.5,
+        "civilianRange": 4.5,
         "playerRange": 12,
         "escapeSearch": 4,
         "escapeMinGain": 3.0,
@@ -355,7 +355,7 @@
     "tiers": {
       "patrol": 30,
       "ambush": 50,
-      "shield": 70,
+      "shield": 55,
       "execute": 90
     },
     "effects": {
@@ -365,7 +365,7 @@
       "ambushChanceMul": 1.7,
       "ambushChanceMulPatrol": 1.25,
       "hideChance": 0.6,
-      "shieldRange": 4.5,
+      "shieldRange": 5.0,
       "hostageRoomChance": 0.5,
       "complianceMul": {
         "patrol": 0.9,

@@ -231,6 +231,11 @@ export function pickStoryProfile(tpl: ModularGeneratorTemplate, rng: Rng): Story
 const isGeneralIndoor = (d: ArchitecturalModuleDef): boolean =>
   !d.outdoor && d.category !== 'stair_core' && d.category !== 'corridor' && d.category !== 'entry';
 
+/** キッチン系モジュール ID（重複選出を抑止する） */
+const KITCHEN_MODULE_IDS = new Set(['classic_kitchen', 'ldk', 'living_atrium']);
+/** 他に選択可能な非 private 親がある限り親に選ばないモジュール ID */
+const AVOID_PARENT_IDS = new Set(['bedroom', 'vip_suite']);
+
 /** モジュールを置ける階か（屋外は B1 不可、terrace は 2F のみ、entry は 1F のみ）。 */
 function levelAllowed(d: ArchitecturalModuleDef, level: StoryLevel): boolean {
   if (!d.allowedLevels.includes(level)) return false;
@@ -333,7 +338,10 @@ export function planStoriesAndGraph(tpl: ModularGeneratorTemplate, profile: Stor
   const fill = (lv: StoryLevel, target: number, eligible: (d: ArchitecturalModuleDef) => boolean): void => {
     let area = indoorArea(lv);
     while (area < target && nonCoreCount() < MAX_PLANNED_MODULES) {
-      const cands = tpl.modules.filter((d) => d.weight > 0 && levelAllowed(d, lv) && eligible(d) && countOf(d) < d.maxCount);
+      const hasKitchen = insts.some((i) => KITCHEN_MODULE_IDS.has(i.def.id));
+      const cands = tpl.modules.filter(
+        (d) => d.weight > 0 && levelAllowed(d, lv) && eligible(d) && countOf(d) < d.maxCount && !(hasKitchen && KITCHEN_MODULE_IDS.has(d.id)),
+      );
       const d = rng.weighted(cands, (m) => m.weight);
       if (!d) break;
       add(d, lv, false);
@@ -461,7 +469,20 @@ export function planStoriesAndGraph(tpl: ModularGeneratorTemplate, profile: Stor
           pairs.push({ child: c, parent: p, style: r.style, weight: r.weight });
         }
       }
-      const pick = rng.weighted(pairs, (x) => x.weight);
+      // 廊下カテゴリを優先して木へ接続し、ハブとして機能させやすくする
+      const corridorPairs = pairs.filter((x) => x.child.def.category === 'corridor');
+      const pool = corridorPairs.length > 0 ? corridorPairs : pairs;
+      // bedroom / vip_suite は他に選択可能な非 private 親がある限り親に選ばない（ソフト制約）
+      const preferredPairs = pool.filter((x) => !AVOID_PARENT_IDS.has(x.parent.def.id));
+      const finalPool = preferredPairs.length > 0 ? preferredPairs : pool;
+      // 1F の 2 本目以降の階段コアは別親を優先し、離隔を取りやすくする（ソフト制約）
+      const coreParents = new Set(inTree.filter((x) => x.coreIndex !== undefined).map((x) => x.parentId));
+      const nonSharedCore =
+        lv === 0 && coreParents.size > 0
+          ? finalPool.filter((x) => x.child.coreIndex === undefined || !coreParents.has(x.parent.id))
+          : finalPool;
+      const chosenPool = nonSharedCore.length > 0 ? nonSharedCore : finalPool;
+      const pick = rng.weighted(chosenPool, (x) => x.weight);
       if (!pick) {
         const req = pending.find((i) => i.required);
         if (req) throw new RetryGeneration(`${levelLabel(lv)}: 必須モジュール "${req.def.id}" を動線規則で接続できません`);

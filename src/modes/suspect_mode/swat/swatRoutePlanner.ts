@@ -11,6 +11,7 @@ import {
 import type { Door } from '../../../world/Door';
 import type { Collider } from '../../../world/WorldBuilder';
 import type { BarricadeHooks, BarricadeInfo } from '../Fortify';
+import { isIndoorPoint } from './EnemySwatTactics';
 import { ROUTE_PLAN_CACHE_SEC, ROUTE_PLAN_DOOR_RADIUS, ROUTE_WALK_RADIUS, type SwatTeamDeps } from './swatTypes';
 
 export interface RoutePlan {
@@ -121,20 +122,54 @@ export class SwatRoutePlanner {
     return best ? { barricade: best, along: bestPos } : null;
   }
 
+  private pathGoesOutdoors(start: Vec3, path: readonly { x: number; z: number }[], y: number): boolean {
+    let prev: { x: number; z: number } = { x: start.x, z: start.z };
+    for (const p of path) {
+      if (!isIndoorPoint(this.d.rooms, p.x, p.z, y)) return true;
+      const dist = Math.hypot(p.x - prev.x, p.z - prev.z);
+      if (dist > 0.9) {
+        const steps = Math.ceil(dist / 0.75);
+        for (let i = 1; i < steps; i++) {
+          const t = i / steps;
+          if (!isIndoorPoint(this.d.rooms, prev.x + (p.x - prev.x) * t, prev.z + (p.z - prev.z) * t, y)) {
+            return true;
+          }
+        }
+      }
+      prev = p;
+    }
+    return false;
+  }
+
   private leg(a: Vec3, b: Vec3, y: number, skip?: ReadonlySet<string>): Leg {
     const colliders = this.d.colliders;
     const len = reachableRouteLength({ x: a.x, z: a.z }, { x: b.x, z: b.z }, y, colliders, this.d.bounds, ROUTE_WALK_RADIUS, this.openSet);
     if (len !== null) {
-      if (this.archBarricades.some((x) => x.kind === 'arch_one_way' && Math.abs(x.floorY - y) <= 0.85)) {
+      const hasOneWay = this.archBarricades.some((x) => x.kind === 'arch_one_way' && Math.abs(x.floorY - y) <= 0.85);
+      const checkIndoorDetour =
+        isIndoorPoint(this.d.rooms, a.x, a.z, y) &&
+        isIndoorPoint(this.d.rooms, b.x, b.z, y) &&
+        this.d.doors.doors.some((d) => d.locked && !skip?.has(d.id) && Math.abs(d.sillY - y) <= 0.85);
+      if (hasOneWay || checkIndoorDetour) {
         const openPath = squadRoute({ x: a.x, z: a.z }, { x: b.x, z: b.z }, y, colliders, this.d.bounds, ROUTE_WALK_RADIUS, this.openSet);
-        const pts = [{ x: a.x, z: a.z }, ...openPath];
-        const hitOneWay = this.firstArchAlongPath(pts, y, true);
-        if (hitOneWay) return { len: null, door: null, barricade: hitOneWay.barricade, hopeless: false };
+        if (hasOneWay) {
+          const pts = [{ x: a.x, z: a.z }, ...openPath];
+          const hitOneWay = this.firstArchAlongPath(pts, y, true);
+          if (hitOneWay) return { len: null, door: null, barricade: hitOneWay.barricade, hopeless: false };
+        }
+        // 屋内同士の移動で未施錠ルートが屋外へ迂回するなら、室内施錠ドアのブリーチ候補を探す
+        if (!checkIndoorDetour || !this.pathGoesOutdoors(a, openPath, y)) {
+          return { len, door: null, barricade: null, hopeless: false };
+        }
+      } else {
+        return { len, door: null, barricade: null, hopeless: false };
       }
-      return { len, door: null, barricade: null, hopeless: false };
     }
     const ghostLen = reachableRouteLength({ x: a.x, z: a.z }, { x: b.x, z: b.z }, y, colliders, this.d.bounds, ROUTE_WALK_RADIUS, this.allSet);
-    if (ghostLen === null) return { len: null, door: null, barricade: null, hopeless: true };
+    if (ghostLen === null) {
+      if (len !== null) return { len, door: null, barricade: null, hopeless: false };
+      return { len: null, door: null, barricade: null, hopeless: true };
+    }
     const path = squadRoute({ x: a.x, z: a.z }, { x: b.x, z: b.z }, y, colliders, this.d.bounds, ROUTE_WALK_RADIUS, this.allSet);
     let bestDoor: Door | null = null;
     let bestPos = Infinity;
@@ -153,6 +188,17 @@ export class SwatRoutePlanner {
       }
     }
     const hitArch = this.firstArchAlongPath(pts, y, false);
+    if (len !== null) {
+      if ((bestDoor !== null || hitArch !== null) && !this.pathGoesOutdoors(a, path, y)) {
+        if (hitArch && hitArch.along < bestPos) {
+          return { len: null, door: null, barricade: hitArch.barricade, hopeless: false };
+        }
+        if (bestDoor !== null) {
+          return { len: null, door: bestDoor, barricade: null, hopeless: false };
+        }
+      }
+      return { len, door: null, barricade: null, hopeless: false };
+    }
     if (hitArch && hitArch.along < bestPos) {
       return { len: null, door: null, barricade: hitArch.barricade, hopeless: false };
     }

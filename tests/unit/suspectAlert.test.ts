@@ -37,7 +37,7 @@ describe('ai_profiles.json: suspectAlert 設定', () => {
     expect(cfg.gains.suspectDown).toBe(10);
     expect(cfg.decayPerSec).toBe(1);
     expect(cfg.decayDelaySec).toBe(10);
-    expect(cfg.tiers).toEqual({ patrol: 30, ambush: 50, shield: 70, execute: 90 });
+    expect(cfg.tiers).toEqual({ patrol: 30, ambush: 50, shield: 55, execute: 90 });
     expect(cfg.execution.sustainSec).toBe(8);
     expect(cfg.execution.cooldownSec).toBe(60);
     expect(cfg).toEqual(DEFAULT_SUSPECT_ALERT);
@@ -148,8 +148,8 @@ describe('SuspectAlert: 加算・減衰・ベースライン', () => {
     expect(a.tier).toBe(0);
   });
 
-  it('段階: 30 / 50 / 70 / 90 で 1〜4。90 以上が続く秒数を数える', () => {
-    expect([0, 29, 30, 49, 50, 69, 70, 89, 90, 100].map((v) => tierOf(cfg, v))).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 4, 4]);
+  it('段階: 30 / 50 / 55 / 90 で 1〜4。90 以上が続く秒数を数える', () => {
+    expect([0, 29, 30, 49, 50, 54, 55, 89, 90, 100].map((v) => tierOf(cfg, v))).toEqual([0, 0, 1, 1, 2, 2, 3, 3, 4, 4]);
     const a = new SuspectAlert(cfg, () => [], undefined, 95);
     a.update(3);
     expect(a.executeSustainSec).toBeCloseTo(3);
@@ -240,9 +240,9 @@ describe('Suspect: 警戒度の段階による挙動', () => {
     return { s, civ, alert, bus };
   }
 
-  it('警戒度 70 以上: 近くの民間人を自発的に人質（盾）に取る', () => {
+  it('警戒度 55 以上: 近くの民間人を自発的に人質（盾）に取る', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
-    const { s, civ } = setup(75, { x: 1.5, z: -5 });
+    const { s, civ } = setup(60, { x: 1.5, z: -5 });
     for (let i = 0; i < 80 && s.state !== SuspectState.HOSTAGE_SHIELD; i++) s.update(0.05);
     expect(s.state).toBe(SuspectState.HOSTAGE_SHIELD);
     expect(s.isHoldingHostage).toBe(true);
@@ -252,9 +252,9 @@ describe('Suspect: 警戒度の段階による挙動', () => {
     civ!.dispose();
   });
 
-  it('警戒度 70 未満（69）では盾にしない / 範囲外の民間人も盾にしない', () => {
+  it('警戒度 55 未満（54）では盾にしない / 範囲外の民間人も盾にしない', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
-    const low = setup(69, { x: 1.5, z: -5 });
+    const low = setup(54, { x: 1.5, z: -5 });
     for (let i = 0; i < 80; i++) low.s.update(0.05);
     expect(low.s.state).not.toBe(SuspectState.HOSTAGE_SHIELD);
     const far = setup(80, { x: 6.5, z: -5 });
@@ -264,6 +264,18 @@ describe('Suspect: 警戒度の段階による挙動', () => {
       x.s.dispose();
       x.civ!.dispose();
     });
+  });
+
+  it('交戦中でも壁際でなく退避経路がある状態で士気が下がれば人質（盾）に取る', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const { s, civ } = setup(20, { x: 1.5, z: -5 });
+    s.onWarned({ x: 0, y: 0, z: 2 });
+    s.adjustMorale(-15); // nervous_robber(55) → moraleBelow(45) 未満・surrenderBelow(25) 以上
+    for (let i = 0; i < 80 && s.state !== SuspectState.HOSTAGE_SHIELD; i++) s.update(0.05);
+    expect(s.state).toBe(SuspectState.HOSTAGE_SHIELD);
+    expect(s.isHoldingHostage).toBe(true);
+    s.dispose();
+    civ!.dispose();
   });
 
   it('警戒度が高いほど警告コールの士気低下が小さい（従いにくい）', () => {

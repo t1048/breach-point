@@ -6,6 +6,7 @@ import { build, createServer } from 'vite';
 import type {
   AIProfile,
   AnyGeneratorTemplate,
+  BoxDef,
   DoorConfig,
   MapData,
   MotifId,
@@ -13,6 +14,7 @@ import type {
 } from '../../src/core/types.ts';
 import type {
   FixedSeedPreset,
+  MapReviewBreaker,
   MapReviewBundle,
   MapReviewIssue,
   MapReviewRecord,
@@ -295,6 +297,35 @@ async function main(): Promise<void> {
       analyzeGeneratedMap: (map: MapData) => { stats: MapReviewStats; issues: MapReviewIssue[] };
     };
 
+    const breakerMod = (await server.ssrLoadModule('/src/world/BreakerPanel.ts')) as {
+      findPanelPlacement: (
+        layout: {
+          rooms: MapData['rooms'];
+          doors: MapData['doors'];
+          windows: MapData['windows'];
+          colliders: Array<{
+            kind: 'wall' | 'cover';
+            aabb: { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } };
+          }>;
+        },
+        seed?: number,
+      ) => {
+        x: number;
+        y: number;
+        z: number;
+        nx: number;
+        nz: number;
+        room: MapData['rooms'][number];
+      } | null;
+    };
+
+    const worldBuilderMod = (await server.ssrLoadModule('/src/world/WorldBuilder.ts')) as {
+      boxToAABB: (def: BoxDef) => {
+        min: { x: number; y: number; z: number };
+        max: { x: number; y: number; z: number };
+      };
+    };
+
     // 1. Load & validate core data
     const stages = dataLoader.validateStages(
       readJsonFile(path.join(dataDir, 'stages.json')),
@@ -441,6 +472,28 @@ async function main(): Promise<void> {
             ? 'warning'
             : 'ok';
 
+        let breaker: MapReviewBreaker | null | undefined;
+        if (status !== 'error') {
+          const colliders = [
+            ...map.walls.map((w) => ({ kind: 'wall' as const, aabb: worldBuilderMod.boxToAABB(w) })),
+            ...map.covers.map((c) => ({ kind: 'cover' as const, aabb: worldBuilderMod.boxToAABB(c) })),
+          ];
+          const panel = breakerMod.findPanelPlacement(
+            { rooms: map.rooms, doors: map.doors, windows: map.windows, colliders },
+            job.seed,
+          );
+          breaker = panel
+            ? {
+                x: panel.x,
+                y: panel.y,
+                z: panel.z,
+                floorY: panel.room.floorY ?? 0,
+                roomId: panel.room.id,
+                roomName: panel.room.name,
+              }
+            : null;
+        }
+
         const durationMs = Math.round((performance.now() - t0) * 100) / 100;
         const record: MapReviewRecord = {
           id: job.id,
@@ -456,6 +509,7 @@ async function main(): Promise<void> {
           map,
           stats,
           issues,
+          ...(breaker !== undefined ? { breaker } : {}),
         };
         records.push(record);
         console.log(

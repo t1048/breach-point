@@ -4,6 +4,7 @@ import type {
   BoxDef,
   DoorDef,
   EntityDef,
+  FurnitureDef,
   GeneratedMapRaw,
   ModularEdgeStyle,
   ModularGeneratorTemplate,
@@ -17,7 +18,7 @@ import type {
 } from '../../core/types';
 import { DataError } from '../../core/DataError';
 import { missionRoster } from '../../rules/MissionRoster';
-import { motifById, motifFromSeed, withMotifBias } from '../Motif';
+import { motifById, motifFromSeed, remapFurnitureForMotif, withMotifBias } from '../Motif';
 import {
   CirculationRules,
   FRONT_APPROACH_ID,
@@ -31,6 +32,7 @@ import {
 } from './GraphPlanner';
 import {
   EPS,
+  LAYER_Y_TOLERANCE,
   MAX_ENTITY_TRIES,
   MAX_FURNITURE_TRIES,
   buildWalls,
@@ -274,6 +276,34 @@ interface CompileContext {
   doorLeafHeight: number;
   mapId: string;
   seed: number;
+  motifId: MotifId;
+}
+
+function fallbackCoversForMotif(motifId: MotifId): Omit<FurnitureDef, 'count'>[] {
+  switch (motifId) {
+    case 'warehouse':
+      return [
+        { id: 'crates', width: 1.1, depth: 0.9, height: 1.0, place: 'center', chance: 1 },
+        { id: 'crates', width: 1.1, depth: 0.9, height: 1.0, place: 'wall', chance: 1 },
+      ];
+    case 'office':
+    case 'bank':
+    case 'embassy':
+      return [
+        { id: 'desk', width: 1.4, depth: 0.75, height: 0.78, place: 'center', chance: 1 },
+        { id: 'table', width: 1.5, depth: 0.9, height: 0.78, place: 'center', chance: 1 },
+      ];
+    case 'hospital':
+      return [
+        { id: 'medcab', width: 1.0, depth: 0.5, height: 1.6, place: 'wall', chance: 1 },
+        { id: 'table', width: 1.5, depth: 0.85, height: 0.78, place: 'center', chance: 1 },
+      ];
+    default:
+      return [
+        { id: 'table', width: 1.5, depth: 0.9, height: 0.78, place: 'center', chance: 1 },
+        { id: 'crates', width: 1.0, depth: 0.8, height: 1.0, place: 'corner', chance: 1 },
+      ];
+  }
 }
 
 /** 正準系の敷地（変換後の原点対称敷地を逆写像した矩形） */
@@ -336,34 +366,42 @@ function compileLayout(ctx: CompileContext, rng: Rng, opts: CompileOptions): Mod
           { axis: 'z', c: R.x0, lo: R.z0, hi: R.z1, yaw: 270 },
         ];
         const existing: Opening[] = [...layout.openings.filter((o) => o.level === lv), ...windowsCanon.filter((w) => w.level === lv).map((w) => w.opening)];
-        let done = false;
-        for (const e of rng.shuffle(edges)) {
-          if (done) break;
-          let free: [number, number][] = [[e.lo, e.hi]];
-          for (const o of lvRects) {
-            if (o === R) continue;
-            const sh = sharedEdge(R, o);
-            if (sh && sh.axis === e.axis && Math.abs(sh.c - e.c) < EPS) free = subtractInterval(free, sh.lo, sh.hi);
+        const area = rectArea(R);
+        const maxWindows = area >= 45 ? 3 : area >= 22 ? 2 : 1;
+        let placedWin = 0;
+        for (let pass = 0; pass < maxWindows && placedWin < maxWindows; pass++) {
+          let placedThisPass = false;
+          for (const e of rng.shuffle(edges)) {
+            if (placedWin >= maxWindows) break;
+            let free: [number, number][] = [[e.lo, e.hi]];
+            for (const o of lvRects) {
+              if (o === R) continue;
+              const sh = sharedEdge(R, o);
+              if (sh && sh.axis === e.axis && Math.abs(sh.c - e.c) < EPS) free = subtractInterval(free, sh.lo, sh.hi);
+            }
+            for (const [lo, hi] of rng.shuffle(free)) {
+              const maxW = floorTo(hi - lo - t - 2 * tpl.window.minMargin, s);
+              if (maxW < tpl.window.width.min - EPS) continue;
+              const width = round3(Math.min(maxW, Math.max(tpl.window.width.min, rng.inRange(tpl.window.width))));
+              const center = pickOpeningCenter(rng, { axis: e.axis, c: e.c, lo, hi }, width, tpl.window.minMargin, t, lvRects, existing, s);
+              if (center === null) continue;
+              const opening: Opening = { axis: e.axis, c: e.c, center, width, window: { sill: tpl.window.sill, height: tpl.window.height } };
+              const p = openingPoint(opening);
+              const def: WindowDef = { x: p.x, z: p.z, yaw: e.yaw, width, height: tpl.window.height, sill: tpl.window.sill };
+              if (fy(lv) !== 0) def.y = round3(fy(lv));
+              windowsCanon.push({ def, opening, roomId: r.id, level: lv });
+              existing.push(opening);
+              // 室内側の大型遮蔽物禁止（外向き法線の逆側）
+              const half = width / 2 + tpl.window.minMargin;
+              const dep = tpl.window.keepOutDepth;
+              const inward = e.yaw === 0 || e.yaw === 90 ? [-dep, 0] : [0, dep];
+              grid.addKeepOut(openingStrip(opening, half, inward[0] as number, inward[1] as number), fy(lv));
+              placedWin++;
+              placedThisPass = true;
+              break;
+            }
           }
-          for (const [lo, hi] of rng.shuffle(free)) {
-            const maxW = floorTo(hi - lo - t - 2 * tpl.window.minMargin, s);
-            if (maxW < tpl.window.width.min - EPS) continue;
-            const width = round3(Math.min(maxW, Math.max(tpl.window.width.min, rng.inRange(tpl.window.width))));
-            const center = pickOpeningCenter(rng, { axis: e.axis, c: e.c, lo, hi }, width, tpl.window.minMargin, t, lvRects, existing, s);
-            if (center === null) continue;
-            const opening: Opening = { axis: e.axis, c: e.c, center, width, window: { sill: tpl.window.sill, height: tpl.window.height } };
-            const p = openingPoint(opening);
-            const def: WindowDef = { x: p.x, z: p.z, yaw: e.yaw, width, height: tpl.window.height, sill: tpl.window.sill };
-            if (fy(lv) !== 0) def.y = round3(fy(lv));
-            windowsCanon.push({ def, opening, roomId: r.id, level: lv });
-            // 室内側の大型遮蔽物禁止（外向き法線の逆側）
-            const half = width / 2 + tpl.window.minMargin;
-            const dep = tpl.window.keepOutDepth;
-            const inward = e.yaw === 0 || e.yaw === 90 ? [-dep, 0] : [0, dep];
-            grid.addKeepOut(openingStrip(opening, half, inward[0] as number, inward[1] as number), fy(lv));
-            done = true;
-            break;
-          }
+          if (!placedThisPass) break;
         }
       }
     }
@@ -550,10 +588,34 @@ function compileLayout(ctx: CompileContext, rng: Rng, opts: CompileOptions): Mod
       if (r.coreId) continue;
       const interior = inset(r.rect, r.outdoor ? OUTDOOR_FURNITURE_INSET : t / 2 + INDOOR_FURNITURE_INSET);
       if (interior.x1 <= interior.x0 || interior.z1 <= interior.z0) continue;
-      for (const f of r.furniture) {
+      const furniture = remapFurnitureForMotif(r.furniture, ctx.motifId);
+      for (const f of furniture) {
         if (!rng.chance(f.chance)) continue;
         const n = rng.intInRange(f.count);
         for (let k = 0; k < n; k++) grid.placeFurniture(rng, f, interior, tpl.furnitureGap, tpl.wallClearance, MAX_FURNITURE_TRIES, r.floorY);
+      }
+    }
+    // 空き大部屋（廊下・階段・屋外を除く屋内室で >= 30m² かつ実効カバー 0 個）へのモチーフ適合カバー補填
+    const fallbackDefs = fallbackCoversForMotif(ctx.motifId);
+    for (const r of rooms) {
+      if (r.outdoor || r.coreId || r.category === 'corridor') continue;
+      if (rectArea(r.rect) < 30) continue;
+      const hasCover = grid.covers.some(
+        (c) =>
+          c.prop !== 'lamp' &&
+          Math.abs((c.y ?? 0) - r.floorY) < LAYER_Y_TOLERANCE &&
+          c.x >= r.rect.x0 &&
+          c.x <= r.rect.x1 &&
+          c.z >= r.rect.z0 &&
+          c.z <= r.rect.z1,
+      );
+      if (hasCover) continue;
+      const interior = inset(r.rect, t / 2 + INDOOR_FURNITURE_INSET);
+      if (interior.x1 <= interior.x0 || interior.z1 <= interior.z0) continue;
+      const count = rng.int(1, 2);
+      for (let k = 0; k < count; k++) {
+        const f = fallbackDefs[k % fallbackDefs.length]!;
+        grid.placeFurniture(rng, f, interior, tpl.furnitureGap, tpl.wallClearance, MAX_FURNITURE_TRIES, r.floorY);
       }
     }
   }
@@ -686,6 +748,7 @@ function compileLayout(ctx: CompileContext, rng: Rng, opts: CompileOptions): Mod
 interface SpawnRoom {
   room: PlacedRoom;
   it: Rect;
+  weight: number;
 }
 
 function placeEntities(ctx: CompileContext, rng: Rng, grid: PlacementGrid, opts: CompileOptions): EntityDef[] {
@@ -696,7 +759,20 @@ function placeEntities(ctx: CompileContext, rng: Rng, grid: PlacementGrid, opts:
   const spawn = layout.spawn;
   const dist3 = (x: number, y: number, z: number): number => Math.hypot(x - spawn.x, y - spawn.y, z - spawn.z);
   const eligible = (room: PlacedRoom): boolean => !room.outdoor && !room.coreId && room.category !== 'entry';
-  const toSpawnRoom = (room: PlacedRoom): SpawnRoom => ({ room, it: inset(room.rect, t / 2 + r + ENTITY_WALL_PAD) });
+  const roomById = new Map(layout.rooms.map((rm) => [rm.id, rm] as const));
+  const secondaryEntryRoomIds = new Set<string>();
+  for (const o of layout.openings) {
+    if (o.style !== 'exterior_door' || o.kind === 'front') continue;
+    for (const rid of [o.roomA, o.roomB]) {
+      const rm = roomById.get(rid);
+      if (rm && !rm.outdoor && rm.category !== 'entry') secondaryEntryRoomIds.add(rid);
+    }
+  }
+  const toSpawnRoom = (room: PlacedRoom): SpawnRoom => ({
+    room,
+    it: inset(room.rect, t / 2 + r + ENTITY_WALL_PAD),
+    weight: room.spawnWeight * (secondaryEntryRoomIds.has(room.id) ? 0.2 : 1),
+  });
   const candidates = layout.rooms.filter((x) => eligible(x) && x.spawnWeight > 0).map(toSpawnRoom).filter((c) => c.it.x1 > c.it.x0 && c.it.z1 > c.it.z0);
   // テンプレートの min/max ではなく、完成間取りの屋内面積から両モード共通の人数を取る。
   let indoorSq = 0;
@@ -762,17 +838,40 @@ function placeEntities(ctx: CompileContext, rng: Rng, grid: PlacementGrid, opts:
     }
     return null;
   };
-  const pickRoom = (exclude: Set<SpawnRoom>): SpawnRoom | undefined =>
+  const pickRoom = (exclude: Set<SpawnRoom>, forSuspect = false): SpawnRoom | undefined =>
     rng.weighted(
       candidates.filter((c) => !exclude.has(c)),
-      (c) => c.room.spawnWeight / (1 + (occupancy.get(c.room) ?? 0)),
+      (c) => (forSuspect ? c.weight : c.room.spawnWeight) / (1 + (occupancy.get(c.room) ?? 0)),
     );
   const suspectAt: { c: SpawnRoom; x: number; z: number }[] = [];
   if (!opts.bare) {
-    for (let i = 0; i < nSuspects; i++) {
+    // 各フロア（candidates がある階）に最低 1 名ずつ容疑者を配置する
+    for (const lv of rng.shuffle([...layout.levels])) {
+      if (suspectAt.length >= nSuspects) break;
+      const floorCands = candidates.filter((c) => c.room.level === lv);
+      if (floorCands.length === 0) continue;
+      const tried = new Set<SpawnRoom>();
+      while (tried.size < floorCands.length) {
+        const c = rng.weighted(
+          floorCands.filter((fc) => !tried.has(fc)),
+          (fc) => fc.weight / (1 + (occupancy.get(fc.room) ?? 0)),
+        );
+        if (!c) break;
+        tried.add(c);
+        const pos = tryIn(c);
+        if (!pos) continue;
+        const prof = pickProfile();
+        if (!prof) break;
+        entities.push(make('suspect', entities, pos.x, pos.z, c.room, prof));
+        occupancy.set(c.room, (occupancy.get(c.room) ?? 0) + 1);
+        suspectAt.push({ c, ...pos });
+        break;
+      }
+    }
+    for (let i = suspectAt.length; i < nSuspects; i++) {
       const tried = new Set<SpawnRoom>();
       for (let k = 0; k < candidates.length; k++) {
-        const c = pickRoom(tried);
+        const c = pickRoom(tried, true);
         if (!c) break;
         tried.add(c);
         const pos = tryIn(c);
@@ -1418,7 +1517,7 @@ function fallbackAccept(tpl: ModularGeneratorTemplate, profile: StoryProfileDef,
   return (layout) => {
     try {
       const frame = computeSiteFrame(layoutBounds(layout), layout.perimeterMargin, tpl.snap, 0, false);
-      compileLayout({ tpl, profile, layout, frame, doorLeafHeight, mapId: '__verify__', seed: 0 }, new Rng(FALLBACK_VERIFY_SEED), {
+      compileLayout({ tpl, profile, layout, frame, doorLeafHeight, mapId: '__verify__', seed: 0, motifId: 'residence' }, new Rng(FALLBACK_VERIFY_SEED), {
         fallback: true,
         bare: true,
         attemptsUsed: 1,
@@ -1449,7 +1548,7 @@ export function verifyFallbackFeasibility(tpl: ModularGeneratorTemplate, doorLea
     const layout = safeMinimalFor(tpl, profile, doorLeafHeight);
     // 変換後整合: 許可された変換（先頭の回転・反転あり）でも同じ構成がコンパイルできること
     const frame = computeSiteFrame(layoutBounds(layout), layout.perimeterMargin, tpl.snap, tpl.site.rotationsAllowed[0] ?? 0, tpl.site.mirrorAllowed);
-    compileLayout({ tpl, profile, layout, frame, doorLeafHeight, mapId: '__verify__', seed: 0 }, new Rng(FALLBACK_VERIFY_SEED), {
+    compileLayout({ tpl, profile, layout, frame, doorLeafHeight, mapId: '__verify__', seed: 0, motifId: 'residence' }, new Rng(FALLBACK_VERIFY_SEED), {
       fallback: true,
       bare: true,
       attemptsUsed: 1,
@@ -1474,7 +1573,8 @@ export function generateModularMapWithMeta(
   const normSeed = normalizeSeed(seed);
   // モチーフはシードから独立に決め、計画用の複製だけ部屋カテゴリの重みを偏らせる。
   // 最小構成の検証と最終フォールバックは元テンプレートのまま（寸法契約を変えない）。
-  const themed = withMotifBias(tpl, motifId !== undefined ? motifById(motifId) : motifFromSeed(normSeed));
+  const motif = motifId !== undefined ? motifById(motifId) : motifFromSeed(normSeed);
+  const themed = withMotifBias(tpl, motif);
   // 階層プロファイルと敷地変換は試行ループの前に 1 回だけ選ぶ（以後降格・変更しない）
   const sel = new Rng((normSeed ^ SELECTION_SEED_XOR) >>> 0);
   const profile = pickStoryProfile(themed, sel);
@@ -1490,6 +1590,7 @@ export function generateModularMapWithMeta(
       doorLeafHeight,
       mapId,
       seed: normSeed,
+      motifId: motif.id,
     });
     if (attempt < tpl.maxAttempts - 1) {
       try {
@@ -1537,9 +1638,10 @@ export function compileModularLayoutForTest(
   mirrorX: boolean,
   seed: number,
   doorLeafHeight: number,
+  motifId: MotifId = 'residence',
 ): ModularGenerationResult {
   const frame = computeSiteFrame(layoutBounds(layout), layout.perimeterMargin, tpl.snap, rot, mirrorX);
-  return compileLayout({ tpl, profile, layout, frame, doorLeafHeight, mapId: 'test', seed: normalizeSeed(seed) }, new Rng(normalizeSeed(seed)), {
+  return compileLayout({ tpl, profile, layout, frame, doorLeafHeight, mapId: 'test', seed: normalizeSeed(seed), motifId }, new Rng(normalizeSeed(seed)), {
     fallback: false,
     bare: false,
     attemptsUsed: 1,

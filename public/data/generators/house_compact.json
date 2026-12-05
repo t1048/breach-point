@@ -4,7 +4,7 @@
   "name": "小規模住宅（ランダム間取り）",
   "summaries": [
     "郊外のコンパクトな一戸建てに強盗犯が立てこもり中。屋外アプローチから突入し、玄関・廊下・各室を確実にクリアリングせよ。",
-    "通報を受け現場急行した住宅事案。建物外の車道から接近し、外窓と扉の死角、階段の上下に注意しながら制圧せよ。"
+    "数時間にわたり包囲が続く住宅の立てこもり事案。建物外の車道から突入し、外窓と扉の死角、階段の上下に注意しながら制圧せよ。"
   ],
   "wallThickness": 0.22,
   "slabThickness": 0.2,
@@ -102,7 +102,7 @@
     "loopCount1F": { "min": 1, "max": 2 },
     "loopCountOther": { "min": 0, "max": 1 },
     "extraDoorChance": 0.25,
-    "secondaryExteriorDoorChance": 0.5,
+    "secondaryExteriorDoorChance": 0.9,
     "maxExteriorDoors": 3
   },
   "door": {

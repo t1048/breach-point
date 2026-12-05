@@ -44,7 +44,10 @@ function setup(allyCount = 3) {
       const x = stair.approachLow.x - ux * back - uz * side;
       const z = stair.approachLow.z - uz * back + ux * side;
       if (blockedAt(probe.colliders, x, z, 0.35, 0)) continue;
-      if (spots.some((p) => Math.hypot(p.x - x, p.z - z) < 0.7)) continue;
+      if (!map.rooms.some((r) => !r.outdoor && Math.abs((r.floorY ?? 0)) < 0.5
+        && x >= r.x - r.width / 2 + 0.25 && x <= r.x + r.width / 2 - 0.25
+        && z >= r.z - r.depth / 2 + 0.25 && z <= r.z + r.depth / 2 - 0.25)) continue;
+      if (spots.some((p) => Math.hypot(p.x - x, p.z - z) < 0.65)) continue;
       spots.push({ x, z });
     }
   }

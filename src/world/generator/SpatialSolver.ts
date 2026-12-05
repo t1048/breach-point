@@ -45,7 +45,7 @@ import type { Rng } from './Rng';
  */
 
 export type RoomCategory = ModuleCategory | 'front_approach';
-export type OpeningKind = 'front' | 'tree' | 'internal' | 'loop';
+export type OpeningKind = 'front' | 'tree' | 'internal' | 'loop' | 'exterior';
 
 /** 方向（単位の基本ベクトル） */
 export interface Dir2 {
@@ -94,23 +94,15 @@ export interface PlacedOpening extends Opening {
   double?: boolean;
 }
 
-const DOUBLE_DOOR_MODULE_IDS = new Set([
-  'genkan',
-  'security_lobby',
-  'foyer',
-  'ldk',
-  'living',
-  'reception_hall',
-  'grand_hall',
-  'conference',
-  'ambassador_office',
-  'consular',
-]);
+const SHARED_LARGE_MODULE_IDS = new Set(['grand_hall', 'reception_hall', 'security_lobby', 'foyer']);
+const SHARED_LARGE_CATEGORIES = new Set<RoomCategory>(['entry', 'living_hub']);
+const GARAGE_EXTERIOR_MODULE_IDS = new Set(['garage', 'motor_pool']);
+const BEDROOM_MODULE_IDS = new Set(['bedroom', 'vip_suite']);
 
-const DOUBLE_DOOR_CATEGORIES = new Set<RoomCategory>(['entry', 'living_hub']);
-
-/** 両開きドアを優先適用する大型室の最小面積(m²) */
-const DOUBLE_DOOR_MIN_ROOM_AREA = 48;
+/** 寝室系（bedroom / vip_suite）または private 指定室かを判定する（通過動線化抑止用）。 */
+export function isPrivateOrBedroom(r: { private: boolean; moduleDefId: string }): boolean {
+  return r.private || BEDROOM_MODULE_IDS.has(r.moduleDefId);
+}
 
 type DoorConfigWithDouble = ModularGeneratorTemplate['door'] & { doubleWidth?: number };
 
@@ -120,15 +112,18 @@ export function templateDoubleDoorWidth(tpl: ModularGeneratorTemplate): number |
   return typeof w === 'number' && Number.isFinite(w) && w > tpl.door.width + EPS ? w : undefined;
 }
 
-/** 玄関・大型共有室などの主要開口で両開きドアを優先するべきか判定する。 */
+const isSharedLargeSpace = (r: PlacedRoom): boolean =>
+  !r.private && r.coreId === undefined && (SHARED_LARGE_CATEGORIES.has(r.category) || SHARED_LARGE_MODULE_IDS.has(r.moduleDefId));
+
+/** 玄関・共有大空間・ガレージ外部搬入口などの主要開口のみ両開きドアを優先する。 */
 export function shouldPreferDoubleDoor(ra: PlacedRoom, rb: PlacedRoom, style: ModularEdgeStyle, kind: OpeningKind): boolean {
   if (style === 'arch') return false;
   if (kind === 'front') return true;
   if (ra.private || rb.private || ra.coreId !== undefined || rb.coreId !== undefined) return false;
-  if (DOUBLE_DOOR_MODULE_IDS.has(ra.moduleDefId) || DOUBLE_DOOR_MODULE_IDS.has(rb.moduleDefId)) return true;
-  if (DOUBLE_DOOR_CATEGORIES.has(ra.category) || DOUBLE_DOOR_CATEGORIES.has(rb.category)) return true;
-  if (!ra.outdoor && rectArea(ra.rect) >= DOUBLE_DOOR_MIN_ROOM_AREA) return true;
-  if (!rb.outdoor && rectArea(rb.rect) >= DOUBLE_DOOR_MIN_ROOM_AREA) return true;
+  if (isSharedLargeSpace(ra) && isSharedLargeSpace(rb)) return true;
+  if (style === 'exterior_door' && (GARAGE_EXTERIOR_MODULE_IDS.has(ra.moduleDefId) || GARAGE_EXTERIOR_MODULE_IDS.has(rb.moduleDefId))) {
+    return true;
+  }
   return false;
 }
 
@@ -248,6 +243,13 @@ export function hasNarrowGap(a: Rect, b: Rect, minGap: number): boolean {
   if (dx > EPS && dz < -EPS) return dx < minGap - EPS;
   if (dz > EPS && dx < -EPS) return dz < minGap - EPS;
   return false;
+}
+
+/** 2 矩形間の最短ユークリッド距離(m)。重なりまたは接触時は 0。 */
+function rectDist(a: Rect, b: Rect): number {
+  const dx = Math.max(0, a.x0 - b.x1, b.x0 - a.x1);
+  const dz = Math.max(0, a.z0 - b.z1, b.z0 - a.z1);
+  return Math.hypot(dx, dz);
 }
 
 /** r が cover（矩形和集合）に完全に含まれるか */
@@ -586,7 +588,7 @@ export function solveSpatialLayout(tpl: ModularGeneratorTemplate, plan: Building
    * 親の 4 辺に接着する候補を作って評価する。寸法の選択肢（抽選寸法・90° 回し・最小寸法・最小の 90° 回し）ごとに
    * 評価数を MAX_PLACEMENT_CANDIDATES_PER_MODULE / 選択肢数 で割り当て、整列位置（親の端・中央・既存室の辺）を先に評価する。
    */
-  const placeGlued = (m: PlannedModule, parent: Shape, style: PlannedEdgeStyle): Rect | null => {
+  const placeGlued = (m: PlannedModule, parent: Shape, style: PlannedEdgeStyle, minCoreSep = 0): Rect | null => {
     const P = parent.rect;
     const need = needLen(style);
     const options: { w: number; d: number }[] = [];
@@ -624,6 +626,7 @@ export function solveSpatialLayout(tpl: ModularGeneratorTemplate, plan: Building
       rng.shuffle(general);
       let best: Rect | null = null;
       let bestScore = Infinity;
+      const separateCores = m.level === 0 && m.coreIndex !== undefined && coreRect.size > 0;
       for (const c of [...special, ...general].slice(0, budget)) {
         if (!validCandidate(m, c, parent, style)) continue;
         const contact = contactLen(c, m.level);
@@ -632,6 +635,12 @@ export function solveSpatialLayout(tpl: ModularGeneratorTemplate, plan: Building
           const b = bbox([...levelRects(0), c]) as Rect;
           score = (rectArea(b) * (1 + 0.3 * rng.next())) / (1 + 0.1 * contact);
           if (orthogonalContactWithPlaced(c, m.level)) score *= 0.85;
+          if (separateCores) {
+            let coreMinDist = Infinity;
+            for (const cr of coreRect.values()) coreMinDist = Math.min(coreMinDist, rectDist(c, cr));
+            if (minCoreSep > 0 && coreMinDist < minCoreSep - EPS) continue;
+            score = score / (1 + 0.25 * coreMinDist);
+          }
         } else {
           score = rng.next() / (1 + 0.1 * contact);
           // 2 コア時: 別のコア由来の部屋群に扉が置けるほど接する位置を強く優先（同階が島に分かれないように）
@@ -672,27 +681,53 @@ export function solveSpatialLayout(tpl: ModularGeneratorTemplate, plan: Building
       placed.set(m.id, { x0, z0: -d, x1: x0 + w, z1: 0 });
       continue;
     }
-    // 予定の親 → 同階の配置済みで規則上つなげる別の親（最大 MAX_REPARENT_TRIES 件）
-    const parents: { pm: PlannedModule; style: PlannedEdgeStyle }[] = [];
-    if (placed.has(m.parentId)) parents.push({ pm: modById.get(m.parentId) as PlannedModule, style: m.parentStyle });
-    const alts: { pm: PlannedModule; style: PlannedEdgeStyle }[] = [];
+    // 予定の親 → 同階の配置済みで規則上つなげる別の親（非 private・非寝室系を優先し、該当なし時のみフォールバック）
+    const primaryParents: { pm: PlannedModule; style: PlannedEdgeStyle }[] = [];
+    if (placed.has(m.parentId)) primaryParents.push({ pm: modById.get(m.parentId) as PlannedModule, style: m.parentStyle });
+    const nonBedAlts: { pm: PlannedModule; style: PlannedEdgeStyle }[] = [];
+    const bedAlts: { pm: PlannedModule; style: PlannedEdgeStyle }[] = [];
     for (const x of plan.modules) {
       if (x.id === m.parentId || x.level !== m.level || !placed.has(x.id) || x.def.private) continue;
       // 屋外は屋内室の付け替え先にしない（屋外経由でしか入れない屋内室を作らない）
       if (x.def.outdoor && !m.def.outdoor) continue;
       const r = rules.rule(x.category, m.category);
       if (!r || (r.style === 'exterior_door' && !x.def.outdoor && !m.def.outdoor)) continue;
-      alts.push({ pm: x, style: r.style });
+      if (isPrivateOrBedroom({ private: x.def.private, moduleDefId: x.def.id })) bedAlts.push({ pm: x, style: r.style });
+      else nonBedAlts.push({ pm: x, style: r.style });
     }
-    parents.push(...rng.shuffle(alts).slice(0, MAX_REPARENT_TRIES));
+    const separateCore = m.level === 0 && m.coreIndex !== undefined && coreRect.size > 0;
+    const orderAlts = (list: { pm: PlannedModule; style: PlannedEdgeStyle }[]) => {
+      const sh = rng.shuffle(list);
+      if (!separateCore) return sh.slice(0, MAX_REPARENT_TRIES);
+      sh.sort((a, b) => {
+        const ra = placed.get(a.pm.id) as Rect;
+        const rb = placed.get(b.pm.id) as Rect;
+        let da = Infinity;
+        let db = Infinity;
+        for (const cr of coreRect.values()) {
+          da = Math.min(da, rectDist(ra, cr));
+          db = Math.min(db, rectDist(rb, cr));
+        }
+        return db - da;
+      });
+      return sh;
+    };
+    const preferredParents = [...primaryParents, ...orderAlts(nonBedAlts)];
+    const fallbackParents = orderAlts(bedAlts);
     let R: Rect | null = null;
-    for (const { pm, style } of parents) {
-      const P = placed.get(pm.id) as Rect;
-      R = placeGlued(m, { rect: P, coreBlocked: coreBlockedOf(pm, P) }, style);
-      if (R) {
-        parentOf.set(m.id, { id: pm.id, style });
-        break;
+    for (const pool of fallbackParents.length > 0 ? [preferredParents, fallbackParents] : [preferredParents]) {
+      for (const minSep of separateCore ? [6.0, 0] : [0]) {
+        for (const { pm, style } of pool) {
+          const P = placed.get(pm.id) as Rect;
+          R = placeGlued(m, { rect: P, coreBlocked: coreBlockedOf(pm, P) }, style, minSep);
+          if (R) {
+            parentOf.set(m.id, { id: pm.id, style });
+            break;
+          }
+        }
+        if (R) break;
       }
+      if (R) break;
     }
     if (!R) {
       drop(m, placed.has(m.parentId) ? '辺接着の候補がありません' : '親モジュールが配置できませんでした');
@@ -982,12 +1017,13 @@ export function solveSpatialLayout(tpl: ModularGeneratorTemplate, plan: Building
   if (exteriorDoors > tpl.circulation.maxExteriorDoors) throw new RetryGeneration(`屋外扉 ${exteriorDoors} 枚が上限を超えます`);
 
   // 階段コアの行き止まり解消: 各階のコア室が開口を 1 つも持たない（2 コア時の 2F・B1 で木の子が付かなかった）ときは、
-  // 同階の隣接室（private・アプローチ以外、規則あり）へ常時解錠の開口を足す。置けなければ作り直す
+  // 同階の隣接室（非 private・非寝室系を優先し、不可時のみ寝室系へフォールバック）へ常時解錠の開口を足す。置けなければ作り直す
   for (const r of rooms) {
     if (!r.coreId || openings.some((o) => o.roomA === r.id || o.roomB === r.id)) continue;
-    const nbrs = rooms.filter((o) => o !== r && o.level === r.level && !o.private && o.category !== 'front_approach');
+    const allNbrs = rng.shuffle(rooms.filter((o) => o !== r && o.level === r.level && !o.private && o.category !== 'front_approach'));
+    const orderedNbrs = [...allNbrs.filter((o) => !isPrivateOrBedroom(o)), ...allNbrs.filter((o) => isPrivateOrBedroom(o))];
     let ok = false;
-    for (const o of rng.shuffle(nbrs)) {
+    for (const o of orderedNbrs) {
       const rule = rules.rule(r.category as ModuleCategory, o.category as ModuleCategory);
       if (!rule || (rule.style === 'exterior_door' && !r.outdoor && !o.outdoor)) continue;
       if (rule.style === 'exterior_door' && exteriorDoors >= tpl.circulation.maxExteriorDoors) continue;
@@ -999,13 +1035,13 @@ export function solveSpatialLayout(tpl: ModularGeneratorTemplate, plan: Building
     if (!ok) throw new RetryGeneration(`${r.id}: 階段コアに同階の開口を置けません（行き止まり）`);
   }
 
-  // 閉路（自然接触ペア。private・アプローチは除外）
+  // 閉路（自然接触ペア。private・寝室系・アプローチは除外）
   const loopsAdded: { level: StoryLevel; count: number }[] = [];
   for (const lv of plan.levels) {
     const budget = lv === 0 ? plan.loopBudget1F : plan.loopBudgetOther;
     let added = 0;
     if (budget > 0) {
-      const lvRooms = rooms.filter((r) => r.level === lv && !r.private && r.category !== 'front_approach');
+      const lvRooms = rooms.filter((r) => r.level === lv && !isPrivateOrBedroom(r) && r.category !== 'front_approach');
       const cands: { a: PlacedRoom; b: PlacedRoom; style: ModularEdgeStyle; weight: number }[] = [];
       for (let i = 0; i < lvRooms.length; i++) {
         for (let j = i + 1; j < lvRooms.length; j++) {
@@ -1038,7 +1074,7 @@ export function solveSpatialLayout(tpl: ModularGeneratorTemplate, plan: Building
   // 開口を足して 1 つの連結成分にする（同階が連結すれば 2 本の階段を介した上下階の周回路にもなる）。
   // 繋がらなければ作り直す
   const componentCount = (rs: readonly PlacedRoom[]): number => new Set(levelComponents(rs, openings).values()).size;
-  /** 接触している島どうしに開口を足す。段階: 0 = 規則あり・private 除外 / 1 = private 含む / 2 = 規則未定義でも禁止でなければ通常扉 */
+  /** 接触している島どうしに開口を足す。段階: 0 = 規則あり・private/寝室系除外 / 1 = private/寝室系含む / 2 = 規則未定義でも禁止でなければ通常扉 */
   const connectByContacts = (lvRooms: readonly PlacedRoom[]): void => {
     for (const stage of [0, 1, 2]) {
       if (componentCount(lvRooms) <= 1) return;
@@ -1047,7 +1083,7 @@ export function solveSpatialLayout(tpl: ModularGeneratorTemplate, plan: Building
         for (let j = i + 1; j < lvRooms.length; j++) {
           const a = lvRooms[i] as PlacedRoom;
           const b = lvRooms[j] as PlacedRoom;
-          if (stage === 0 && (a.private || b.private)) continue;
+          if (stage === 0 && (isPrivateOrBedroom(a) || isPrivateOrBedroom(b))) continue;
           const conn = bridgeStyle(a, b, stage === 2);
           if (!conn) continue;
           if (maxUsable(shapeOf(a), shapeOf(b)) < needLen(conn.style) - EPS) continue;
@@ -1175,6 +1211,240 @@ export function solveSpatialLayout(tpl: ModularGeneratorTemplate, plan: Building
     }
     if (componentCount(lvRooms) > 1) {
       throw new RetryGeneration(`${levelLabel(lv)}: 同じ階の屋内室が屋外を経由しないと連結できません`);
+    }
+  }
+
+  // ---- 5b-2) 行き止まり廊下（degree 1 の非コア corridor）の解消
+  const roomOpenings = (rid: string): PlacedOpening[] => openings.filter((o) => o.roomA === rid || o.roomB === rid);
+  const pickCorridorReplacement = (lv: StoryLevel) => {
+    const generalPool = tpl.modules.filter(
+      (d) => !d.outdoor && !d.private && d.category !== 'corridor' && d.category !== 'entry' && d.category !== 'stair_core' && d.allowedLevels.includes(lv),
+    );
+    const preferred = generalPool.filter((d) => d.id === 'study' || d.id === 'archives' || d.id === 'storage' || d.category === 'study_office');
+    const pool = preferred.length > 0 ? preferred : generalPool;
+    const positive = pool.filter((d) => d.weight > 0);
+    return (positive.length > 0 ? rng.weighted(positive, (d) => d.weight) : rng.pick(pool)) ?? tpl.modules.find((d) => d.id === tpl.fallbackModuleId);
+  };
+  for (const r of rooms) {
+    if (r.outdoor || r.coreId !== undefined || r.category !== 'corridor') continue;
+    if (roomOpenings(r.id).length !== 1) continue;
+    const nbrs = rng.shuffle(
+      rooms.filter(
+        (nbr) =>
+          nbr !== r &&
+          nbr.level === r.level &&
+          !isPrivateOrBedroom(nbr) &&
+          !nbr.outdoor &&
+          nbr.category !== 'front_approach' &&
+          !connected.has(pairKey(r.id, nbr.id)) &&
+          !rules.isForbidden(r.category as ModuleCategory, nbr.category as ModuleCategory) &&
+          maxUsable(shapeOf(r), shapeOf(nbr)) >= needLen('door') - EPS,
+      ),
+    );
+    let bridged = false;
+    for (const nbr of nbrs) {
+      if (tryOpenAs(r, nbr, 'door', 'loop', nbr.coreId !== undefined)) {
+        const la = loopsAdded.find((x) => x.level === r.level);
+        if (la) la.count++;
+        bridged = true;
+        break;
+      }
+    }
+    if (bridged) continue;
+    const rep = pickCorridorReplacement(r.level);
+    if (!rep) continue;
+    const oldId = r.id;
+    let seq = 0;
+    while (roomById.has(`${rep.id}_${levelLabel(r.level)}_${seq}`)) seq++;
+    const newId = `${rep.id}_${levelLabel(r.level)}_${seq}`;
+    roomById.delete(oldId);
+    r.id = newId;
+    r.moduleDefId = rep.id;
+    r.name = rep.name;
+    r.category = rep.category;
+    r.private = rep.private;
+    r.spawnWeight = rep.spawnWeight;
+    r.furniture = rep.furniture;
+    if (rep.floorMaterial !== undefined) r.floorMaterial = rep.floorMaterial;
+    else delete r.floorMaterial;
+    roomById.set(newId, r);
+    for (const o of openings) {
+      if (o.roomA === oldId) o.roomA = newId;
+      if (o.roomB === oldId) o.roomB = newId;
+    }
+    const onlyOp = roomOpenings(newId)[0];
+    if (onlyOp && onlyOp.style === 'arch') {
+      const otherId = onlyOp.roomA === newId ? onlyOp.roomB : onlyOp.roomA;
+      const other = roomById.get(otherId);
+      if (other) {
+        const idx = openings.indexOf(onlyOp);
+        openings.splice(idx, 1);
+        if (!tryOpenAs(r, other, 'door', onlyOp.kind, onlyOp.alwaysUnlocked)) {
+          openings.splice(idx, 0, onlyOp);
+        }
+      }
+    }
+  }
+
+  // ---- 5b-3) 第 2 突入口（外周サービス口）の追加（1F の外部ドアが 1 枚以下かつ確率成立時・ベストエフォート）
+  const exterior1FCount = openings.filter((o) => o.level === 0 && o.style === 'exterior_door').length;
+  if (exterior1FCount <= 1 && exteriorDoors < tpl.circulation.maxExteriorDoors && rng.chance(tpl.circulation.secondaryExteriorDoorChance)) {
+    const rooms1F = rooms.filter((rm) => rm.level === 0);
+    const rects1F = rooms1F.map((rm) => rm.rect);
+    const b1 = bbox(rects1F);
+    if (b1) {
+      const secondaryPriority = (rm: PlacedRoom): number => {
+        if (rm.level !== 0 || rm.outdoor || rm.private || rm.coreId !== undefined || rm.category === 'entry') return 99;
+        if (rm.category === 'garage') return 0;
+        if (rm.moduleDefId === 'classic_kitchen' || rm.id.endsWith('_kitchen')) return 1;
+        if (rm.category === 'corridor') return 2;
+        if (rm.category === 'living_hub') return 3;
+        if (rm.category === 'study_office') return 4;
+        return 99;
+      };
+      const candsByTier = new Map<number, PlacedRoom[]>();
+      for (const rm of rooms1F) {
+        const pr = secondaryPriority(rm);
+        if (pr >= 99) continue;
+        const arr = candsByTier.get(pr) ?? [];
+        arr.push(rm);
+        candsByTier.set(pr, arr);
+      }
+      const orderedCands: PlacedRoom[] = [];
+      for (const tier of [0, 1, 2, 3, 4]) {
+        const list = candsByTier.get(tier);
+        if (list) orderedCands.push(...rng.shuffle(list));
+      }
+      const existing1F = openings.filter((o) => o.level === 0);
+      const canReachExterior = (px: number, pz: number, nx: number, nz: number, width: number): boolean => {
+        const halfW = width / 2;
+        const strip: Rect =
+          nx !== 0
+            ? {
+                x0: nx > 0 ? px + 0.05 : px - 2.05,
+                x1: nx > 0 ? px + 2.05 : px - 0.05,
+                z0: pz - halfW,
+                z1: pz + halfW,
+              }
+            : {
+                x0: px - halfW,
+                x1: px + halfW,
+                z0: nz > 0 ? pz + 0.05 : pz - 2.05,
+                z1: nz > 0 ? pz + 2.05 : pz - 0.05,
+              };
+        if (rects1F.some((r1) => rectsOverlap(strip, r1))) return false;
+        const qx = px + 2.0 * nx;
+        const qz = pz + 2.0 * nz;
+        const outOfBounds = (x: number, z: number): boolean =>
+          x < b1.x0 - 0.5 || x > b1.x1 + 0.5 || z < b1.z0 - 0.5 || z > b1.z1 + 0.5;
+        if (outOfBounds(qx, qz)) return true;
+        const blockedByRoom = (x: number, z: number): boolean =>
+          rects1F.some((r1) => x >= r1.x0 - 0.25 && x <= r1.x1 + 0.25 && z >= r1.z0 - 0.25 && z <= r1.z1 + 0.25);
+        if (blockedByRoom(qx, qz)) return false;
+        const step = 0.5;
+        const sx = Math.round(qx / step);
+        const sz = Math.round(qz / step);
+        const key = (ix: number, iz: number): number => (ix + 2048) * 4096 + (iz + 2048);
+        const visited = new Set<number>([key(sx, sz)]);
+        const queue: [number, number][] = [[sx, sz]];
+        let head = 0;
+        const dirs: readonly [number, number][] = [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ];
+        while (head < queue.length && visited.size < 16000) {
+          const [ix, iz] = queue[head++]!;
+          for (const [dx, dz] of dirs) {
+            const nxIdx = ix + dx;
+            const nzIdx = iz + dz;
+            const k = key(nxIdx, nzIdx);
+            if (visited.has(k)) continue;
+            const wx = nxIdx * step;
+            const wz = nzIdx * step;
+            if (outOfBounds(wx, wz)) return true;
+            if (blockedByRoom(wx, wz)) continue;
+            visited.add(k);
+            queue.push([nxIdx, nzIdx]);
+          }
+        }
+        return false;
+      };
+      const exteriorStub: PlacedRoom = {
+        id: 'exterior',
+        moduleId: 'exterior',
+        moduleDefId: 'exterior',
+        name: 'exterior',
+        category: 'front_approach',
+        level: 0,
+        floorY: 0,
+        rect: { x0: 0, z0: 0, x1: 0, z1: 0 },
+        outdoor: true,
+        private: false,
+        roofStyle: 'open_sky',
+        doubleHeight: false,
+        spawnWeight: 0,
+        furniture: [],
+        isSubRoom: false,
+        exteriorRequirement: 'any_exterior',
+      };
+      let addedExterior = false;
+      for (const r of orderedCands) {
+        if (addedExterior) break;
+        const R = r.rect;
+        const edges: { axis: 'x' | 'z'; c: number; lo: number; hi: number; nx: number; nz: number }[] = [
+          { axis: 'x', c: R.z0, lo: R.x0, hi: R.x1, nx: 0, nz: -1 },
+          { axis: 'x', c: R.z1, lo: R.x0, hi: R.x1, nx: 0, nz: 1 },
+          { axis: 'z', c: R.x0, lo: R.z0, hi: R.z1, nx: -1, nz: 0 },
+          { axis: 'z', c: R.x1, lo: R.z0, hi: R.z1, nx: 1, nz: 0 },
+        ];
+        const preferDouble = doubleWidth !== undefined && shouldPreferDoubleDoor(r, exteriorStub, 'exterior_door', 'exterior');
+        for (const e of rng.shuffle(edges)) {
+          if (addedExterior) break;
+          let free: [number, number][] = [[e.lo, e.hi]];
+          for (const other of rooms1F) {
+            if (other === r) continue;
+            const sh = sharedEdge(R, other.rect);
+            if (sh && sh.axis === e.axis && Math.abs(sh.c - e.c) < EPS) free = subtractInterval(free, sh.lo, sh.hi);
+          }
+          for (const [lo, hi] of rng.shuffle(free)) {
+            if (hi - lo < doorPassMin - EPS) continue;
+            const widthChoices: { w: number; dbl: boolean }[] = [];
+            if (preferDouble && doubleWidth !== undefined && hi - lo >= doublePassMin - EPS) {
+              widthChoices.push({ w: doubleWidth, dbl: true });
+            }
+            widthChoices.push({ w: tpl.door.width, dbl: false });
+            for (const { w: candW, dbl } of widthChoices) {
+              const center = pickOpeningCenter(rng, { axis: e.axis, c: e.c, lo, hi }, candW, tpl.door.margin, t, rects1F, existing1F, s);
+              if (center === null) continue;
+              const px = e.axis === 'x' ? center : e.c;
+              const pz = e.axis === 'x' ? e.c : center;
+              if (!canReachExterior(px, pz, e.nx, e.nz, candW)) continue;
+              openings.push({
+                id: `op${openings.length}`,
+                level: 0,
+                floorY: 0,
+                roomA: r.id,
+                roomB: 'exterior',
+                style: 'exterior_door',
+                kind: 'exterior',
+                margin: tpl.door.margin,
+                alwaysUnlocked: false,
+                ...(dbl ? { double: true } : {}),
+                axis: e.axis,
+                c: e.c,
+                center,
+                width: candW,
+              });
+              exteriorDoors++;
+              addedExterior = true;
+              break;
+            }
+            if (addedExterior) break;
+          }
+        }
+      }
     }
   }
 

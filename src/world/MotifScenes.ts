@@ -390,8 +390,14 @@ function isToiletId(id: string): boolean {
   return /(bath|toilet|restroom|washroom|wash_|ensuite)/.test(id);
 }
 
-function pickToilet(rooms: readonly RoomDef[], hall: RoomDef | undefined): RoomDef | undefined {
-  const indoor = rooms.filter((r) => !r.outdoor && !r.id.includes('stair') && r !== hall);
+const TOILET_EXCLUDED_ID = /(genkan|security_lobby|foyer|entry|hall|corridor|core|approach|stair)/i;
+
+function isToiletCandidate(r: RoomDef, hall: RoomDef | undefined): boolean {
+  return !r.outdoor && r !== hall && !TOILET_EXCLUDED_ID.test(r.id);
+}
+
+function pickToilet(rooms: readonly RoomDef[], hall: RoomDef | undefined): RoomDef | null {
+  const indoor = rooms.filter((r) => isToiletCandidate(r, hall));
   const named = indoor.find((r) => isToiletId(r.id));
   if (named) return named;
   const candidates = indoor.filter((r) => {
@@ -400,7 +406,7 @@ function pickToilet(rooms: readonly RoomDef[], hall: RoomDef | undefined): RoomD
     return short >= 2.2 && long <= 8.5 && r.width * r.depth >= 6 && r.width * r.depth <= 40;
   });
   candidates.sort((a, b) => a.width * a.depth - b.width * b.depth);
-  return candidates[0];
+  return candidates[0] ?? null;
 }
 
 function doorSide(room: RoomDef, doors: readonly DoorDef[]): 'n' | 's' | 'e' | 'w' {
@@ -502,21 +508,22 @@ function pickHall(rooms: readonly RoomDef[], doors: readonly DoorDef[]): RoomDef
   return best;
 }
 
-/** 民家では浴室をトイレに書き換えず、物置や書斎など生活の間以外を選ぶ。 */
-function pickHouseToilet(rooms: readonly RoomDef[], hall: RoomDef | undefined): RoomDef | undefined {
-  const indoor = rooms.filter((r) => !r.outdoor && r !== hall && !r.id.includes('stair') && !r.id.startsWith('core'));
+/** 民家では寝室・リビングを候補から除外し、物置・書斎・浴室などからトイレを選ぶ。 */
+function pickHouseToilet(rooms: readonly RoomDef[], hall: RoomDef | undefined): RoomDef | null {
+  const indoor = rooms.filter(
+    (r) => isToiletCandidate(r, hall) && !/(bedroom|ldk|living|\bbed)/i.test(r.id),
+  );
   const rank = (r: RoomDef): number => {
-    if (/bath/.test(r.id)) return 80;
-    if (/bedroom|ldk|living/.test(r.id)) return 40;
-    if (/storage|garage|closet|kitchen/.test(r.id)) return 0;
-    return 12;
+    if (/storage|closet|study/.test(r.id)) return 0;
+    if (/garage|kitchen|cellar|utility/.test(r.id)) return 10;
+    if (/bath|ensuite/.test(r.id)) return 30;
+    return 20;
   };
-  const candidates = indoor.filter((r) => rank(r) < 40 && r.width * r.depth < 22);
+  const candidates = indoor.filter((r) => rank(r) < 30 && r.width * r.depth < 22);
   candidates.sort((a, b) => rank(a) - rank(b) || a.width * a.depth - b.width * b.depth);
   if (candidates[0]) return candidates[0];
-  const fallback = indoor.filter((r) => rank(r) < 80);
-  fallback.sort((a, b) => a.width * a.depth - b.width * b.depth);
-  return fallback[0];
+  const fallback = [...indoor].sort((a, b) => rank(a) - rank(b) || a.width * a.depth - b.width * b.depth);
+  return fallback[0] ?? null;
 }
 
 function placeColumns(covers: BoxDef[], map: GeneratedMapRaw, room: RoomDef, prop: 'column' | 'post' = 'column'): void {
@@ -832,6 +839,19 @@ function overlap(a: Rect, b: Rect): Rect | null {
   return r.x1 - r.x0 > 0.2 && r.z1 - r.z0 > 0.2 ? r : null;
 }
 
+function renumberDuplicateRoomNames(rooms: RoomDef[]): void {
+  const bases = rooms.map((r) => r.name.replace(/\d+$/, '') || r.name);
+  const totals = new Map<string, number>();
+  for (const base of bases) totals.set(base, (totals.get(base) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  for (let i = 0; i < rooms.length; i++) {
+    const base = bases[i]!;
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    rooms[i]!.name = (totals.get(base) ?? 0) > 1 ? `${base}${n}` : base;
+  }
+}
+
 export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
   // 民家は生成器の自然な部屋名と家具のまま。階段・壁・扉のコリジョンは生成器側が既に持つ。
   if (!map.motif || map.motif === 'residence' || map.seed === undefined) return map;
@@ -886,7 +906,7 @@ export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
     placeSpec(covers, map, hall, { prop: 'low_table', width: 1.2, depth: 0.72, height: 0.35, place: 'center' }, rng, 2);
   }
   if (motif.id === 'japanese_house' && floors) {
-    for (const room of rooms) if (room.outdoor) retile(floors, room, 'wood');
+    for (const room of rooms) if (room.outdoor && roleOf(room.id) === 'outdoor') retile(floors, room, 'wood');
   }
 
   const placeFallback = (prop: string, candidates: readonly RoomDef[], spec: Spec): void => {
@@ -922,6 +942,7 @@ export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
   }
 
   if (floors && hall) carveAtrium(rooms, floors, covers, map, hall);
+  renumberDuplicateRoomNames(rooms);
 
   return {
     ...map,

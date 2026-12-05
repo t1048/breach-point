@@ -1,4 +1,4 @@
-import type { MapData, RoomDef } from '../../src/core/types';
+import type { DoorDef, MapData, RoomDef, StairDef } from '../../src/core/types';
 import { collectFloorLevels } from '../../src/ui/Minimap';
 import { detectMapArchOpenings } from '../../src/world/archOpenings';
 import type { MapReviewIssue, MapReviewStats } from './types';
@@ -7,6 +7,22 @@ const DEG2RAD = Math.PI / 180;
 const FLOOR_TOLERANCE_M = 1.5;
 const ROOM_ACCESS_MARGIN_M = 1.2;
 const SPAWN_ROOM_PAD_M = 0.1;
+const DOOR_TOUCH_MARGIN_M = 0.45;
+const STAIR_CORE_MIN_DIST_M = 4.0;
+const LARGE_ROOM_MIN_AREA_M2 = 30;
+const EFFECTIVE_COVER_MIN_HEIGHT_M = 0.5;
+const PRIVATE_ROOM_RE = /(bedroom|bathroom|restroom|closet|ensuite)/i;
+const CORRIDOR_HALL_RE = /(corridor|hall(?:_|\b)|hallway|grand_hall)/i;
+const FACILITY_MOTIFS = new Set(['hospital', 'bank', 'office', 'warehouse', 'clubhouse', 'embassy']);
+const RESIDENTIAL_ONLY_PROPS = new Set([
+  'bed',
+  'bathtub',
+  'shoe_cabinet',
+  'tv_board',
+  'wardrobe',
+  'fridge',
+  'island',
+]);
 
 function round1(value: number): number {
   return Math.round(value * 10) / 10;
@@ -81,6 +97,134 @@ function isSpawnInAnyRoom(map: MapData): boolean {
 function isSpawnInFloorBounds(map: MapData): boolean {
   const sp = map.playerSpawn;
   return Math.abs(sp.x) <= map.floor.width / 2 && Math.abs(sp.z) <= map.floor.depth / 2;
+}
+
+function isInsideRoomXZ(room: RoomDef, x: number, z: number): boolean {
+  return Math.abs(x - room.x) <= room.width / 2 && Math.abs(z - room.z) <= room.depth / 2;
+}
+
+function findRoomAt(rooms: readonly RoomDef[], x: number, z: number, floorY: number, indoorOnly = false): RoomDef | undefined {
+  let best: RoomDef | undefined;
+  let bestArea = Infinity;
+  for (const r of rooms) {
+    if (indoorOnly && r.outdoor) continue;
+    if (Math.abs((r.floorY ?? 0) - floorY) >= 1.3) continue;
+    if (!isInsideRoomXZ(r, x, z)) continue;
+    const area = r.width * r.depth;
+    if (area < bestArea) {
+      bestArea = area;
+      best = r;
+    }
+  }
+  return best;
+}
+
+function splitDoorIdSides(
+  str: string,
+  roomMap: ReadonlyMap<string, RoomDef>,
+): { a: string; b: string; exactBoth: boolean } | null {
+  let bestExact: { a: string; b: string; score: number } | null = null;
+  let bestPartial: { a: string; b: string; score: number } | null = null;
+
+  for (let i = 1; i < str.length - 1; i++) {
+    if (str[i] !== '_') continue;
+    const a = str.slice(0, i);
+    const b = str.slice(i + 1);
+    const aKnown = a === 'exterior' || roomMap.has(a);
+    const bKnown = b === 'exterior' || roomMap.has(b);
+    if (aKnown && bKnown) {
+      const score = a.length + b.length;
+      if (!bestExact || score > bestExact.score) {
+        bestExact = { a, b, score };
+      }
+    } else if (roomMap.has(a) || roomMap.has(b)) {
+      const score = (roomMap.has(a) ? a.length : 0) + (roomMap.has(b) ? b.length : 0);
+      if (!bestPartial || score > bestPartial.score) {
+        bestPartial = { a, b, score };
+      }
+    }
+  }
+  if (bestExact) return { a: bestExact.a, b: bestExact.b, exactBoth: true };
+  if (bestPartial) return { a: bestPartial.a, b: bestPartial.b, exactBoth: false };
+  return null;
+}
+
+function parseDoorRoomPair(
+  door: DoorDef,
+  roomMap: ReadonlyMap<string, RoomDef>,
+): { a: string; b: string; exactBoth: boolean } | null {
+  if (!door.id.startsWith('door_')) return null;
+  const rest = door.id.slice('door_'.length);
+  const direct = splitDoorIdSides(rest, roomMap);
+  const stripped = rest.replace(/_\d+$/, '');
+  if (stripped !== rest) {
+    const fromStripped = splitDoorIdSides(stripped, roomMap);
+    if (fromStripped && (!direct || (!direct.exactBoth && fromStripped.exactBoth))) {
+      return fromStripped;
+    }
+  }
+  return direct;
+}
+
+function isExteriorDoor(
+  door: DoorDef,
+  rooms: readonly RoomDef[],
+  roomMap: ReadonlyMap<string, RoomDef>,
+): boolean {
+  const parsed = parseDoorRoomPair(door, roomMap);
+  if (parsed) {
+    const ra = roomMap.get(parsed.a);
+    const rb = roomMap.get(parsed.b);
+    if (ra && rb) {
+      return Boolean(ra.outdoor) !== Boolean(rb.outdoor);
+    }
+    if (ra && !ra.outdoor && (parsed.b === 'exterior' || !roomMap.has(parsed.b))) {
+      return true;
+    }
+    if (rb && !rb.outdoor && (parsed.a === 'exterior' || !roomMap.has(parsed.a))) {
+      return true;
+    }
+    return false;
+  }
+
+  const dy = door.y ?? 0;
+  const touching = rooms.filter(
+    (r) => Math.abs((r.floorY ?? 0) - dy) < FLOOR_TOLERANCE_M && distToRoomRect(r, door.x, door.z) <= DOOR_TOUCH_MARGIN_M,
+  );
+  const indoorCount = touching.filter((r) => !r.outdoor).length;
+  const outdoorCount = touching.filter((r) => r.outdoor === true).length;
+  if (indoorCount >= 1 && outdoorCount >= 1) return true;
+  if (indoorCount === 1 && outdoorCount === 0) return true;
+  return false;
+}
+
+function isRoomCoveredByStair(room: RoomDef, stairs: readonly StairDef[]): boolean {
+  const rfy = room.floorY ?? 0;
+  const rMinX = room.x - room.width / 2;
+  const rMaxX = room.x + room.width / 2;
+  const rMinZ = room.z - room.depth / 2;
+  const rMaxZ = room.z + room.depth / 2;
+
+  for (const st of stairs) {
+    const lowY = st.y ?? 0;
+    const highY = lowY + st.steps * st.rise;
+    if (rfy < lowY - 1.4 || rfy > highY + 1.4) continue;
+    const total = st.steps * st.run;
+    const yawRad = st.yaw * DEG2RAD;
+    const c = Math.abs(Math.cos(yawRad));
+    const s = Math.abs(Math.sin(yawRad));
+    const shx = (st.width * c + total * s) / 2;
+    const shz = (st.width * s + total * c) / 2;
+    if (
+      rMinX >= st.x - shx - 0.15 &&
+      rMaxX <= st.x + shx + 0.15 &&
+      rMinZ >= st.z - shz - 0.15 &&
+      rMaxZ <= st.z + shz + 0.15
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -190,6 +334,205 @@ export function analyzeGeneratedMap(map: MapData): { stats: MapReviewStats; issu
         message: `Indoor room "${room.id}" (${room.name}) on floor y=${roomFloorY} has no door, arch, or stair within ${ROOM_ACCESS_MARGIN_M}m.`,
         roomId: room.id,
         floorY: roomFloorY,
+      });
+    }
+  }
+
+  const roomMap = new Map(map.rooms.map((r) => [r.id, r]));
+
+  // 1. SINGLE_ENTRY_POINT
+  if (roomCount > 0) {
+    let exteriorDoorCount = 0;
+    for (const door of map.doors) {
+      if (isExteriorDoor(door, map.rooms, roomMap)) {
+        exteriorDoorCount++;
+      }
+    }
+    if (exteriorDoorCount === 1) {
+      issues.push({
+        severity: 'warning',
+        code: 'SINGLE_ENTRY_POINT',
+        message: 'Building has only 1 exterior entry door.',
+      });
+    }
+  }
+
+  // 2. EMPTY_FLOOR_NO_SUSPECTS
+  const stairs = map.stairs ?? [];
+  for (const fy of floorLevels) {
+    const floorRooms = map.rooms.filter(
+      (r) =>
+        !r.outdoor &&
+        !r.id.startsWith('core') &&
+        Math.abs((r.floorY ?? 0) - fy) < 1.3 &&
+        !isRoomCoveredByStair(r, stairs),
+    );
+    if (floorRooms.length === 0) continue;
+    const suspectsOnFloor = map.entities.filter(
+      (e) => e.type === 'suspect' && Math.abs((e.y ?? 0) - fy) < 1.3,
+    ).length;
+    if (suspectsOnFloor === 0) {
+      issues.push({
+        severity: 'warning',
+        code: 'EMPTY_FLOOR_NO_SUSPECTS',
+        message: `Floor y=${fy} has ${floorRooms.length} indoor room(s) but 0 suspects.`,
+        floorY: fy,
+      });
+    }
+  }
+
+  // 3. ADJACENT_STAIR_CORES
+  const coreRooms = map.rooms.filter((r) => r.id.startsWith('core'));
+  for (let i = 0; i < coreRooms.length; i++) {
+    const a = coreRooms[i]!;
+    const aFloorY = a.floorY ?? 0;
+    for (let j = i + 1; j < coreRooms.length; j++) {
+      const b = coreRooms[j]!;
+      const bFloorY = b.floorY ?? 0;
+      if (Math.abs(aFloorY - bFloorY) >= 1.3) continue;
+      const dx = Math.max(0, Math.abs(a.x - b.x) - (a.width + b.width) / 2);
+      const dz = Math.max(0, Math.abs(a.z - b.z) - (a.depth + b.depth) / 2);
+      const dist = Math.hypot(dx, dz);
+      if (dist < STAIR_CORE_MIN_DIST_M) {
+        issues.push({
+          severity: 'warning',
+          code: 'ADJACENT_STAIR_CORES',
+          message: `Stair cores "${a.id}" and "${b.id}" on floor y=${aFloorY} are ${round1(dist)}m apart (< ${STAIR_CORE_MIN_DIST_M}m).`,
+          roomId: a.id,
+          floorY: aFloorY,
+        });
+      }
+    }
+  }
+
+  // 4. PRIVATE_ROOM_THROUGH_TRAFFIC
+  for (const room of map.rooms) {
+    if (room.outdoor || !PRIVATE_ROOM_RE.test(room.id)) continue;
+    const rfy = room.floorY ?? 0;
+    let connectionCount = 0;
+    const connectedRoomIds = new Set<string>();
+
+    for (const d of map.doors) {
+      if (Math.abs((d.y ?? 0) - rfy) >= FLOOR_TOLERANCE_M) continue;
+      const parsed = parseDoorRoomPair(d, roomMap);
+      if (parsed) {
+        if (parsed.a === room.id) {
+          connectionCount++;
+          connectedRoomIds.add(parsed.b);
+        } else if (parsed.b === room.id) {
+          connectionCount++;
+          connectedRoomIds.add(parsed.a);
+        }
+        continue;
+      }
+      if (distToRoomRect(room, d.x, d.z) <= DOOR_TOUCH_MARGIN_M) {
+        const others = map.rooms.filter(
+          (o) =>
+            o.id !== room.id &&
+            Math.abs((o.floorY ?? 0) - rfy) < FLOOR_TOLERANCE_M &&
+            distToRoomRect(o, d.x, d.z) <= DOOR_TOUCH_MARGIN_M,
+        );
+        connectionCount++;
+        if (others.length > 0) {
+          for (const o of others) connectedRoomIds.add(o.id);
+        } else {
+          connectedRoomIds.add('exterior');
+        }
+      }
+    }
+
+    for (const a of arches) {
+      if (Math.abs((a.y ?? 0) - rfy) >= FLOOR_TOLERANCE_M) continue;
+      const nx = Math.sin(a.yaw * DEG2RAD);
+      const nz = Math.cos(a.yaw * DEG2RAD);
+      const r1 = findRoomAt(map.rooms, a.x + nx * 0.25, a.z + nz * 0.25, rfy, true);
+      const r2 = findRoomAt(map.rooms, a.x - nx * 0.25, a.z - nz * 0.25, rfy, true);
+      if (r1 && r2 && r1.id !== r2.id) {
+        if (r1.id === room.id) {
+          connectionCount++;
+          connectedRoomIds.add(r2.id);
+        } else if (r2.id === room.id) {
+          connectionCount++;
+          connectedRoomIds.add(r1.id);
+        }
+      } else if (distToRoomRect(room, a.x, a.z) <= 0.25) {
+        const others = map.rooms.filter(
+          (o) =>
+            o.id !== room.id &&
+            !o.outdoor &&
+            Math.abs((o.floorY ?? 0) - rfy) < FLOOR_TOLERANCE_M &&
+            distToRoomRect(o, a.x, a.z) <= 0.25,
+        );
+        if (others.length > 0) {
+          connectionCount++;
+          for (const o of others) connectedRoomIds.add(o.id);
+        }
+      }
+    }
+
+    if (connectionCount >= 2 && connectedRoomIds.size >= 2) {
+      issues.push({
+        severity: 'warning',
+        code: 'PRIVATE_ROOM_THROUGH_TRAFFIC',
+        message: `Private room "${room.id}" (${room.name}) has ${connectionCount} connections across ${connectedRoomIds.size} rooms (${[...connectedRoomIds].join(', ')}).`,
+        roomId: room.id,
+        floorY: rfy,
+      });
+    }
+  }
+
+  // 5. UNFURNISHED_LARGE_ROOM
+  for (const room of map.rooms) {
+    if (room.outdoor || room.id.startsWith('core') || room.id.startsWith('stair') || CORRIDOR_HALL_RE.test(room.id)) continue;
+    const area = room.width * room.depth;
+    if (area < LARGE_ROOM_MIN_AREA_M2) continue;
+    const rfy = room.floorY ?? 0;
+    const effectiveCoverCount = map.covers.filter(
+      (c) =>
+        c.prop !== 'lamp' &&
+        c.height >= EFFECTIVE_COVER_MIN_HEIGHT_M &&
+        Math.abs((c.y ?? 0) - rfy) < 1.3 &&
+        isInsideRoomXZ(room, c.x, c.z),
+    ).length;
+    if (effectiveCoverCount === 0) {
+      issues.push({
+        severity: 'warning',
+        code: 'UNFURNISHED_LARGE_ROOM',
+        message: `Large indoor room "${room.id}" (${room.name}, ${round1(area)}m²) on floor y=${rfy} has no effective cover.`,
+        roomId: room.id,
+        floorY: rfy,
+      });
+    }
+  }
+
+  // 6. MOTIF_FURNITURE_MISMATCH
+  if (map.motif && FACILITY_MOTIFS.has(map.motif)) {
+    const mismatchByRoom = new Map<string, { roomId?: string; floorY: number; props: Set<string> }>();
+    for (const c of map.covers) {
+      if (!c.prop || !RESIDENTIAL_ONLY_PROPS.has(c.prop)) continue;
+      const cy = c.y ?? 0;
+      const room = findRoomAt(map.rooms, c.x, c.z, cy);
+      const floorY = room ? (room.floorY ?? 0) : cy;
+      const key = `${room?.id ?? '__unassigned__'}@${floorY}`;
+      let entry = mismatchByRoom.get(key);
+      if (!entry) {
+        entry = {
+          ...(room ? { roomId: room.id } : {}),
+          floorY,
+          props: new Set<string>(),
+        };
+        mismatchByRoom.set(key, entry);
+      }
+      entry.props.add(c.prop);
+    }
+    for (const entry of mismatchByRoom.values()) {
+      const propList = [...entry.props].join(', ');
+      issues.push({
+        severity: 'warning',
+        code: 'MOTIF_FURNITURE_MISMATCH',
+        message: `Facility motif "${map.motif}" contains residential furniture (${propList})${entry.roomId ? ` in "${entry.roomId}"` : ''}.`,
+        ...(entry.roomId ? { roomId: entry.roomId } : {}),
+        floorY: entry.floorY,
       });
     }
   }

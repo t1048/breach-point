@@ -2537,7 +2537,7 @@ export const DEFAULT_SUSPECT_ALERT: SuspectAlertConfig = {
   hearFarM: 40,
   farFactor: 0.35,
   otherFloorFactor: 0.5,
-  tiers: { patrol: 30, ambush: 50, shield: 70, execute: 90 },
+  tiers: { patrol: 30, ambush: 50, shield: 55, execute: 90 },
   effects: {
     patrolIntervalMul: 0.5,
     patrolChanceAdd: 0.25,
@@ -2545,7 +2545,7 @@ export const DEFAULT_SUSPECT_ALERT: SuspectAlertConfig = {
     ambushChanceMul: 1.7,
     ambushChanceMulPatrol: 1.25,
     hideChance: 0.6,
-    shieldRange: 4.5,
+    shieldRange: 5.0,
     hostageRoomChance: 0.5,
     complianceMul: { patrol: 0.9, ambush: 0.75, shield: 0.6, execute: 0.45 },
   },

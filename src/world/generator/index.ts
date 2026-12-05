@@ -1,4 +1,4 @@
-import type { GeneratedMapRaw, GeneratorTemplate, MotifId } from '../../core/types';
+import type { DoorDef, GeneratedMapRaw, GeneratorTemplate, MotifId, RoomDef } from '../../core/types';
 import { dressWithMotif } from '../Motif';
 import { applyMotifScenes } from '../MotifScenes';
 import { generateAircraft } from './AircraftGenerator';
@@ -10,6 +10,247 @@ export { normalizeSeed, randomSeed } from './Rng';
 export type { GeneratedMapRaw } from '../../core/types';
 export { FallbackInfeasibleError, verifyFallbackFeasibility } from './ModularGenerator';
 export { pickStageVariant } from './StageVariant';
+
+function isDoorExterior(d: DoorDef, rooms: readonly RoomDef[], outdoorIds: readonly string[]): boolean {
+  if (/exterior/i.test(d.id)) return true;
+  const dy = d.y ?? 0;
+  let indoorTouches = 0;
+  let outdoorTouches = 0;
+  const tol = 0.45;
+  for (const r of rooms) {
+    if (Math.abs((r.floorY ?? 0) - dy) > 0.6) continue;
+    const x0 = r.x - r.width / 2;
+    const x1 = r.x + r.width / 2;
+    const z0 = r.z - r.depth / 2;
+    const z1 = r.z + r.depth / 2;
+    if (d.x < x0 - tol || d.x > x1 + tol || d.z < z0 - tol || d.z > z1 + tol) continue;
+    const minEdge = Math.min(Math.abs(d.x - x0), Math.abs(d.x - x1), Math.abs(d.z - z0), Math.abs(d.z - z1));
+    if (minEdge > tol) continue;
+    if (r.outdoor) outdoorTouches++;
+    else indoorTouches++;
+  }
+  if (indoorTouches > 0 && (outdoorTouches > 0 || indoorTouches === 1)) return true;
+  return outdoorIds.some((oid) => d.id.includes(`_${oid}`));
+}
+
+function countExteriorEntries(map: GeneratedMapRaw): number {
+  const outdoorIds = map.rooms.filter((r) => r.outdoor).map((r) => r.id);
+  let count = 0;
+  for (const d of map.doors) {
+    if (isDoorExterior(d, map.rooms, outdoorIds)) count++;
+  }
+  return count;
+}
+
+function buildReconciledSummary(map: GeneratedMapRaw): string {
+  const rooms = map.rooms;
+  const indoorRooms = rooms.filter((r) => !r.outdoor);
+  const exteriorCount = countExteriorEntries(map);
+  const multiEntry = exteriorCount >= 2;
+  const variant = normalizeSeed(map.seed ?? 0) % 2;
+  const hasRoom = (re: RegExp): boolean => rooms.some((r) => re.test(r.name));
+  const hasId = (re: RegExp): boolean => rooms.some((r) => re.test(r.id));
+  const joinZones = (zones: (string | false)[]): string => {
+    const valid = zones.filter((z): z is string => Boolean(z));
+    return valid.length > 0 ? valid.join('・') : '各区画';
+  };
+
+  if (map.motif === 'air_force_one') {
+    const hasUpperDeck = indoorRooms.some((r) => (r.floorY ?? 0) > 4.5);
+    const hasLowerDeck = indoorRooms.some((r) => (r.floorY ?? 0) < 1.5);
+    const hasCockpit = hasId(/cockpit/i) || hasRoom(/操縦室/);
+    const hasCargoHold = hasId(/cargo_hold/i) || hasRoom(/貨物室/);
+    const hasExecOffice = hasId(/president_office/i) || hasRoom(/大統領執務室/);
+    const pressCabins = rooms.filter((r) => /press_cabin/i.test(r.id) || r.name.includes('報道席'));
+    const hasPressHostage = pressCabins.some((r) =>
+      map.entities.some(
+        (e) =>
+          e.type === 'civilian' &&
+          Math.abs((e.y ?? 0) - (r.floorY ?? 0)) < 0.8 &&
+          Math.abs(e.x - r.x) <= r.width / 2 + 0.2 &&
+          Math.abs(e.z - r.z) <= r.depth / 2 + 0.2,
+      ),
+    );
+    const deckSummary =
+      hasUpperDeck && hasLowerDeck
+        ? '上部・下部デッキを備える3層構造'
+        : hasUpperDeck
+          ? 'メイン・上部デッキの2層構造'
+          : hasLowerDeck
+            ? 'メイン・下部デッキの2層構造'
+            : 'メインデッキ単層';
+    const entryClause = multiEntry
+      ? `${exteriorCount}箇所のタラップ・ハッチから突入ルートを見極め`
+      : '前方タラップの単一突入口から機内へ踏み込み';
+    if (variant === 0) {
+      return `駐機場でのハイジャック立てこもりから6時間が経過した大統領専用機（${deckSummary}）。双方の消耗が深まる終盤局面、${entryClause}、狭い機内通路と${hasExecOffice ? '大統領執務室' : '各区画'}を順にクリアリングして搭乗者を救出せよ。`;
+    }
+    const upperClause = hasUpperDeck && hasCockpit ? '上部デッキの操縦室' : '前方の指揮区画';
+    const lowerClause = hasLowerDeck && hasCargoHold ? 'や下部デッキの貨物室' : hasLowerDeck ? 'や下部デッキ' : '';
+    const hostageClause = hasPressHostage ? '報道席の人質をはじめとする' : '';
+    return `包囲網の中で6時間目の膠着を迎えた大統領専用機（${deckSummary}）。${upperClause}${lowerClause}にも警戒しつつ、${hostageClause}機内の人質を全員確保せよ。`;
+  }
+
+  const hasBasement = indoorRooms.some((r) => (r.floorY ?? 0) < -0.5);
+  const hasUpper = indoorRooms.some((r) => (r.floorY ?? 0) > 1.5);
+  const hasMultiFloor = hasBasement || hasUpper;
+  const storyDesc =
+    hasBasement && hasUpper
+      ? '地下を含む3層構造'
+      : hasUpper
+        ? '二階建て'
+        : hasBasement
+          ? '地下階を備える構成'
+          : '平屋';
+  const approachRoom =
+    rooms.find((r) => r.outdoor && /(front_approach|approach|porch)/i.test(r.id)) ??
+    rooms.find((r) => r.outdoor);
+  const approachName = approachRoom ? approachRoom.name.replace(/\d+$/, '') : '正面アプローチ';
+  const entryFrom = multiEntry ? `${exteriorCount}箇所の屋外突入口から` : `${approachName}の単一突入口から`;
+  const entryVerb = multiEntry ? `${exteriorCount}つの突入ルートを見極めて` : `${approachName}から踏み込み`;
+
+  switch (map.motif) {
+    case 'hospital': {
+      const hasPharmacy = hasRoom(/薬品庫/);
+      const zones = joinZones([
+        hasRoom(/メインホール|待合ホール/) && 'ホール',
+        hasRoom(/ナースステーション/) && 'ナースステーション',
+        hasRoom(/病室/) && '病室',
+        hasRoom(/処置室/) && '処置室',
+        hasPharmacy && '薬品庫',
+      ]);
+      if (variant === 0) {
+        return `立てこもり発生から約6時間が経過した${storyDesc}の病院棟。包囲網は完了し双方とも疲労が蓄積している。${entryVerb}、${zones}の順でクリアリングして人質を確保せよ。`;
+      }
+      return `長時間に及ぶ病院内の籠城戦は終盤に入っている（${storyDesc}）。${entryFrom}進入し、蛍光灯下の死角と${hasPharmacy ? '薬品庫周辺' : '各病区画'}に警戒しつつ制圧せよ。`;
+    }
+    case 'clubhouse': {
+      const hasWineCellar = hasRoom(/ワインセラー/);
+      const hasTerrace = hasRoom(/テラス|中庭/);
+      const zones = joinZones([
+        hasRoom(/ラウンジ/) && 'ラウンジ',
+        hasRoom(/個室/) && '個室',
+        hasWineCellar && 'ワインセラー',
+        hasTerrace && 'テラス',
+      ]);
+      if (variant === 0) {
+        return `包囲開始から6時間が経過した${storyDesc}のクラブハウス。武装グループは消耗しつつも内部に立てこもり続けている。${entryFrom}突入し、${zones}の死角を制圧せよ。`;
+      }
+      const cellarClause = hasWineCellar ? '地下のワインセラーや' : '';
+      const terraceClause = hasTerrace ? 'テラス側の動線と' : '';
+      return `長時間籠城の末、緊張が限界に達したクラブハウス事案（${storyDesc}）。${cellarClause}${terraceClause}暗いウッドパネルの奥を警戒し、${multiEntry ? `${exteriorCount}方向から` : '正面から'}制圧を完了させよ。`;
+    }
+    case 'bank': {
+      const hasVault = hasRoom(/金庫室/);
+      const hasVaultVestibule = hasRoom(/金庫前室/);
+      const hasTeller = hasRoom(/窓口/);
+      const zones = joinZones([
+        hasTeller && '窓口ホール',
+        hasRoom(/後方事務/) && '後方事務',
+        hasRoom(/役員室/) && '役員室',
+        hasVaultVestibule && '金庫前室',
+        hasVault && '金庫室',
+      ]);
+      if (variant === 0) {
+        return `占拠発生から6時間が経過した${storyDesc}の銀行店舗。包囲下で疲労を溜めた容疑者らが人質を盾に立てこもっている。${entryFrom}進入し、${zones}を順に制圧せよ。`;
+      }
+      const vaultClause = hasVault ? '金庫室周辺の遮蔽と' : '';
+      const tellerClause = hasTeller ? '大理石の窓口カウンター裏' : '館内の要所';
+      return `長時間の膠着状態が続く銀行事案（${storyDesc}）。${vaultClause}${tellerClause}を警戒しつつ、${entryFrom}段階的に制圧を進めよ。`;
+    }
+    case 'office': {
+      const zones = joinZones([
+        hasRoom(/執務室/) && '執務室',
+        hasRoom(/ミーティング/) && 'ミーティング区画',
+        hasRoom(/サーバ室/) && 'サーバ室',
+        hasRoom(/資料庫/) && '資料庫',
+        hasRoom(/屋上テラス/) && '屋上テラス',
+      ]);
+      if (variant === 0) {
+        return `立てこもり発生から6時間目のオフィス区画（${storyDesc}）。交渉は終盤を迎え、双方の疲労が濃い。${entryFrom}突入し、${zones}を確実にクリアリングせよ。`;
+      }
+      const stairClause = hasMultiFloor ? '階段の上下と' : '';
+      return `長時間包囲が続く${storyDesc}のテナントオフィス。${stairClause}長廊下・デスクの陰に潜む容疑者に警戒し、${multiEntry ? `${exteriorCount}箇所の突入口で包囲を狭めて` : `${approachName}から押し込んで`}人質を救出せよ。`;
+    }
+    case 'warehouse': {
+      const hasHazmat = hasRoom(/危険物庫/);
+      const zones = joinZones([
+        hasRoom(/荷捌き/) && '荷捌き場',
+        hasRoom(/保管区画/) && '保管区画',
+        hasHazmat && '危険物庫',
+        hasRoom(/^ヤード\d*$/) && 'ヤード',
+      ]);
+      if (variant === 0) {
+        return `包囲から6時間が経過した${storyDesc}の港湾倉庫。消耗した武装グループが機材とラックの陰に陣取っている。${entryVerb}、${zones}を順に制圧せよ。`;
+      }
+      const hazmatClause = hasHazmat ? '危険物庫周辺の遮蔽にも' : '通路の交差射線に';
+      return `長時間に及ぶ倉庫籠城事案（${storyDesc}）。高い金属ラックとコンテナの死角、${hazmatClause}注意し、${entryFrom}制圧せよ。`;
+    }
+    case 'embassy': {
+      const hasComms = hasRoom(/暗号通信室/);
+      const hasAmbassador = hasRoom(/大使執務室/);
+      const zones = joinZones([
+        hasRoom(/レセプション/) && 'レセプションホール',
+        hasRoom(/領事窓口/) && '領事窓口',
+        hasAmbassador && '大使執務室',
+        hasComms && '暗号通信室',
+        hasRoom(/機密保管庫/) && '機密保管庫',
+        hasRoom(/中庭/) && '中庭',
+      ]);
+      if (variant === 0) {
+        return `武装組織による大使館占拠から6時間目（${storyDesc}）。包囲下で双方が消耗するなか、終盤の突入局面に入った。${entryFrom}展開し、${zones}の職員を保護せよ。`;
+      }
+      const stairClause = hasMultiFloor ? '館内階段の上下と' : '';
+      const keyClause = hasComms && hasAmbassador ? '暗号通信室・大使執務室' : hasAmbassador ? '大使執務室' : hasComms ? '暗号通信室' : '各区画';
+      return `長時間籠城が続く${storyDesc}の大使館複合施設。${stairClause}${keyClause}の死角を警戒し、${multiEntry ? `${exteriorCount}つの突入ルートで連係して` : `${approachName}から`}制圧を完了せよ。`;
+    }
+    case 'japanese_house': {
+      const hasEngawa = hasRoom(/縁側/);
+      const zones = joinZones([
+        hasRoom(/座敷/) && '畳の座敷',
+        hasRoom(/台所/) && '台所',
+        hasRoom(/寝室/) && '寝室',
+        hasEngawa && '縁側',
+        hasRoom(/納戸/) && '納戸',
+      ]);
+      if (variant === 0) {
+        return `包囲開始から6時間が経過した${storyDesc}の和風民家。疲労の色が濃い立てこもり犯に対し、${entryFrom}突入し、${zones}を順に制圧せよ。`;
+      }
+      const stairClause = hasMultiFloor ? '木の階段の上下と' : '';
+      const engawaClause = hasEngawa ? '縁側越しの視線と' : '';
+      return `長時間籠城が続く${storyDesc}の日本家屋。${stairClause}${engawaClause}漆喰壁の死角に警戒し、${multiEntry ? `${exteriorCount}箇所の出入口から` : `${approachName}から`}押し込め。`;
+    }
+    case 'residence':
+    default: {
+      const zones = joinZones([
+        hasRoom(/リビング|LDK|ダイニング/) && 'リビング',
+        hasRoom(/寝室/) && '寝室',
+        hasRoom(/ガレージ/) && 'ガレージ',
+        hasRoom(/中庭/) && '中庭',
+        hasRoom(/テラス|バルコニー/) && 'テラス',
+      ]);
+      if (variant === 0) {
+        return `住宅街の一角で籠城発生から6時間が経過した${storyDesc}の民家。周囲の封鎖は完了し、双方の疲労が蓄積している。${entryVerb}、${zones}を順にクリアリングせよ。`;
+      }
+      const stairClause = hasMultiFloor ? '階段の上下や' : '';
+      return `長時間の立てこもりが終盤を迎えた${storyDesc}の一般住宅。${stairClause}外窓と家具の死角に注意し、${entryFrom}各室を制圧せよ。`;
+    }
+  }
+}
+
+/**
+ * 生成済みマップの実在部屋・階層・屋外突入口・人質配置と整合するようブリーフィング要約文を再構成する。
+ */
+export function reconcileBriefingSummary<T extends GeneratedMapRaw>(map: T): T {
+  if (!map.briefing) return map;
+  return {
+    ...map,
+    briefing: {
+      ...map.briefing,
+      summary: buildReconciledSummary(map),
+    },
+  };
+}
 
 /**
  * 生成テンプレートの type に応じて間取りを生成する（結果は MapData 互換の生オブジェクト。呼び出し側で validateMap する）。
@@ -29,7 +270,7 @@ export function generateMap(
     if (doorLeafHeight === undefined) {
       throw new Error(`[generator:${template.id}] type "aircraft" の生成には doors.json の扉高 (doorLeafHeight) が必要です`);
     }
-    return generateAircraft(template, normSeed, mapId, doorLeafHeight);
+    return reconcileBriefingSummary(generateAircraft(template, normSeed, mapId, doorLeafHeight));
   }
   const raw = (() => {
     switch (template.type) {
@@ -43,5 +284,5 @@ export function generateMap(
     }
   })();
   // 座標・扉・スポーンは生成器のまま。見た目のモチーフと、後付けの小道具・吹き抜けを足す。
-  return applyMotifScenes(dressWithMotif(raw, normSeed, motifId));
+  return reconcileBriefingSummary(applyMotifScenes(dressWithMotif(raw, normSeed, motifId)));
 }

@@ -28,6 +28,7 @@ const LAYER_LABELS: ReadonlyArray<{ key: PlanLayerKey; label: string }> = [
   { key: 'doors', label: 'ドア' },
   { key: 'stairs', label: '階段' },
   { key: 'entities', label: 'エンティティ' },
+  { key: 'breaker', label: '配電盤' },
   { key: 'spawn', label: 'スポーン' },
 ];
 
@@ -1343,7 +1344,10 @@ export class ReviewApp {
       this.renderErrorOverlay(rec);
     } else {
       this.errorStateEl.style.display = 'none';
-      const tabs = this.planCanvas.setMap(rec.map, true);
+      const breaker = rec.breaker
+        ? { x: rec.breaker.x, z: rec.breaker.z, floorY: rec.breaker.floorY, on: true }
+        : null;
+      const tabs = this.planCanvas.setMap(rec.map, true, breaker);
       this.renderFloorTabs(tabs);
     }
 

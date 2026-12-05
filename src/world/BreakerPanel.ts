@@ -25,8 +25,49 @@ export interface PanelLayout {
 
 /** 取り付け高さ（床から、箱の中心） */
 const MOUNT_Y = 1.45;
-/** 名前から「設備がありそうな部屋」を優先する */
-const UTILITY_HINTS = ['倉庫', '物置', '納戸', '機械', '設備', '電気', 'ユーティリティ', '洗面', '脱衣', 'ランドリー', '台所', 'キッチン', '玄関', '廊下', 'ガレージ', 'バックヤード', '事務', 'utility', 'storage', 'kitchen', 'hall', 'garage'];
+/** 名前から「設備がありそうな部屋」を優先する（上位ほど高優先） */
+const UTILITY_HINTS = [
+  '機械',
+  '設備',
+  '電気',
+  '電源',
+  '電子',
+  '機器',
+  'ユーティリティ',
+  'サーバ',
+  '通信',
+  '暗号',
+  '器材',
+  '薬品',
+  '倉庫',
+  '物置',
+  '納戸',
+  '保管',
+  '収納',
+  'バックヤード',
+  'ガレージ',
+  '車庫',
+  '警備',
+  '詰所',
+  '詰め所',
+  '管理',
+  '事務',
+  '洗面',
+  '脱衣',
+  'ランドリー',
+  'ギャレー',
+  '台所',
+  'キッチン',
+  'utility',
+  'storage',
+  'server',
+  'comms',
+  'mechanical',
+  'kitchen',
+  'garage',
+];
+/** 設備・保管系の部屋が無いときの最下位フォールバック */
+const FALLBACK_HINTS = ['玄関', 'ロビー', '廊下', 'ホール', 'hall', 'corridor'];
 
 const inside = (c: Collider, x: number, y: number, z: number): boolean =>
   x >= c.aabb.min.x && x <= c.aabb.max.x && y >= c.aabb.min.y && y <= c.aabb.max.y && z >= c.aabb.min.z && z <= c.aabb.max.z;
@@ -57,8 +98,10 @@ export function findPanelPlacement(layout: PanelLayout, seed = 0): PanelPlacemen
   const score = (r: RoomDef): number => {
     const name = r.name.toLowerCase();
     const hint = UTILITY_HINTS.findIndex((h) => name.includes(h.toLowerCase()));
-    // 設備らしい名前ほど優先。同点はマップごとに決まった順でばらす
-    return (hint >= 0 ? 100 - hint : 0) + ((hashOf(`${r.id}:${seed}`) % 1000) / 1000) * 10;
+    const fb = hint >= 0 ? -1 : FALLBACK_HINTS.findIndex((h) => name.includes(h.toLowerCase()));
+    // 設備・保管系を高スコア、玄関・ロビー・廊下等は 10 点台の最下位フォールバックに抑える
+    const base = hint >= 0 ? 100 - hint : fb >= 0 ? 15 - fb : 0;
+    return base + ((hashOf(`${r.id}:${seed}`) % 1000) / 1000) * 5;
   };
   const rooms = [...ground].sort((a, b) => score(b) - score(a));
   for (const room of rooms) {

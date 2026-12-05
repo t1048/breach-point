@@ -28,6 +28,15 @@ export interface MapReviewStats {
   itemCount: number;
 }
 
+export interface MapReviewBreaker {
+  x: number;
+  y: number;
+  z: number;
+  floorY: number;
+  roomId: string;
+  roomName: string;
+}
+
 export interface MapReviewRecord {
   id: string;
   kind: 'fixed' | 'random';
@@ -42,6 +51,7 @@ export interface MapReviewRecord {
   map?: MapData;
   stats?: MapReviewStats;
   issues: MapReviewIssue[];
+  breaker?: MapReviewBreaker | null;
   errorMessage?: string;
   errorStack?: string;
 }
