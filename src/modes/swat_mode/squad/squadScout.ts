@@ -9,7 +9,8 @@ import { SAFE_DISARM_PEEK_DEG } from '../../../world/DoorTraps';
 import type { Collider } from '../../../world/WorldBuilder';
 import { contactCallout } from '../../../player/optiwandGeometry';
 import {
-  CHECK_START,
+  CHECK_START_CRACK,
+  CHECK_START_WAND,
   DISARM_START,
   MIRROR_START,
   TRAP_CLEAR,
@@ -21,7 +22,7 @@ import {
 import type { ScoutContact } from '../ScoutIntel';
 import { findRoomAcrossDoor } from './squadEntry';
 import { approachSign } from './squadMovement';
-import type { AllyUnit, EntryPortal, SquadContext } from './squadTypes';
+import type { AllyUnit, DoorCheckMethod, EntryPortal, SquadContext } from './squadTypes';
 
 const DEG2RAD = Math.PI / 180;
 const eyeTmp = new THREE.Vector3();
@@ -239,17 +240,30 @@ function roll(ctx: SquadContext): number {
   return (ctx.rand ?? Math.random)();
 }
 
+/**
+ * 隊員のドアチェックの方法を突入モードと解放状況で決める。
+ * ステルス突入 + オプティワンド解放済み → ワンド / ステルスでワンド未解放 → 静かに少し開ける / ダイナミック → 素早く少し開ける。
+ */
+export function doorCheckMethod(ctx: Pick<SquadContext, 'entryMode' | 'stealthEntryAllowed' | 'wandHintAvailable'>): DoorCheckMethod {
+  const stealth = ctx.stealthEntryAllowed && ctx.entryMode === 'stealth';
+  if (!stealth) return 'crackFast';
+  return ctx.wandHintAvailable ? 'wand' : 'crackQuiet';
+}
+
 /** ドアチェックの開始（スタック位置に着いてから経過を数える）。先頭の 1 名がドア際で確認する。 */
 export function startCheck(ctx: SquadContext, ally: AllyUnit): void {
   ally.checkLeft = ctx.cfg.doorCheck.durationSec;
   ally.checkStarted = false;
+  ally.checkMethod = doorCheckMethod(ctx);
 }
 
 /**
- * ドアチェックの進行。ドア際でしゃがみ、オプティワンドを扉の下から差し込んで扉の裏（守る側）の
- * ブービートラップ用ワイヤを確認し、ノブで施錠を確かめる。
- * 終わると「施錠/未施錠」「トラップ有り/無し」を報告し、結果を ctx.doorChecks に記録する。確認中は true。
- * トラップは detectChance の確率で発見する（見落とすと「トラップ無し」と報告される）。
+ * ドアチェックの進行。先頭の隊員がドア際でしゃがみ、ノブで施錠を確かめ、罠を確認する。確認中は true。
+ * 罠の確認方法は doorCheckMethod（突入モード・ワンドの解放状況）で変わり、罠があれば確実に見つける:
+ * - wand: 扉の下からオプティワンドで扉の裏を見る（無音。施錠ドアでも確認できる）
+ * - crackQuiet / crackFast: 扉を SAFE_DISARM_PEEK_DEG だけ開けて隙間のワイヤーを見る（ワイヤーの遊びの範囲で起爆しない）。
+ *   扉が動く音（crackFast は大きい）で中の容疑者に気付かれうる。施錠ドアは開けられないので罠は未確認になる
+ * 終わると「施錠/未施錠」「トラップ有り/無し/未確認」を報告し、結果を ctx.doorChecks に記録する。
  */
 export function tickCheck(ctx: SquadContext, ally: AllyUnit, dt: number): boolean {
   if (ally.checkLeft <= 0) return false;
@@ -258,28 +272,46 @@ export function tickCheck(ctx: SquadContext, ally: AllyUnit, dt: number): boolea
     ally.checkLeft = 0;
     return false;
   }
+  const method = ally.checkMethod ?? doorCheckMethod(ctx);
+  const wand = method === 'wand';
   if (!ally.checkStarted) {
     ally.checkStarted = true;
-    const [ja, en] = pickRadio(CHECK_START);
+    ally.checkMethod = method;
+    const [ja, en] = pickRadio(wand ? CHECK_START_WAND : CHECK_START_CRACK);
     ctx.emitRadio(ally, ja, en);
+    // 少し開けて覗く（施錠ドアはノブが回らず開かない）
+    if (!wand && !door.locked && door.angle < SAFE_DISARM_PEEK_DEG - 1 && door.targetAngle < SAFE_DISARM_PEEK_DEG - 1) {
+      door.command?.(SAFE_DISARM_PEEK_DEG, method === 'crackFast', ally.body.px, ally.body.pz);
+    }
   }
   ally.checkLeft = Math.max(0, ally.checkLeft - dt);
   ally.body.setPose('crouch');
-  // ワンドを差し込む扉の下端（ラッチ寄り）を見る
-  ally.body.aimAt(door.centerX + door.axisX * door.width * 0.35, door.sillY + 0.15, door.centerZ + door.axisZ * door.width * 0.35, dt, Math.PI * 2 * dt);
-  ally.progress = t('ワンドでドアチェック中（罠・施錠）', 'Wanding Door (Trap & Lock)');
+  // ワンド: 差し込む扉の下端を見る / 少し開ける: 隙間（ラッチ側の腰高）を見る
+  ally.body.aimAt(
+    door.centerX + door.axisX * door.width * 0.35,
+    door.sillY + (wand ? 0.15 : 0.95),
+    door.centerZ + door.axisZ * door.width * 0.35,
+    dt,
+    Math.PI * 2 * dt,
+  );
+  ally.progress = wand
+    ? t('ワンドでドアチェック中（罠・施錠）', 'Wanding Door (Trap & Lock)')
+    : t('扉を少し開けて確認中（罠・施錠）', 'Cracking Door to Check (Trap & Lock)');
   if (ally.checkLeft > 0) return true;
   ally.checkStarted = false;
+  ally.checkMethod = undefined;
   ally.body.setPose('stand');
+  const trapUnknown = !wand && door.locked;
   const rigged = ctx.traps?.isRigged(door.id) === true;
-  const found = rigged && (ctx.traps?.isDiscovered(door.id) === true || roll(ctx) < ctx.cfg.doorCheck.detectChance);
+  const found = rigged && (ctx.traps?.isDiscovered(door.id) === true || !trapUnknown);
   if (found) ctx.traps?.discover(door.id);
-  ctx.doorChecks.set(door.id, { locked: door.locked, trapFound: found, time: ctx.simTime });
-  const [ja, en] = checkResultLine(door.locked, found);
+  ctx.doorChecks.set(door.id, { locked: door.locked, trapFound: found, trapUnknown: trapUnknown && !found, time: ctx.simTime });
+  const unknown = trapUnknown && !found;
+  const [ja, en] = checkResultLine(door.locked, found, unknown);
   ctx.emitRadio(ally, ja, en);
   ctx.ack = t(
-    `ドアチェック: ${door.locked ? '施錠' : '未施錠'} / ${found ? 'トラップ有り' : 'トラップ無し'}`,
-    `Door check: ${door.locked ? 'Locked' : 'Unlocked'} / ${found ? 'Trap found' : 'No trap'}`,
+    `ドアチェック: ${door.locked ? '施錠' : '未施錠'} / ${unknown ? '罠は未確認（開けられない）' : found ? 'トラップ有り' : 'トラップ無し'}`,
+    `Door check: ${door.locked ? 'Locked' : 'Unlocked'} / ${unknown ? "Trap unknown (can't crack it)" : found ? 'Trap found' : 'No trap'}`,
   );
   ctx.ackLeft = 3.5;
   return false;

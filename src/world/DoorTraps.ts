@@ -18,7 +18,8 @@ import { TRAP_CHARGE_OFFSET, TRAP_CHARGE_Y, TrapModelKit, doorSideOf, setTrapLea
  * - 発見（discover）→ 解除（disarm）できる。C2 の爆風は安全に破壊する（destroy）。発見の手段:
  *   - 少し開けた扉の隙間を近くから覗く（目視。プレイヤーはホイールで少し開けて確認する）
  *   - 仕掛けのある面に回り込んで近づく（目視）
- *   - 隊員のドアチェック（オプティワンド）/ プレイヤーのオプティワンド
+ *   - 隊員のドアチェック（ダイナミック = 扉を少し開けて目視 / ステルス = オプティワンド。解放前は静かに少し開ける）
+ *   - プレイヤーのオプティワンド（解放後）
  */
 
 export interface BlastVictim {

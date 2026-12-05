@@ -751,7 +751,7 @@ export class CommandMenu {
           : t('ミラー確認（ドア下を隊員が確認・約4秒）', 'Mirror Under Door (Ally Wand, ~4s)'),
         !optiwandLocked,
       );
-      add('prep', 'check', t('ドアチェック（ワンドで罠・施錠確認）', 'Check Door (Wand: Trap & Lock)'), true);
+      add('prep', 'check', t('ドアチェック（施錠・トラップ確認）', 'Check Door (Lock & Trap)'), true);
       if (ctx.door.locked) {
         add('prep', 'lockpick', t('キーピック解錠（静かに解錠・約3秒）', 'Lockpick Door (Quiet, ~3s)'), true);
       }

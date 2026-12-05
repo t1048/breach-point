@@ -24,8 +24,8 @@ function getStep(index: number): { title: string; body: string; sub?: string } {
     {
       title: t('仲間への指示は <kbd>Z</kbd>（段階を踏んで進める）', 'Command your squad with <kbd>Z</kbd> (step by step)'),
       body: t(
-        'ドアに近づいて、ドアを見ながら <kbd>Z</kbd> を押すと、まず仲間が扉脇に<b>スタック</b>します（まだ入りません）。続けて <kbd>Z</kbd> で<b>ドアチェック</b>（オプティワンドで施錠・ブービートラップの確認）、もう一度で<b>オープン&クリア</b>です。',
-        'Look at a door and press <kbd>Z</kbd>: your squad <b>stacks</b> on it (no entry yet). Press <kbd>Z</kbd> again to <b>check the door</b> with the optiwand (lock & booby trap), then once more to <b>open & clear</b>.',
+        'ドアに近づいて、ドアを見ながら <kbd>Z</kbd> を押すと、まず仲間が扉脇に<b>スタック</b>します（まだ入りません）。続けて <kbd>Z</kbd> で<b>ドアチェック</b>（施錠・ブービートラップの確認。ダイナミックは扉を少し開けて、ステルスはオプティワンド（解放後）で見る）、もう一度で<b>オープン&クリア</b>です。',
+        'Look at a door and press <kbd>Z</kbd>: your squad <b>stacks</b> on it (no entry yet). Press <kbd>Z</kbd> again to <b>check the door</b> (lock & booby trap — Dynamic cracks it open, Stealth uses the optiwand once unlocked), then once more to <b>open & clear</b>.',
       ),
       sub: t(
         '確認せずに開けると未発見のトラップが爆発することも。<kbd>4</kbd>／中クリックのオプティワンド（左クリック長押しで映像） / 右クリックの「ミラー確認」で部屋の中を先に見ておくと、画面下に「推奨」が出ます',

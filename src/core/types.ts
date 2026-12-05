@@ -1566,10 +1566,8 @@ export interface SquadInventoryConfig {
 
 /** ドアチェック（squad.json の doorCheck）。 */
 export interface DoorCheckConfig {
-  /** 先頭の隊員がドア際でしゃがんで確認する秒数 */
+  /** 先頭の隊員がドア際でしゃがんで確認する秒数（ワンド / 少し開けて覗く。罠があれば確実に見つける） */
   durationSec: number;
-  /** チェックでトラップがあれば見つける確率（見落とすと「トラップ無し」と報告される） */
-  detectChance: number;
   /** チェックせずに開けようとしたとき、先頭の隊員が仕掛けに気付く確率 */
   spotChance: number;
 }

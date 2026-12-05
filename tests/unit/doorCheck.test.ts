@@ -5,13 +5,13 @@ import * as THREE from 'three';
 import { checkResultLine } from '../../src/modes/swat_mode/SwatSquadRadio';
 import { ScoutIntel } from '../../src/modes/swat_mode/ScoutIntel';
 import { executeOrder, resetUnitForOrder } from '../../src/modes/swat_mode/squad/squadOrders';
-import { rollTrapSpot, tickCheck, tickDisarm } from '../../src/modes/swat_mode/squad/squadScout';
+import { doorCheckMethod, rollTrapSpot, startCheck, tickCheck, tickDisarm } from '../../src/modes/swat_mode/squad/squadScout';
 import type { AllyUnit, SquadContext } from '../../src/modes/swat_mode/squad/squadTypes';
 import { validateSquad } from '../../src/core/DataLoader';
 import { createGameEventBus } from '../../src/core/events';
 import type { OrderContext } from '../../src/ui/CommandMenu';
 import type { Door, DoorSystem } from '../../src/world/Door';
-import { DoorTrapSystem } from '../../src/world/DoorTraps';
+import { DoorTrapSystem, SAFE_DISARM_PEEK_DEG } from '../../src/world/DoorTraps';
 
 const cfg = validateSquad(JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../public/data/squad.json'), 'utf-8')));
 
@@ -35,8 +35,27 @@ function mockDoor(over: Record<string, unknown> = {}): Door {
   } as unknown as Door;
 }
 
-function setup(opts: { trapped?: boolean; locked?: boolean; rand?: number; flashes?: number; gas?: number } = {}) {
-  const door = mockDoor({ locked: opts.locked ?? false });
+function setup(
+  opts: {
+    trapped?: boolean;
+    locked?: boolean;
+    rand?: number;
+    flashes?: number;
+    gas?: number;
+    entryMode?: 'dynamic' | 'stealth';
+    wand?: boolean;
+  } = {},
+) {
+  const commands: { deg: number; fast: boolean }[] = [];
+  const door = mockDoor({
+    locked: opts.locked ?? false,
+    command(this: { angle: number; targetAngle: number }, deg: number, fast: boolean) {
+      commands.push({ deg, fast });
+      this.angle = deg;
+      this.targetAngle = deg;
+      return true;
+    },
+  });
   const bus = createGameEventBus();
   const detonations: string[] = [];
   bus.on('doorTrapDetonated', (e) => detonations.push(e.doorId));
@@ -49,7 +68,8 @@ function setup(opts: { trapped?: boolean; locked?: boolean; rand?: number; flash
     suspectPositions: () => [],
     victims: () => [],
   });
-  if (opts.trapped) traps.place(door);
+  // 仕掛けは隊員（z = +4 側）から見て扉の奥（-1 面）
+  if (opts.trapped) traps.place(door, -1);
   const radio: { ja: string; en?: string }[] = [];
   const ally = {
     id: 'ally_1',
@@ -87,10 +107,13 @@ function setup(opts: { trapped?: boolean; locked?: boolean; rand?: number; flash
     allies: [ally],
     player: { position: new THREE.Vector3(0, 0, 0) },
     rooms: [],
+    entryMode: opts.entryMode ?? 'dynamic',
+    stealthEntryAllowed: true,
+    wandHintAvailable: opts.wand ?? false,
     resetUnitForOrder,
     emitRadio: (_a: AllyUnit, ja: string, en?: string) => radio.push({ ja, en }),
   } as unknown as SquadContext;
-  return { ctx, ally, door, traps, radio, detonations };
+  return { ctx, ally, door, traps, radio, detonations, commands };
 }
 
 function runTick(fn: (dt: number) => boolean, dt = 0.1, max = 400): number {
@@ -99,47 +122,88 @@ function runTick(fn: (dt: number) => boolean, dt = 0.1, max = 400): number {
   return n * dt;
 }
 
-describe('ドアチェック（Z #2）: ドア際で 1.5〜2 秒しゃがんで施錠とトラップを確認', () => {
-  it('所要時間 doorCheck.durationSec（1.5〜2 秒）・しゃがむ・結果を記録して報告する（オプティワンドで扉の裏を見る）', () => {
-    const { ctx, ally, door } = setup({ trapped: false, locked: true });
-    ally.checkLeft = cfg.doorCheck.durationSec;
+describe('ドアチェック（Z #2）: 突入モードと解放状況で確認方法が変わり、罠があれば確実に見つける', () => {
+  it('doorCheckMethod: ダイナミック = 素早く少し開ける / ステルス + ワンド = ワンド / ステルスでワンド未解放 = 静かに少し開ける', () => {
+    expect(doorCheckMethod({ entryMode: 'dynamic', stealthEntryAllowed: true, wandHintAvailable: true })).toBe('crackFast');
+    expect(doorCheckMethod({ entryMode: 'stealth', stealthEntryAllowed: true, wandHintAvailable: true })).toBe('wand');
+    expect(doorCheckMethod({ entryMode: 'stealth', stealthEntryAllowed: true, wandHintAvailable: false })).toBe('crackQuiet');
+    // ステルス未解放ならダイナミック扱い
+    expect(doorCheckMethod({ entryMode: 'stealth', stealthEntryAllowed: false, wandHintAvailable: true })).toBe('crackFast');
+  });
+
+  it('所要時間 doorCheck.durationSec（1.5〜2 秒）・しゃがむ・結果を記録して報告する', () => {
+    const { ctx, ally, door } = setup({ trapped: false });
+    startCheck(ctx, ally);
     const sec = runTick((dt) => tickCheck(ctx, ally, dt));
     expect(sec).toBeGreaterThanOrEqual(1.5 - 0.15);
     expect(sec).toBeLessThanOrEqual(2 + 0.15);
     expect(ally.body.setPose).toHaveBeenCalledWith('crouch');
-    expect(ctx.doorChecks.get(door.id)).toMatchObject({ locked: true, trapFound: false });
-    expect(ctx.ack).toContain('施錠');
+    expect(ctx.doorChecks.get(door.id)).toMatchObject({ locked: false, trapFound: false });
+    expect(ctx.ack).toContain('未施錠');
     expect(ctx.ack).toContain('トラップ無し');
     expect(ctx.ackLeft).toBeGreaterThan(0);
-    // 先頭の隊員はオプティワンドを差し込む扉の下端に視線を置く
-    const aims = (ally.body.aimAt as ReturnType<typeof vi.fn>).mock.calls;
-    expect(aims.length).toBeGreaterThan(0);
-    expect(aims.every((c) => (c[1] as number) < 0.5)).toBe(true);
-    expect(ally.progress).toContain('ワンド');
   });
 
-  it('トラップがあれば発見（detectChance 内）して報告し、発見済みとして記録する', () => {
-    const { ctx, ally, door, traps, radio } = setup({ trapped: true, rand: 0.1 });
-    ally.checkLeft = cfg.doorCheck.durationSec;
-    runTick((dt) => tickCheck(ctx, ally, dt));
+  it('ダイナミック: 扉を素早く少し開けて隙間を見て、罠を確実に見つける（起爆しない）', () => {
+    const { ctx, ally, door, traps, radio, detonations, commands } = setup({ trapped: true, rand: 0.99, entryMode: 'dynamic' });
+    startCheck(ctx, ally);
+    runTick((dt) => {
+      const busy = tickCheck(ctx, ally, dt);
+      traps.update(dt);
+      return busy;
+    });
+    expect(commands).toEqual([{ deg: SAFE_DISARM_PEEK_DEG, fast: true }]);
+    expect(door.angle).toBe(SAFE_DISARM_PEEK_DEG);
+    expect(detonations).toEqual([]);
     expect(traps.isDiscovered(door.id)).toBe(true);
     expect(ctx.doorChecks.get(door.id)).toMatchObject({ trapFound: true, locked: false });
     expect(ctx.ack).toContain('トラップ有り');
     expect(radio.some((l) => l.ja.includes('トラップ有り') && l.ja.includes('未施錠'))).toBe(true);
+    const aims = (ally.body.aimAt as ReturnType<typeof vi.fn>).mock.calls;
+    expect(aims.every((c) => (c[1] as number) > 0.5)).toBe(true);
+    expect(ally.progress).toContain('少し開けて');
   });
 
-  it('detectChance を外れると見落とす（トラップ無しと報告される）', () => {
-    const { ctx, ally, door, traps } = setup({ trapped: true, rand: 0.99 });
-    ally.checkLeft = cfg.doorCheck.durationSec;
+  it('ステルスでワンド未解放: 静かに（slow）少し開けて確認する', () => {
+    const { ctx, ally, door, traps, commands } = setup({ trapped: true, entryMode: 'stealth', wand: false });
+    startCheck(ctx, ally);
     runTick((dt) => tickCheck(ctx, ally, dt));
-    expect(traps.isRigged(door.id)).toBe(true);
-    expect(traps.isDiscovered(door.id)).toBe(false);
-    expect(ctx.doorChecks.get(door.id)?.trapFound).toBe(false);
+    expect(commands).toEqual([{ deg: SAFE_DISARM_PEEK_DEG, fast: false }]);
+    expect(traps.isDiscovered(door.id)).toBe(true);
   });
 
-  it('報告文: 施錠/未施錠 × トラップ有り/無し', () => {
+  it('ステルス + ワンド: 扉を開けずに扉の下から見て、罠を確実に見つける', () => {
+    const { ctx, ally, door, traps, commands } = setup({ trapped: true, entryMode: 'stealth', wand: true });
+    startCheck(ctx, ally);
+    runTick((dt) => tickCheck(ctx, ally, dt));
+    expect(commands).toEqual([]);
+    expect(door.angle).toBe(0);
+    expect(traps.isDiscovered(door.id)).toBe(true);
+    const aims = (ally.body.aimAt as ReturnType<typeof vi.fn>).mock.calls;
+    expect(aims.every((c) => (c[1] as number) < 0.5)).toBe(true);
+    expect(ally.progress).toContain('ワンド');
+  });
+
+  it('施錠ドア: 少し開ける確認では罠は未確認 / ワンドなら施錠でも確認できる', () => {
+    const crack = setup({ trapped: true, locked: true, entryMode: 'dynamic' });
+    startCheck(crack.ctx, crack.ally);
+    runTick((dt) => tickCheck(crack.ctx, crack.ally, dt));
+    expect(crack.commands).toEqual([]);
+    expect(crack.traps.isDiscovered(crack.door.id)).toBe(false);
+    expect(crack.ctx.doorChecks.get(crack.door.id)).toMatchObject({ locked: true, trapFound: false, trapUnknown: true });
+    expect(crack.ctx.ack).toContain('未確認');
+
+    const wand = setup({ trapped: true, locked: true, entryMode: 'stealth', wand: true });
+    startCheck(wand.ctx, wand.ally);
+    runTick((dt) => tickCheck(wand.ctx, wand.ally, dt));
+    expect(wand.traps.isDiscovered(wand.door.id)).toBe(true);
+    expect(wand.ctx.doorChecks.get(wand.door.id)).toMatchObject({ locked: true, trapFound: true });
+  });
+
+  it('報告文: 施錠/未施錠 × トラップ有り/無し/未確認', () => {
     expect(checkResultLine(true, true)[0]).toMatch(/施錠.*トラップ有り/);
     expect(checkResultLine(false, false)[0]).toMatch(/未施錠.*トラップ無し/);
+    expect(checkResultLine(true, false, true)[0]).toMatch(/施錠.*未確認/);
   });
 });
 

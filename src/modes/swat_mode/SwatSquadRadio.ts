@@ -693,10 +693,17 @@ export const MIRROR_START: readonly RadioLine[] = [
 ];
 
 /** ドアチェック（オプティワンドで扉の裏のワイヤーを見る + ノブで施錠確認）の開始 */
-export const CHECK_START: readonly RadioLine[] = [
+export const CHECK_START_WAND: readonly RadioLine[] = [
   ['ワンドで扉の裏を確認する。ワイヤーと鍵だ。', 'Wanding the door. Checking for wire and lock.'],
   ['ワンドを差し込む。罠がないか見る。', 'Wand going under. Looking for a tripwire.'],
   ['扉の裏をワンドで見る。少し待て。', 'Checking behind the door with the wand. Hold.'],
+];
+
+/** ドアチェック（扉を少し開けて隙間のワイヤーを見る + ノブで施錠確認）の開始 */
+export const CHECK_START_CRACK: readonly RadioLine[] = [
+  ['扉を少し開けて確認する。ワイヤーを見る。', 'Cracking the door. Checking for wire.'],
+  ['隙間から罠を確認する。待て。', 'Checking the gap for traps. Hold.'],
+  ['ノブを確かめて、少しだけ開ける。', 'Testing the knob, cracking it open.'],
 ];
 
 /** ドアチェックの結果（施錠 × トラップ）。{lock}/{trap} は日本語 / lockEn/trapEn は英語 */
@@ -705,12 +712,12 @@ export const CHECK_RESULT: readonly RadioLine[] = [
   ['確認した。{lock}、{trap}。', 'Checked. {lockEn}, {trapEn}.'],
 ];
 
-export function checkResultLine(locked: boolean, trapFound: boolean): RadioLine {
+export function checkResultLine(locked: boolean, trapFound: boolean, trapUnknown = false): RadioLine {
   return pickRadio(CHECK_RESULT, {
     lock: locked ? '施錠' : '未施錠',
     lockEn: locked ? 'Door is locked' : 'Door is unlocked',
-    trap: trapFound ? 'トラップ有り' : 'トラップ無し',
-    trapEn: trapFound ? 'Trap detected' : 'No trap',
+    trap: trapUnknown ? '開けられず罠は未確認' : trapFound ? 'トラップ有り' : 'トラップ無し',
+    trapEn: trapUnknown ? "can't crack it, trap unknown" : trapFound ? 'Trap detected' : 'No trap',
   });
 }
 

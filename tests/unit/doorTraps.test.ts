@@ -71,7 +71,6 @@ describe('squad.json: doorTrap 設定', () => {
     expect(cfg.disarmSec).toBeGreaterThanOrEqual(3);
     expect(cfg.failChance).toBeGreaterThan(0);
     expect(cfg.failChance).toBeLessThan(0.5);
-    expect(squadCfg.doorCheck.detectChance).toBeGreaterThan(0.5);
   });
 });
 
