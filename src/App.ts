@@ -449,6 +449,13 @@ export class App {
         suspectPositions: () => this.suspectPositions(),
         victims: () => this.trapVictims(),
         rooms: map.rooms,
+        onSpotted: (_doorId, how) =>
+          this.subtitle.show(
+            how === 'crack'
+              ? t('扉の隙間にワイヤー — ブービートラップだ！', 'Tripwire through the gap — booby trap!')
+              : t('扉の裏に爆薬 — ブービートラップだ！', 'Charge rigged on the door — booby trap!'),
+            2.4,
+          ),
       });
       this.scene.add(this.doorTraps.root);
       swatEntities.attachDoorTraps((doorId) => this.doorTraps?.isRigged(doorId) === true);
@@ -584,7 +591,6 @@ export class App {
           bus: this.bus,
           subtitle: this.subtitle,
           root: this.scene,
-          check: squadCfg.doorCheck,
           trap: squadCfg.doorTrap,
           allowC2: swatUnlocks.c2Breach,
         });
@@ -1387,7 +1393,7 @@ export class App {
     if (this.suspectMission?.isSurrendering) return 'surrender';
     const dw = this.doorWork?.activeWork;
     if (dw === 'c2' || dw === 'disarm') return 'trap';
-    if (dw === 'check' || dw === 'lockpick') return 'lock';
+    if (dw === 'lockpick') return 'lock';
     const hold = this.interaction.activeHold;
     if (!hold) return null;
     if (hold.providerId === 'barricade') return 'barricade';

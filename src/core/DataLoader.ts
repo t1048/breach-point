@@ -2362,7 +2362,7 @@ function readAllyWounds(r: Reader, o: Record<string, unknown>): AllyWoundsConfig
 }
 
 export const DEFAULT_INVENTORY: SquadInventoryConfig = { flashbang: 4, gas: 3 };
-export const DEFAULT_DOOR_CHECK: DoorCheckConfig = { durationSec: 1.7, detectChance: 0.9, spotChance: 0.35 };
+export const DEFAULT_DOOR_CHECK: DoorCheckConfig = { durationSec: 1.7, spotChance: 0.35 };
 export const DEFAULT_DOOR_TRAP: DoorTrapConfig = {
   maxCount: 2,
   baseChance: 0.55,
@@ -2392,7 +2392,6 @@ function readDoorCheck(r: Reader, o: Record<string, unknown>): DoorCheckConfig {
   const d = DEFAULT_DOOR_CHECK;
   return {
     durationSec: r.numOr(v, 'durationSec', 'doorCheck', d.durationSec, 0.3, 15),
-    detectChance: r.numOr(v, 'detectChance', 'doorCheck', d.detectChance, 0, 1),
     spotChance: r.numOr(v, 'spotChance', 'doorCheck', d.spotChance, 0, 1),
   };
 }

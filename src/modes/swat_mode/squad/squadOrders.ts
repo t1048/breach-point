@@ -152,6 +152,8 @@ export interface QuickOrderInfo {
   busy: 'check' | 'disarm' | 'entry' | null;
   /** チェックまたは気付きでトラップ発見済み（未解除） */
   trapKnown: boolean;
+  /** チェックしたが罠を確かめられなかった（施錠ドアを少し開けて覗けない） */
+  trapUnknown?: boolean;
   /** ドアチェック済み */
   checked: boolean;
   /** 階段を見ているとき: 上り（true）/ 下り（false）。それ以外は null */
@@ -207,7 +209,8 @@ export function quickOrderInfo(ctx: SquadContext, orderCtx: OrderContext): Quick
     const recommend = k.scouted ? recommendEntry(threats, civilians) : null;
     const trapKnown = ctx.traps?.isDiscovered(door.id) === true;
     const checked = ctx.doorChecks.has(door.id);
-    const base = { scouted: k.scouted, threats, civilians, recommend, trapKnown, checked };
+    const trapUnknown = !trapKnown && ctx.doorChecks.get(door.id)?.trapUnknown === true;
+    const base = { scouted: k.scouted, threats, civilians, recommend, trapKnown, trapUnknown, checked };
     const atDoor = targets.filter((a) => a.door === door || a.entryPortal?.door === door);
     if (atDoor.some((a) => a.checkLeft > 0)) {
       return { ...base, order: 'check', stage: 'check', busy: 'check' };
@@ -295,7 +298,13 @@ export function quickOrderHint(ctx: SquadContext, dt: number): string {
     else if (info.stage === 'stack') text = `Z : ${t('スタック＆ドアチェック', 'Stack Up & Check Door')}${t('（次: オープン&クリア）', ' (next: open & clear)')}`;
     else if (info.stage === 'check') text = `Z : ${t('ドアチェック（罠・施錠）', 'Check Door (Trap & Lock)')}`;
     else if (info.stage === 'entry') {
-      const trap = info.trapKnown ? t('（罠発見: 解除してから開ける）', ' (trap found: disarm first)') : '';
+      const trap = info.trapKnown
+        ? t('（罠発見: 解除してから開ける）', ' (trap found: disarm first)')
+        : info.trapUnknown
+          ? ctx.c2Allowed
+            ? t('（罠未確認: C2 なら罠ごと吹き飛ばせる）', ' (trap unknown: C2 blows it safely)')
+            : t('（罠未確認）', ' (trap unknown)')
+          : '';
       const style =
         info.order === 'clear' && ctx.entryMode === 'stealth'
           ? t('（ステルス: パイ切り）', ' (Stealth: pie)')
@@ -659,6 +668,7 @@ export function resetUnitForOrder(ally: AllyUnit, order: SquadOrder): void {
   ally.mirrorStarted = false;
   ally.checkLeft = 0;
   ally.checkStarted = false;
+  ally.checkMethod = undefined;
   ally.disarmLeft = 0;
   ally.disarmStarted = false;
   ally.lockpickLeft = 0;

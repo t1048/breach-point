@@ -295,6 +295,8 @@ export interface AllyUnit extends HitTarget {
   /** ドアチェック（施錠・トラップ確認）の残り秒（>0 の間、ドア際でしゃがんで確認する） */
   checkLeft: number;
   checkStarted: boolean;
+  /** 進行中のドアチェックの方法（開始時に突入モード・解放状況で決める） */
+  checkMethod?: DoorCheckMethod;
   /** トラップ解除の残り秒 / 作業を始めたか */
   disarmLeft: number;
   disarmStarted: boolean;
@@ -339,10 +341,20 @@ export interface StairOp {
   announced: boolean;
 }
 
+/**
+ * 隊員のドアチェックの方法。
+ * - wand: ステルス突入 + オプティワンド解放済み。扉の下から無音で扉の裏を見る（施錠ドアでも確認できる）
+ * - crackQuiet: ステルス突入でワンド未解放。扉を静かにゆっくり少し開けて隙間を見る
+ * - crackFast: ダイナミック突入。扉を素早く少し開けて隙間を見る（扉の音が大きい）
+ */
+export type DoorCheckMethod = 'wand' | 'crackQuiet' | 'crackFast';
+
 /** ドアチェックの結果（先頭の隊員の申告。トラップを見落とすと false になり得る） */
 export interface DoorCheckResult {
   locked: boolean;
   trapFound: boolean;
+  /** 罠を確かめられなかった（施錠ドアは少し開けて覗けない） */
+  trapUnknown?: boolean;
   time: number;
 }
 

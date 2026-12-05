@@ -10,7 +10,7 @@ function setup(opts: { rigged?: boolean; rolls?: number[]; aimed?: () => unknown
   const el = () => ({ style: {} as Record<string, string>, append: vi.fn(), appendChild: vi.fn(), remove: vi.fn(), textContent: '' });
   (globalThis as { document?: unknown }).document = { createElement: vi.fn(el), body: { appendChild: vi.fn() } };
   const door = {
-    id: 'd1', centerX: 0, centerZ: 0, sillY: 0, normalX: 0, normalZ: 1, angle: 0, targetAngle: 0, locked: false,
+    id: 'd1', centerX: 0, centerZ: 0, sillY: 0, normalX: 0, normalZ: 1, angle: 0, targetAngle: 0, locked: false, peekAngle: 25,
     toggle: vi.fn(),
     command: vi.fn((deg: number) => {
       door.targetAngle = deg;
@@ -96,13 +96,19 @@ describe('PlayerDoorWork（プレイヤー自身のドアチェック・罠解�
     expect(s.door.toggle).toHaveBeenCalledTimes(1);
   });
 
-  it('F 長押しでドアチェックを完了すると、確率で罠を発見する（見落としもある）', () => {
-    const hit = setup({ rolls: [0.1] });
-    hit.hold(0.25 + CHECK.durationSec + 0.01);
-    expect(hit.traps.discover).toHaveBeenCalledWith('d1');
-    const miss = setup({ rolls: [0.95] });
-    miss.hold(0.25 + CHECK.durationSec + 0.01);
-    expect(miss.traps.discover).not.toHaveBeenCalled();
+  it('F 長押しのドアチェックは無い（罠は少し開けて目視 / オプティワンドで見つける）', () => {
+    const s = setup();
+    s.hold(0.25 + CHECK.durationSec + 0.01);
+    expect(s.traps.discover).not.toHaveBeenCalled();
+    expect(s.door.toggle).not.toHaveBeenCalled();
+  });
+
+  it('施錠ドアは F 長押し 1 回でそのままキーピック解錠できる（チェック不要）', () => {
+    const s = setup({ rigged: false });
+    s.door.locked = true;
+    s.hold(0.25 + 3 + 0.01);
+    expect(s.door.locked).toBe(false);
+    expect(s.traps.discover).not.toHaveBeenCalled();
   });
 
   it('発見済みの罠は F 長押しで解除でき、失敗すると起爆する', () => {
@@ -151,14 +157,28 @@ describe('PlayerDoorWork（プレイヤー自身のドアチェック・罠解�
     expect(s.door.breachExplosive).not.toHaveBeenCalled();
   });
 
-  it('発見済みの罠があるドアは F 短押しで開かず、ホイールで開くこともできない', () => {
+  it('発見済みの罠があるドアは F 短押しで開かず、ホイールでも「少し開ける」より先へは開けない', () => {
     const s = setup();
     s.traps.discover();
     s.hold(0.1);
     expect(s.door.toggle).not.toHaveBeenCalled();
     expect(s.subtitle.show).toHaveBeenCalled();
+    // 閉じている → 少し開けるのは可（ワイヤーの遊びの範囲）
     s.provider().onWheel?.(s.door, -1);
-    expect(s.door.stepStage).not.toHaveBeenCalled();
+    expect(s.door.stepStage).toHaveBeenCalledTimes(1);
+    // 少し開けた状態からさらに開けるのは不可
+    s.door.angle = s.door.targetAngle = 25;
+    s.provider().onWheel?.(s.door, -1);
+    expect(s.door.stepStage).toHaveBeenCalledTimes(1);
+  });
+
+  it('少し開けて罠を見つけたドアも、そのまま F 長押しの解除対象になる', () => {
+    const s = setup({ rolls: [0.9] });
+    s.traps.discover();
+    s.door.angle = s.door.targetAngle = 25;
+    expect(s.provider().resolve()).toBe(s.door);
+    s.hold(0.25 + 5 + 0.01);
+    expect(s.traps.disarm).toHaveBeenCalledWith('d1');
   });
 
   it('解除中に扉が 12 度開いて aimed() が一瞬 null になっても近距離なら解除が継続する', () => {

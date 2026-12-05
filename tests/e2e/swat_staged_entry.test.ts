@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { EntityDef } from '../../src/core/types';
+import { SAFE_DISARM_PEEK_DEG } from '../../src/world/DoorTraps';
 import {
   createSquadHarness,
   defaultAllies,
@@ -64,7 +65,8 @@ describe('Z の段階（実機）', () => {
     pressZ();
     for (const a of h.squad.allies) expect(a.order).toBe('stack');
     h.step(1);
-    expect(door.angle).toBe(0);
+    // ダイナミックのチェックは扉を少し（SAFE_DISARM_PEEK_DEG）開けて隙間を見るだけ。全開はしない
+    expect(door.angle).toBeLessThanOrEqual(SAFE_DISARM_PEEK_DEG + 0.01);
     h.step(9);
     const res = h.squad.doorChecks.get(door.id);
     expect(res).toBeDefined();
@@ -72,7 +74,8 @@ describe('Z の段階（実機）', () => {
     expect(res!.locked).toBe(false);
     expect(h.traps!.isDiscovered(door.id)).toBe(true);
     for (const a of h.squad.allies) expect(a.checkLeft).toBe(0);
-    expect(door.angle).toBe(0);
+    expect(door.angle).toBeLessThanOrEqual(SAFE_DISARM_PEEK_DEG + 0.01);
+    expect(blasts).toBe(0);
     expect(h.squad.quickOrderHint(1)).toContain('オープン&クリア');
     expect(h.squad.quickOrderHint(1)).toContain('罠発見');
 
@@ -119,13 +122,29 @@ describe('Z の段階（実機）', () => {
     expect(h.traps!.disarmed).toBe(1);
   });
 
-  it('トラップなしのドアでも Z の段階は同じ。スタック時のチェックは「トラップ無し」を報告する', () => {
+  it('施錠ドアはダイナミックのチェック（少し開ける）では開けられず「罠は未確認」。扉は閉じたまま', () => {
     const { h, door, pressZ } = setup({ trapped: false, locked: true });
     pressZ();
     h.step(10);
     expect(door.angle).toBe(0);
-    expect(h.squad.doorChecks.get(door.id)).toMatchObject({ trapFound: false, locked: true });
+    expect(h.squad.doorChecks.get(door.id)).toMatchObject({ trapFound: false, locked: true, trapUnknown: true });
     expect(h.squad.quickOrderHint(1)).toContain('強行突入');
+    expect(h.squad.quickOrderHint(1)).toContain('罠未確認');
+  });
+
+  it('C2 爆破突入は未発見の罠に関係なく、罠ごと吹き飛ばして起爆させない', () => {
+    const { h, door, aim } = setup({ trapped: true });
+    h.squad.rand = () => 0.99; // 先頭は罠に気付かない
+    let blasts = 0;
+    h.bus.on('doorTrapDetonated', () => blasts++);
+    aim();
+    expect(h.issueOrder('c2Clear', { door })).toBe(true);
+    h.step(14);
+    expect(h.traps!.isRigged(door.id)).toBe(false);
+    expect(h.traps!.isDiscovered(door.id)).toBe(false);
+    expect(blasts).toBe(0);
+    expect(h.traps!.detonated).toBe(0);
+    expect(door.angle).toBeGreaterThan(30);
   });
 });
 

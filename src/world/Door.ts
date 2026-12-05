@@ -259,6 +259,11 @@ export class Door {
     for (const c of this.colliders) c.throwPass = opening;
   }
 
+  /** 扉板が開く向き（+1 = normal 側へ開く）。最後に開けた人の反対側。 */
+  get swingSide(): number {
+    return this.swingSign;
+  }
+
   get stage(): DoorStage {
     if (this.angle < EPS) return 'closed';
     return this.angle < (this.peekAngle + this.maxAngle) / 2 ? 'peek' : 'open';
