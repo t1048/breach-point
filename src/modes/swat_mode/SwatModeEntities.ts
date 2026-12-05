@@ -19,6 +19,7 @@ import type { TextureLibrary } from '../../world/Materials';
 import type { StairMark } from '../../world/Walk';
 import { evaluateC2BlastCone } from './SwatSquadTactics';
 import { SWAT_C2_BLAST_HALF_ANGLE_DEG, SWAT_C2_BLAST_RADIUS, SWAT_C2_MAX_DAMAGE } from './SwatSquadProfile';
+import type { StandoffView } from '../../ai/shared/Standoff';
 
 /** 民間人が「ガスを浴びた」とみなす濃度と累積秒 */
 const CIVILIAN_GAS_DENSITY = 0.2;
@@ -65,6 +66,7 @@ export class SwatModeEntities {
   private alert: AlertView | null = null;
   /** トラップ設置済みドアの照会（容疑者 AI が開けて踏まないようにする）。 */
   private isDoorTrappedFn: ((doorId: string) => boolean) | null = null;
+  private standoff: StandoffView | null = null;
   /** 民間人ごとの CS ガス曝露の累積（秒）。一定を超えると行動不能 + 減点 */
   private readonly civilianGasSec = new Map<string, number>();
   private readonly gasProbe = new THREE.Vector3();
@@ -118,6 +120,7 @@ export class SwatModeEntities {
                 alert: () => this.alert,
                 ambushChanceMul: () => this.ambushChanceMul,
                 isDoorTrapped: (doorId) => this.isDoorTrappedFn?.(doorId) === true,
+                standoff: () => this.standoff,
               }
             : null,
           textures,
@@ -232,6 +235,11 @@ export class SwatModeEntities {
   }
 
   /** 停電中の見え方（暗闇・ライト）を容疑者の知覚へ渡す */
+  /** 籠城の膠着を接続（窓越しに見えただけでは撃ち始めない） */
+  attachStandoff(view: StandoffView | null): void {
+    this.standoff = view;
+  }
+
   attachDarkness(d: DarknessView): void {
     this.perception?.attachDarkness(d);
   }

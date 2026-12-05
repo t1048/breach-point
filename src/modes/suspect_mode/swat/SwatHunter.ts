@@ -236,6 +236,7 @@ export class SwatHunter implements HitTarget {
   flashRetryCd = 0;
   readonly targetWrapper: AllyTarget;
   private readonly selfPosTmp: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly standoffEyeTmp: Vec3 = { x: 0, y: 0, z: 0 };
 
   constructor(
     readonly id: string,
@@ -958,6 +959,19 @@ export class SwatHunter implements HitTarget {
       this.spotTimer = Math.max(0, this.spotTimer - dt);
       this.aimAtMeSec = Math.max(0, this.aimAtMeSec - dt * 2);
       return;
+    }
+    // 膠着中: 窓越しに容疑者が見えても、照準を向けられても交戦を始めない（建物に踏み込むか誰かが撃つまで）
+    const standoff = this.ctx.standoff?.() ?? null;
+    if (standoff) {
+      const eye = this.standoffEyeTmp;
+      eye.x = this.body.px;
+      eye.y = eyeY;
+      eye.z = this.body.pz;
+      if (standoff.holdsFire(eye, threat.point)) {
+        this.spotTimer = Math.max(0, this.spotTimer - dt);
+        this.aimAtMeSec = Math.max(0, this.aimAtMeSec - dt * 2);
+        return;
+      }
     }
     if (!engaged) {
       const dx = threat.x - this.body.px;

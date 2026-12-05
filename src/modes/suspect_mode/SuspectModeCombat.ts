@@ -22,6 +22,7 @@ import {
   stepToward,
   type XZ,
 } from '../../ai/shared/SquadRoute';
+import type { StandoffView } from '../../ai/shared/Standoff';
 
 /** 戦闘系ステートが参照するターゲット情報（プレイヤー・対敵対象） */
 export interface CombatTarget {
@@ -74,6 +75,8 @@ export interface CombatContext {
   ignorePlayer?: boolean;
   /** ブービートラップが仕掛けられたドアか（味方容疑者は自分で仕掛けた罠を避ける） */
   isDoorTrapped?: (doorId: string) => boolean;
+  /** 籠城の膠着（屋内外をまたぐ視線では交戦を始めない）。未設定/null なら膠着なし */
+  standoff?: () => StandoffView | null;
 }
 
 const BODY_RADIUS = 0.3;

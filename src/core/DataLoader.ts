@@ -17,6 +17,7 @@ import type {
   SiegeConfig,
   SiegePlayerFatigue,
   SiegeNegotiationConfig,
+  SiegeStandoffConfig,
   AmbushParams,
   MirrorConfig,
   OptiwandConfig,
@@ -1996,6 +1997,7 @@ export const DEFAULT_SIEGE: SiegeConfig = {
     suspectPrepPerTurn: 10,
     prepSecPerTrap: 40,
   },
+  standoff: { enabled: true, shyRetreatM: 2.5, shyHoldSec: 6 },
 };
 
 /** siege.json（必須ファイル。キーの欠落だけ DEFAULT_SIEGE で補う）。 */
@@ -2081,7 +2083,14 @@ export function validateSiege(raw: unknown, source = 'siege'): SiegeConfig {
   if (negotiation.fatiguePerTurnBlackout < negotiation.fatiguePerTurn) {
     r.fail('negotiation.fatiguePerTurnBlackout', 'fatiguePerTurnBlackout は fatiguePerTurn 以上である必要があります');
   }
-  return { startFatigue, supplyFatigue, startHour, powerPreCutChance, powerCutFatigue, player, ai, negotiation };
+  const so = o.standoff === undefined ? {} : r.obj(o.standoff, 'standoff');
+  const ds = d.standoff;
+  const standoff: SiegeStandoffConfig = {
+    enabled: so.enabled === undefined ? ds.enabled : r.bool(so, 'enabled', 'standoff'),
+    shyRetreatM: r.numOr(so, 'shyRetreatM', 'standoff', ds.shyRetreatM, 0, 10),
+    shyHoldSec: r.numOr(so, 'shyHoldSec', 'standoff', ds.shyHoldSec, 0.5, 60),
+  };
+  return { startFatigue, supplyFatigue, startHour, powerPreCutChance, powerCutFatigue, player, ai, negotiation, standoff };
 }
 
 function readCombat(r: Reader, e: Record<string, unknown>, p: string, required: boolean): CombatParams | undefined {

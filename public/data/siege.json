@@ -32,5 +32,10 @@
     "spreadMulPerNorm": 0.3,
     "reactionAddSecAt100": 0.27,
     "moralePenaltyAt100": 20
+  },
+  "standoff": {
+    "enabled": true,
+    "shyRetreatM": 2.5,
+    "shyHoldSec": 6
   }
 }

@@ -9,6 +9,7 @@ import { HumanoidBody } from '../../ai/shared/HumanoidBody';
 import { Morale } from '../../ai/shared/Morale';
 import type { NegotiationSuspect } from '../../ai/shared/NegotiationContracts';
 import { StateMachine } from '../../ai/shared/StateMachine';
+import { StandoffShy, type StandoffView } from '../../ai/shared/Standoff';
 import { blockedAtFiltered, resolveFloorY, stepToward, type XZ } from '../../ai/shared/SquadRoute';
 import type { AiFatigueEffects } from '../../rules/siegeFatigue';
 import {
@@ -79,6 +80,9 @@ export class Accomplice implements HitTarget, NegotiationSuspect {
   private patrolTimer = 0;
   private patrolTarget: Vec3 | null = null;
   private patrolElapsed = 0;
+  /** 膠着中に窓越しに SWAT を見た: 撃たずに窓から身を引く */
+  private readonly standoffShy = new StandoffShy();
+  private readonly standoffSelfTmp: Vec3 = { x: 0, y: 0, z: 0 };
   private prevMorale: number;
   private hesitateRetreated = 0;
   private unwatchedSurrenderSec = 0;
@@ -481,8 +485,43 @@ export class Accomplice implements HitTarget, NegotiationSuspect {
     );
   }
 
+  /** 膠着中で、自分と相手（point）が屋内と屋外に分かれているなら膠着の設定を返す（＝交戦を始めない） */
+  private standoffAgainst(point: Vec3): StandoffView | null {
+    const so = this.ctx?.standoff?.() ?? null;
+    if (!so) return null;
+    const st = this.state;
+    if (st !== SuspectState.BARRICADED && st !== SuspectState.ALERT) return null;
+    return so.holdsFire(this.body.chestPos(this.standoffSelfTmp), point) ? so : null;
+  }
+
+  private shyFromWindow(pos: Vec3, so: StandoffView): void {
+    this.standoffShy.trigger(pos, so.shyHoldSec);
+    this.body.faceToward(pos.x, pos.z);
+  }
+
+  /** 膠着中の身を引く動き（BARRICADED のみ）。戻り値 true = このフレームの行動を占有した */
+  private updateStandoffShy(dt: number): boolean {
+    if (!this.standoffShy.active || !this.ctx || this.blindLeft > 0) return false;
+    const so = this.ctx.standoff?.() ?? null;
+    const retreat = this.mobility ? (so?.shyRetreatM ?? 0) : 0;
+    const speed = (this.combat?.moveSpeed ?? 1) * 0.6;
+    if (!this.standoffShy.update(this.body, this.ctx.colliders, dt, speed, retreat)) return false;
+    if (this.patrolTarget) {
+      this.patrolTarget = null;
+      this.patrolElapsed = 0;
+      this.nav?.reset();
+    }
+    return true;
+  }
+
   /** SWAT の警告コールを受けた。 */
   onWarned(pos: Vec3, pressureScale = 1): void {
+    // 膠着中の窓越しの呼びかけには応じない（撃ち返しもしない）
+    const so = this.standoffAgainst(pos);
+    if (so) {
+      this.shyFromWindow(pos, so);
+      return;
+    }
     if (this.alive) this.warned = true;
     if (!this.managed || this.warningLeft > 0) return;
     this.warningLeft = this.warningCooldown;
@@ -581,6 +620,7 @@ export class Accomplice implements HitTarget, NegotiationSuspect {
   }
 
   private updateBarricaded(dt: number): void {
+    if (this.updateStandoffShy(dt)) return;
     const mob = this.mobility;
     if (!mob || !this.combat || !this.nav || this.blindLeft > 0) return;
     if (mob.guardHostageRoom && this.hasUnsecuredCivilianInSameRoom()) {
@@ -813,6 +853,12 @@ export class Accomplice implements HitTarget, NegotiationSuspect {
 
   onSpotted(pos: Vec3): void {
     if (!this.canPerceive || this.blindLeft > 0) return;
+    // 膠着中: 窓越しに見えただけでは撃たない（pos は相手の足元。胴の高さで屋内外を判定する）
+    const so = this.standoffAgainst({ x: pos.x, y: pos.y + 1.0, z: pos.z });
+    if (so) {
+      this.shyFromWindow(pos, so);
+      return;
+    }
     this.body.faceToward(pos.x, pos.z);
     this.known = { x: pos.x, y: pos.y, z: pos.z };
     this.setState(SuspectState.CONFRONTATION);

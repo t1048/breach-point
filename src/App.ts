@@ -86,6 +86,8 @@ import {
   type ResultReport,
 } from './modes/suspect_mode/SuspectMode';
 import { SuspectAllyDirector } from './modes/suspect_mode/SuspectAllies';
+import { Standoff } from './rules/Standoff';
+import type { StandoffBreakReason } from './core/events';
 import { suspectLoadout, type SuspectLoadout } from './modes/suspect_mode/SuspectLoadout';
 
 type AppPhase = 'briefing' | 'negotiation' | 'playing' | 'paused' | 'ended';
@@ -224,6 +226,8 @@ export class App {
   /** スローフォンの盗聴器を仕掛けた部屋（SWAT モード） */
   private bugRoom: RoomDef | null = null;
   private readonly rooms: readonly RoomDef[];
+  /** 突入開始時の膠着（窓越しに見えただけでは撃ち始めない）。両モード共通 */
+  private readonly standoff: Standoff;
   /** SWAT モード: 容疑者 AI が配電盤でブレーカーを落とすまでの手間（秒） */
   private aiBreakerSec = 0;
   private aiBreakerDone = false;
@@ -398,6 +402,12 @@ export class App {
       this.scene.add(this.swatEntities.root);
     }
     this.rooms = map.rooms;
+    this.standoff = new Standoff(siegeCfg.standoff, map.rooms, this.bus);
+    this.suspectEntities?.attachStandoff(this.standoff);
+    this.swatEntities?.attachStandoff(this.standoff);
+    this.bus.on('standoffBroken', ({ reason }) => {
+      if (this.phase === 'playing') this.subtitle.show(this.standoffBrokenText(reason), 3.2);
+    });
     // 配電盤（屋内の 1 階の壁）。容疑者も SWAT も F 長押しでメインブレーカーを落とす / 上げる
     const placement = findPanelPlacement(
       { rooms: map.rooms, doors: map.doors, windows: map.windows, colliders: this.world.colliders },
@@ -669,6 +679,7 @@ export class App {
         intel: perceptionCfg.swatIntel,
         gear: this.squadCfg.inventory,
         mirror: this.squadCfg.mirror,
+        standoff: () => this.standoff,
         isPlayerSurrendering: () => this.suspectMission?.isSurrendering ?? false,
         isPlayerSurrendered: () => this.suspectMission?.isSurrendered ?? false,
       });
@@ -1156,6 +1167,15 @@ export class App {
     this.squadTour?.setVisible(true);
     this.applyNegotiationOutcome();
     this.applySiegeFatigue();
+    if (this.standoff.holding) {
+      this.subtitle.show(
+        t(
+          '膠着中 — 窓越しに睨み合っている。先に撃つか踏み込めば均衡が崩れる',
+          'Standoff — both sides watching through the windows. The first shot or the first step inside breaks it',
+        ),
+        4.5,
+      );
+    }
     // 交渉中に外部から電気を止められたまま突入なら、容疑者は暗闇に慣れて最初からライトを点けている
     this.flashlights.adapted = !this.power.utility;
     if (this.mode === 'swat') this.beginSwatMission();
@@ -1314,6 +1334,7 @@ export class App {
       return;
     }
     this.roe?.update(dt);
+    if (this.standoff.holding) this.standoff.checkEntry(this.assaultPositions());
     this.updatePowerPromise(dt);
     if (this.suspectSelfAid) this.suspectSelfAid.update(dt, this.selfAidTargets());
     this.medkit?.update(dt); // player / weapons より前（移動の上限と射撃禁止を同フレームで効かせる）
@@ -1887,6 +1908,33 @@ export class App {
     }
   }
 
+  /** 突入側（SWAT モード: プレイヤー + 隊員、容疑者モード: 敵 SWAT）の位置。膠着の突入判定に使う */
+  private *assaultPositions(): Generator<{ x: number; z: number; footY: number }> {
+    if (!this.swatTeam) {
+      yield* this.swatSidePositions();
+      return;
+    }
+    for (const h of this.swatTeam.livingTargets()) yield { x: h.px, z: h.pz, footY: h.footY };
+  }
+
+  private standoffBrokenText(reason: StandoffBreakReason): string {
+    const suspect = this.mode === 'suspect';
+    switch (reason) {
+      case 'gunfire':
+        return t('銃声 — 膠着が破れた', 'Shots fired — the standoff is broken');
+      case 'entry':
+        return suspect
+          ? t('SWAT が建物に踏み込んできた！', 'SWAT is inside the building!')
+          : t('建物内に進入 — 膠着は終わった', 'Entry made — the standoff is over');
+      case 'trap':
+        return t('爆発 — 膠着が破れた', 'Explosion — the standoff is broken');
+      default:
+        return suspect
+          ? t('突入が始まった！', 'The assault has begun!')
+          : t('突入開始 — 膠着は終わった', 'Assault underway — the standoff is over');
+    }
+  }
+
   private *suspectPositions(): Generator<{ x: number; z: number; footY: number }> {
     for (const s of this.swatEntities?.suspects.values() ?? []) {
       if (s.alive) yield { x: s.body.px, z: s.body.pz, footY: s.body.footY };
@@ -2106,6 +2154,7 @@ export class App {
     this.allyDirector?.dispose();
     this.swatTeam?.dispose();
     this.roe?.dispose();
+    this.standoff.dispose();
     this.hostageGrab?.dispose();
     this.fortify?.dispose();
     this.suspectAlert?.dispose();
