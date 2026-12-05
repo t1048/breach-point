@@ -1,8 +1,7 @@
 import type { BriefingRange, MapData, StageEntry } from '../core/types';
-import { motifById } from '../world/Motif';
 import type { GameMode } from '../modes/gameMode';
 import { collectFloorLevels, drawFloorPlan, floorLabelAt, resolveActiveFloor } from './Minimap';
-import { getLocale, isEn, setLocale, t, tMotifLabel, tMotifSummary, tStageDesc, tStageName, tStageSize, tStageTagline } from '../core/i18n';
+import { getLocale, isEn, setLocale, t, tMotifSummary, tStageDesc, tStageName, tStageSize, tStageTagline } from '../core/i18n';
 import { buildSeedShareUrl, copyToClipboard, type SeedShareInfo } from './shareLinks';
 import { createFavoriteButton } from './favoriteButton';
 import {
@@ -262,13 +261,6 @@ export class BriefingScreen {
     title.textContent = tStageName(map.id, map.name);
     title.style.cssText = 'font:bold 26px sans-serif;color:#f4f8fc';
     header.append(badge, title);
-    if (map.motif) {
-      const motif = motifById(map.motif);
-      const chip = document.createElement('div');
-      chip.textContent = t(`モチーフ: ${motif.label}`, `Facility: ${tMotifLabel(motif.id, motif.label)}`);
-      chip.style.cssText = `margin-top:4px;font:bold 13px sans-serif;letter-spacing:.08em;color:${motif.accentCss}`;
-      header.appendChild(chip);
-    }
 
     // 2 カラム本体（左: 間取り図、右: インテル＆操作ガイド）
     const body = document.createElement('div');

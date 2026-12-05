@@ -10,6 +10,7 @@ import { isLegacyGroundMap, registerGroundPolicy, type StairMark } from './Walk'
 import { subtractRects, type Rect } from './generator/Layout';
 import { RoomLightPool, type LightSpot } from './RoomLightPool';
 import { batchStaticMeshes } from './StaticBatcher';
+import { SiegePerimeter } from './SiegePerimeter';
 
 /** 太陽の影を描く範囲（カメラ中心の半径 m） */
 const SUN_SHADOW_HALF = 28;
@@ -141,6 +142,8 @@ export class WorldBuilder {
   private readonly diffuserMats: THREE.MeshBasicMaterial[] = [];
   private powered = true;
   private readonly motif: MotifDef | null;
+  /** 敷地外の包囲網（街並み・規制線・警察車両）。見た目のみ */
+  private perimeter: SiegePerimeter | null = null;
 
   constructor(
     private readonly map: MapData,
@@ -175,9 +178,22 @@ export class WorldBuilder {
     });
   }
 
+  /**
+   * 敷地外の包囲網（街並み・規制線・警察車両）を足す。描画する App だけが呼ぶ。
+   * three.js は生成のたびに UUID 用に Math.random を引くので、ヘッドレス E2E（乱数を固定）では作らない。
+   */
+  addSiegePerimeter(): void {
+    if (this.perimeter || this.disposed) return;
+    const map = this.map;
+    const urban = map.motif === undefined || map.motif === 'supermarket' || !DEDICATED_MOTIF_IDS.has(map.motif);
+    this.perimeter = new SiegePerimeter(map, (name, color) => this.material(name, color), { urban });
+    this.root.add(this.perimeter.root);
+  }
+
   /** 毎フレーム: カメラ近傍の部屋へ照明を割り当てる。 */
   update(dt: number, eye: { x: number; y: number; z: number }): void {
     this.lights.update(dt, eye);
+    this.perimeter?.update(dt);
     // 影の範囲をカメラに追従（テクセル単位にスナップしてちらつきを防ぐ）
     const texel = (SUN_SHADOW_HALF * 2) / this.sun.shadow.mapSize.x;
     const cx = Math.round(eye.x / texel) * texel;
@@ -975,6 +991,7 @@ export class WorldBuilder {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.perimeter?.dispose();
     this.colliders.length = 0;
     this.stairs.length = 0;
     disposeObject(this.root);
