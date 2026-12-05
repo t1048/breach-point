@@ -232,6 +232,7 @@ export function buildWalls(
   t: number,
   height: number,
   baseY = 0,
+  omitEdges: readonly SharedEdge[] = [],
 ): BoxDef[] {
   // baseY = 0 のときは既存出力と同一（床置きの壁は y を省略）にする。
   const withY = (box: BoxDef, localY: number): BoxDef => {
@@ -256,7 +257,7 @@ export function buildWalls(
     add('z', r.x1, r.z0, r.z1);
   }
   // 区間の結合
-  const segs: { axis: LineAxis; c: number; a: number; b: number }[] = [];
+  const rawSegs: { axis: LineAxis; c: number; a: number; b: number }[] = [];
   for (const line of lines.values()) {
     line.iv.sort((p, q) => p[0] - q[0]);
     let cur: [number, number] | null = null;
@@ -264,15 +265,44 @@ export function buildWalls(
       if (cur && iv[0] <= cur[1] + EPS) {
         cur[1] = Math.max(cur[1], iv[1]);
       } else {
-        if (cur) segs.push({ axis: line.axis, c: line.c, a: cur[0], b: cur[1] });
+        if (cur) rawSegs.push({ axis: line.axis, c: line.c, a: cur[0], b: cur[1] });
         cur = [iv[0], iv[1]];
       }
     }
-    if (cur) segs.push({ axis: line.axis, c: line.c, a: cur[0], b: cur[1] });
+    if (cur) rawSegs.push({ axis: line.axis, c: line.c, a: cur[0], b: cur[1] });
+  }
+  // 除外辺（壁なしオープン境界）を接合・十字分割より前に差し引くことで、
+  // 直交壁への幅 t のスリットや端部の t/2 端材を防ぐ。
+  const segs: { axis: LineAxis; c: number; a: number; b: number }[] = [];
+  for (const seg of rawSegs) {
+    if (omitEdges.length === 0) {
+      segs.push(seg);
+      continue;
+    }
+    let remaining: [number, number][] = [[seg.a, seg.b]];
+    for (const om of omitEdges) {
+      if (om.axis !== seg.axis || Math.abs(om.c - seg.c) >= EPS) continue;
+      const next: [number, number][] = [];
+      for (const [lo, hi] of remaining) {
+        if (om.hi <= lo + EPS || om.lo >= hi - EPS) {
+          next.push([lo, hi]);
+        } else {
+          if (om.lo > lo + EPS) next.push([lo, om.lo]);
+          if (om.hi < hi - EPS) next.push([om.hi, hi]);
+        }
+      }
+      remaining = next;
+      if (remaining.length === 0) break;
+    }
+    for (const [a, b] of remaining) {
+      if (b - a > MIN_WALL_PIECE) segs.push({ axis: seg.axis, c: seg.c, a, b });
+    }
   }
   // 端点 (x=p, z=c) が Z 方向壁の内部を貫通しているか（= T 字の幹側）
   const insideZWall = (x: number, z: number): boolean =>
     segs.some((s) => s.axis === 'z' && Math.abs(s.c - x) < EPS && z > s.a + EPS && z < s.b - EPS);
+  const touchesZWall = (x: number, z: number): boolean =>
+    segs.some((s) => s.axis === 'z' && Math.abs(s.c - x) < EPS && z >= s.a - EPS && z <= s.b + EPS);
   const touchesXWall = (x: number, z: number): boolean =>
     segs.some((s) => s.axis === 'x' && Math.abs(s.c - z) < EPS && x >= s.a - EPS && x <= s.b + EPS);
 
@@ -281,8 +311,10 @@ export function buildWalls(
     let a = s.a;
     let b = s.b;
     if (s.axis === 'x') {
-      a += insideZWall(a, s.c) ? t / 2 : -t / 2;
-      b += insideZWall(b, s.c) ? -t / 2 : t / 2;
+      if (insideZWall(a, s.c)) a += t / 2;
+      else if (touchesZWall(a, s.c)) a -= t / 2;
+      if (insideZWall(b, s.c)) b -= t / 2;
+      else if (touchesZWall(b, s.c)) b += t / 2;
     } else {
       if (touchesXWall(s.c, a)) a += t / 2;
       if (touchesXWall(s.c, b)) b -= t / 2;

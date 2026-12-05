@@ -90,20 +90,32 @@ export function detectArchOpenings(
       }
       if (hi - lo < 0.85) continue;
 
-      // 境界線上の腰〜胸高にある壁区間を収集（開口上の垂れ壁 lintel は除外される）
+      // 境界線上の腰〜胸高にある壁・手すり区間を収集（開口上の垂れ壁 lintel は除外される）
       const blocked: [number, number][] = [];
+      let hasBoundaryWall = false;
       for (const col of colliders) {
-        if (col.kind !== 'wall') continue;
+        if (col.kind !== 'wall' && col.kind !== 'rail') continue;
         const ca = col.aabb;
         if (ca.min.y >= floorY + 1.8 || ca.max.y <= floorY + 0.3) continue;
         if (alongX) {
           if (ca.min.z > c + 0.22 || ca.max.z < c - 0.22) continue;
           if (ca.max.x <= lo || ca.min.x >= hi) continue;
-          blocked.push([Math.max(lo, ca.min.x), Math.min(hi, ca.max.x)]);
+          const s = Math.max(lo, ca.min.x);
+          const e = Math.min(hi, ca.max.x);
+          blocked.push([s, e]);
+          // 共有辺に沿う壁（端の直交壁の半厚み t/2 のはみ出しを除く）があるか
+          if (col.kind === 'wall' && ca.max.z - ca.min.z <= 0.45 && e > lo + 0.18 && s < hi - 0.18) {
+            hasBoundaryWall = true;
+          }
         } else {
           if (ca.min.x > c + 0.22 || ca.max.x < c - 0.22) continue;
           if (ca.max.z <= lo || ca.min.z >= hi) continue;
-          blocked.push([Math.max(lo, ca.min.z), Math.min(hi, ca.max.z)]);
+          const s = Math.max(lo, ca.min.z);
+          const e = Math.min(hi, ca.max.z);
+          blocked.push([s, e]);
+          if (col.kind === 'wall' && ca.max.x - ca.min.x <= 0.45 && e > lo + 0.18 && s < hi - 0.18) {
+            hasBoundaryWall = true;
+          }
         }
       }
       blocked.sort((u, v) => u[0] - v[0]);
@@ -137,14 +149,18 @@ export function detectArchOpenings(
 
         // 開口上部の垂れ壁（lintel）があればその下端を高さにする
         let height = 2.25;
+        let hasLintel = false;
         for (const col of colliders) {
           if (col.kind !== 'wall') continue;
           const ca = col.aabb;
           if (ca.min.y < floorY + 1.8 || ca.min.y > floorY + 3.0) continue;
           if (cx >= ca.min.x - 0.1 && cx <= ca.max.x + 0.1 && cz >= ca.min.z - 0.1 && cz <= ca.max.z + 0.1) {
             height = Math.min(height, ca.min.y - floorY);
+            hasLintel = true;
           }
         }
+        // 共有壁が全面除去されたオープン境界（壁なしオープン階段・吹き抜け等）はアーチ開口にしない
+        if (!hasBoundaryWall && !hasLintel) continue;
         out.push({ x: cx, z: cz, y: floorY, yaw: alongX ? 0 : 90, width, height });
       }
     }
@@ -161,7 +177,7 @@ const mapArchCache = new WeakMap<MapData, readonly ArchDef[]>();
 export function detectMapArchOpenings(map: MapData): readonly ArchDef[] {
   const cached = mapArchCache.get(map);
   if (cached) return cached;
-  const colliders: ArchWallCollider[] = map.walls.map((w) => {
+  const toCol = (w: MapData['walls'][number], kind: 'wall' | 'rail'): ArchWallCollider => {
     const yaw = (w.yaw ?? 0) * DEG2RAD;
     const c = Math.abs(Math.cos(yaw));
     const s = Math.abs(Math.sin(yaw));
@@ -169,10 +185,14 @@ export function detectMapArchOpenings(map: MapData): readonly ArchDef[] {
     const hz = (w.width * s + w.depth * c) / 2;
     const y0 = w.y ?? 0;
     return {
-      kind: 'wall',
+      kind,
       aabb: { min: { x: w.x - hx, y: y0, z: w.z - hz }, max: { x: w.x + hx, y: y0 + w.height, z: w.z + hz } },
     };
-  });
+  };
+  const colliders: ArchWallCollider[] = [
+    ...map.walls.map((w) => toCol(w, 'wall')),
+    ...map.covers.filter((c) => c.prop === 'rail').map((c) => toCol(c, 'rail')),
+  ];
   const doors: ArchDoorLike[] = map.doors.map((d) => ({ sillY: d.y ?? 0, centerX: d.x, centerZ: d.z }));
   const out = detectArchOpenings(map.rooms, colliders, doors, map.windows);
   mapArchCache.set(map, out);

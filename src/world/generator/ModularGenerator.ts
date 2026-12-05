@@ -18,7 +18,7 @@ import type {
 } from '../../core/types';
 import { DataError } from '../../core/DataError';
 import { missionRoster } from '../../rules/MissionRoster';
-import { OPEN_STAIR_MOTIFS, motifById, motifFromSeed, remapFurnitureForMotif, withMotifBias } from '../Motif';
+import { motifById, motifFromSeed, remapFurnitureForMotif, withMotifBias } from '../Motif';
 import {
   CirculationRules,
   FRONT_APPROACH_ID,
@@ -46,6 +46,7 @@ import {
   subtractRects,
   type Opening,
   type Rect,
+  type SharedEdge,
 } from './Layout';
 import { PlacementGrid } from './Placement';
 import { Rng, normalizeSeed } from './Rng';
@@ -361,20 +362,162 @@ function compileLayout(ctx: CompileContext, rng: Rng, opts: CompileOptions): Mod
   const grid = new PlacementGrid();
   const approach = roomById.get(layout.approachRoomId) as PlacedRoom;
 
-  // ---- 開口（扉・アーチ）と施錠
+  // 吹き抜け（1F の 2 層室）は 2F の壁矩形にも入れる（2F 階高ぶんの壁で囲う = 落下防止。共有動線との境界は後段で壁除去＋オープン手すり化）
+  const voidRects = levels.includes(1) ? rooms.filter((r) => r.level === 0 && r.doubleHeight && !r.outdoor).map((r) => r.rect) : [];
+  const wallRectsOf = (lv: StoryLevel): Rect[] => [...indoorOf(lv).map((r) => r.rect), ...(lv === 1 ? voidRects : [])];
+
+  // ---- 壁なしオープン階段（1F・2F 上下連動）および 2F 吹き抜け（doubleHeight）オープン手すり
+  const omitEdgesByLevel = new Map<StoryLevel, SharedEdge[]>();
+  const railCovers: BoxDef[] = [];
+  if (!opts.fallback && !opts.bare) {
+    const RAIL_THICKNESS = 0.12;
+    const railHeight = tpl.parapetHeight;
+    const OPEN_STAIR_1F_CATS = new Set<RoomCategory>(['living_hub', 'entry']);
+    const SHARED_CIRC_2F_CATS = new Set<RoomCategory>(['corridor', 'living_hub', 'entry']);
+    const coreById = new Map(layout.stairCores.map((c) => [c.id, c] as const));
+    const openCoreIds = new Set<string>();
+
+    const addOmitEdge = (lv: StoryLevel, edge: SharedEdge): void => {
+      let arr = omitEdgesByLevel.get(lv);
+      if (!arr) {
+        arr = [];
+        omitEdgesByLevel.set(lv, arr);
+      }
+      arr.push(edge);
+    };
+
+    const addRail = (axis: 'x' | 'z', c: number, lo: number, hi: number, lv: StoryLevel, keepOutInward?: -1 | 1): void => {
+      const len = hi - lo;
+      if (len <= MIN_WALL_PIECE) return;
+      const mid = (lo + hi) / 2;
+      const box: BoxDef =
+        axis === 'x'
+          ? { x: round3(mid), z: round3(c), width: round3(len), depth: RAIL_THICKNESS, height: railHeight, prop: 'rail' }
+          : { x: round3(c), z: round3(mid), width: RAIL_THICKNESS, depth: round3(len), height: railHeight, prop: 'rail' };
+      if (fy(lv) !== 0) box.y = round3(fy(lv));
+      railCovers.push(box);
+      if (keepOutInward !== undefined) {
+        const edgeC = c - keepOutInward * (RAIL_THICKNESS / 2);
+        const dep = tpl.window.keepOutDepth;
+        const d0 = keepOutInward > 0 ? 0 : -dep;
+        const d1 = keepOutInward > 0 ? dep : 0;
+        grid.addKeepOut(
+          axis === 'x'
+            ? { x0: lo, x1: hi, z0: edgeC + d0, z1: edgeC + d1 }
+            : { x0: edgeC + d0, x1: edgeC + d1, z0: lo, z1: hi },
+          fy(lv),
+        );
+      } else {
+        grid.addKeepOut(
+          axis === 'x'
+            ? { x0: lo, x1: hi, z0: c - RAIL_THICKNESS / 2, z1: c + RAIL_THICKNESS / 2 }
+            : { x0: c - RAIL_THICKNESS / 2, x1: c + RAIL_THICKNESS / 2, z0: lo, z1: hi },
+          fy(lv),
+        );
+      }
+    };
+
+    const addHoleRailsForOmittedEdge = (core: PlacedStairCore, lv: StoryLevel, sh: SharedEdge): void => {
+      for (const h of core.holes) {
+        if (h.level !== lv) continue;
+        const H = h.rect;
+        if (sh.axis === 'z') {
+          const zLo = H.z0 - (!(h.openDir.z < 0) ? t : 0);
+          const zHi = H.z1 + (!(h.openDir.z > 0) ? t : 0);
+          const lo = Math.max(sh.lo, zLo);
+          const hi = Math.min(sh.hi, zHi);
+          if (!(h.openDir.x < 0) && Math.abs(H.x0 - sh.c) <= t / 2 + EPS) {
+            addRail('z', sh.c + RAIL_THICKNESS / 2, lo, hi, lv);
+          }
+          if (!(h.openDir.x > 0) && Math.abs(H.x1 - sh.c) <= t / 2 + EPS) {
+            addRail('z', sh.c - RAIL_THICKNESS / 2, lo, hi, lv);
+          }
+        } else {
+          const xLo = H.x0 - (!(h.openDir.x < 0) ? t : 0);
+          const xHi = H.x1 + (!(h.openDir.x > 0) ? t : 0);
+          const lo = Math.max(sh.lo, xLo);
+          const hi = Math.min(sh.hi, xHi);
+          if (!(h.openDir.z < 0) && Math.abs(H.z0 - sh.c) <= t / 2 + EPS) {
+            addRail('x', sh.c + RAIL_THICKNESS / 2, lo, hi, lv);
+          }
+          if (!(h.openDir.z > 0) && Math.abs(H.z1 - sh.c) <= t / 2 + EPS) {
+            addRail('x', sh.c - RAIL_THICKNESS / 2, lo, hi, lv);
+          }
+        }
+      }
+    };
+
+    // 1F: living_hub / entry に隣接する階段コアは共有壁を全面除去しオープン階段にする
+    for (const c of indoorOf(0)) {
+      if (!c.coreId) continue;
+      const core = coreById.get(c.coreId);
+      if (!core) continue;
+      for (const o of indoorOf(0)) {
+        if (o.coreId || !OPEN_STAIR_1F_CATS.has(o.category)) continue;
+        const sh = sharedEdge(c.rect, o.rect);
+        if (!sh) continue;
+        openCoreIds.add(c.coreId);
+        addOmitEdge(0, sh);
+        addHoleRailsForOmittedEdge(core, 0, sh);
+      }
+    }
+
+    // 2F: 1F でオープン化された同コアについて、共有動線（corridor / living_hub / entry）との共有壁を除去し、
+    // 階段穴が開放辺に面する区間には落下防止のオープン手すりを立てる
+    if (levels.includes(1) && openCoreIds.size > 0) {
+      for (const c of indoorOf(1)) {
+        if (!c.coreId || !openCoreIds.has(c.coreId)) continue;
+        const core = coreById.get(c.coreId);
+        if (!core) continue;
+        for (const o of indoorOf(1)) {
+          if (o.coreId || !SHARED_CIRC_2F_CATS.has(o.category)) continue;
+          const sh = sharedEdge(c.rect, o.rect);
+          if (!sh) continue;
+          addOmitEdge(1, sh);
+          addHoleRailsForOmittedEdge(core, 1, sh);
+        }
+      }
+    }
+
+    // 2F 吹き抜け（doubleHeight）: 2F 共有動線および階段コアとの境界は共有壁を除去し、床の縁にオープン手すりを立てる
+    if (levels.includes(1) && voidRects.length > 0) {
+      for (const v of voidRects) {
+        for (const o of indoorOf(1)) {
+          if (!o.coreId && !SHARED_CIRC_2F_CATS.has(o.category)) continue;
+          const sh = sharedEdge(v, o.rect);
+          if (!sh) continue;
+          addOmitEdge(1, sh);
+          const inward: -1 | 1 =
+            sh.axis === 'x'
+              ? Math.abs(sh.c - o.rect.z0) < EPS
+                ? 1
+                : -1
+              : Math.abs(sh.c - o.rect.x0) < EPS
+                ? 1
+                : -1;
+          addRail(sh.axis, sh.c + inward * (RAIL_THICKNESS / 2), sh.lo, sh.hi, 1, inward);
+        }
+      }
+    }
+  }
+
+  // ---- 開口（扉・アーチ）と施錠（全面除去されたオープン境界上の扉・アーチは除外）
+  const isOnOmittedEdge = (o: PlacedOpening): boolean => {
+    const omits = omitEdgesByLevel.get(o.level);
+    if (!omits || omits.length === 0) return false;
+    return omits.some((om) => om.axis === o.axis && Math.abs(om.c - o.c) < EPS && o.center >= om.lo - EPS && o.center <= om.hi + EPS);
+  };
+  const activeOpenings = layout.openings.filter((o) => !isOnOmittedEdge(o));
+  const activeOpeningIds = new Set(activeOpenings.map((o) => o.id));
   const lintelOf = (o: PlacedOpening): number => (o.style === 'arch' ? archLintel : doorLintel);
   const locked = new Set<string>();
   if (!opts.bare) {
-    const lockable = rng.shuffle(layout.openings.filter((o) => o.style === 'door' && o.kind !== 'front' && !o.alwaysUnlocked));
+    const lockable = rng.shuffle(activeOpenings.filter((o) => o.style === 'door' && o.kind !== 'front' && !o.alwaysUnlocked));
     for (const o of lockable) {
       if (locked.size >= tpl.door.maxLocked) break;
       if (rng.chance(tpl.door.lockedChance)) locked.add(o.id);
     }
   }
-
-  // 吹き抜け（1F の 2 層室）は 2F の壁矩形にも入れる（2F 階高ぶんの壁で囲う = 落下防止）
-  const voidRects = levels.includes(1) ? rooms.filter((r) => r.level === 0 && r.doubleHeight && !r.outdoor).map((r) => r.rect) : [];
-  const wallRectsOf = (lv: StoryLevel): Rect[] => [...indoorOf(lv).map((r) => r.rect), ...(lv === 1 ? voidRects : [])];
 
   // ---- 外窓（B1・階段コアは除く。同階の屋内室と共有しない外周区間のみ）
   const windowsCanon: { def: WindowDef; opening: Opening; roomId: string; level: StoryLevel }[] = [];
@@ -392,7 +535,7 @@ function compileLayout(ctx: CompileContext, rng: Rng, opts: CompileOptions): Mod
           { axis: 'z', c: R.x1, lo: R.z0, hi: R.z1, yaw: 90 },
           { axis: 'z', c: R.x0, lo: R.z0, hi: R.z1, yaw: 270 },
         ];
-        const existing: Opening[] = [...layout.openings.filter((o) => o.level === lv), ...windowsCanon.filter((w) => w.level === lv).map((w) => w.opening)];
+        const existing: Opening[] = [...activeOpenings.filter((o) => o.level === lv), ...windowsCanon.filter((w) => w.level === lv).map((w) => w.opening)];
         const area = rectArea(R);
         const maxWindows = area >= 45 ? 3 : area >= 22 ? 2 : 1;
         let placedWin = 0;
@@ -455,7 +598,7 @@ function compileLayout(ctx: CompileContext, rng: Rng, opts: CompileOptions): Mod
         const maxW = floorTo(sh.hi - sh.lo - t - 2 * tpl.window.minMargin, s);
         if (maxW < iw.min - EPS) continue;
         const width = round3(Math.min(maxW, Math.max(iw.min, rng.inRange(iw))));
-        const existing: Opening[] = [...layout.openings.filter((o) => o.level === lv), ...windowsCanon.filter((w) => w.level === lv).map((w) => w.opening)];
+        const existing: Opening[] = [...activeOpenings.filter((o) => o.level === lv), ...windowsCanon.filter((w) => w.level === lv).map((w) => w.opening)];
         const center = pickOpeningCenter(rng, sh, width, tpl.window.minMargin, t, lvRects, existing, s);
         if (center === null) continue;
         const opening: Opening = { axis: sh.axis, c: sh.c, center, width, window: { sill, height } };
@@ -471,121 +614,17 @@ function compileLayout(ctx: CompileContext, rng: Rng, opts: CompileOptions): Mod
     }
   }
 
-  // ---- 3-2 開放階段 / 3-3 吹き抜けバルコニー（壁生成用の ops のみに追加。layout.openings / meta.openings / WindowDef には出さない）
-  const parapetOpsByLevel = new Map<StoryLevel, Opening[]>();
-  const parapetOpenH = round3(clear - tpl.parapetHeight - 0.25);
-  if (!opts.fallback && !opts.bare && parapetOpenH > MIN_WALL_PIECE) {
-    const OPEN_STAIR_CATEGORIES = new Set(['corridor', 'living_hub', 'entry']);
-    const coreById = new Map(layout.stairCores.map((c) => [c.id, c] as const));
-    // 腰壁開口は扉板の回転域を持たないため、flight 側面帯 (0.55m) と穴・仕切りを確実に捉える 0.65m で coreEdgeIntervals を判定する（NAV-1b）
-    const parapetCoreDepth = 0.65;
-    const opPad = tpl.door.margin + t / 2 + OPENING_SIDE_PAD;
-    const edgeInset = t + 0.3;
-
-    const subtractExisting = (intervals: [number, number][], existing: readonly Opening[], axis: 'x' | 'z', c: number): [number, number][] => {
-      let free = intervals;
-      for (const e of existing) {
-        if (e.axis !== axis || Math.abs(e.c - c) >= EPS) continue;
-        free = subtractInterval(free, e.center - e.width / 2 - opPad, e.center + e.width / 2 + opPad);
-        if (free.length === 0) break;
-      }
-      return free;
-    };
-
-    for (const lv of levels) {
-      const lvOps: Opening[] = [];
-      const existing: Opening[] = [
-        ...layout.openings.filter((o) => o.level === lv),
-        ...windowsCanon.filter((w) => w.level === lv).map((w) => w.opening),
-      ];
-      const lvIndoor = indoorOf(lv);
-
-      // 3-2: 開放階段（施設モチーフ、または隣室面積 >= 40m²。両分岐とも {corridor, living_hub, entry} のみ対象）
-      const isFacility = OPEN_STAIR_MOTIFS.has(ctx.motifId);
-      for (const c of lvIndoor) {
-        if (!c.coreId) continue;
-        const core = coreById.get(c.coreId);
-        if (!core) continue;
-        const blocked = core.doorBlocked.filter((b) => b.level === lv).map((b) => b.rect);
-        for (const o of lvIndoor) {
-          if (o.coreId || !OPEN_STAIR_CATEGORIES.has(o.category)) continue;
-          if (!isFacility && rectArea(o.rect) < 40) continue;
-          const sh = sharedEdge(c.rect, o.rect);
-          if (!sh) continue;
-          // NAV-1b: 段・穴・仕切り・踊り場口に面する区間を除外するため coreEdgeIntervals の結果と共有辺の積に限る
-          const allowed = coreEdgeIntervals(core.rect, blocked, sh, parapetCoreDepth);
-          const clipped: [number, number][] = [];
-          for (const [a, b] of allowed) {
-            const lo = Math.max(a, sh.lo) + edgeInset;
-            const hi = Math.min(b, sh.hi) - edgeInset;
-            if (hi - lo > EPS) clipped.push([lo, hi]);
-          }
-          const free = subtractExisting(clipped, existing, sh.axis, sh.c);
-          let best: [number, number] | null = null;
-          for (const iv of free) {
-            if (!best || iv[1] - iv[0] > best[1] - best[0] + EPS) best = iv;
-          }
-          if (!best) continue;
-          const width = round3(Math.min(best[1] - best[0], 4.0));
-          if (width < 1.6 - EPS) continue;
-          const op: Opening = {
-            axis: sh.axis,
-            c: sh.c,
-            center: round3((best[0] + best[1]) / 2),
-            width,
-            window: { sill: tpl.parapetHeight, height: parapetOpenH },
-          };
-          lvOps.push(op);
-          existing.push(op);
-          grid.addKeepOut(openingStrip(op, width / 2 + tpl.window.minMargin, -tpl.window.keepOutDepth, tpl.window.keepOutDepth), fy(lv));
-        }
-      }
-
-      // 3-3: 2 層吹き抜け室（doubleHeight）の 2F 側バルコニー腰壁開口
-      if (lv === 1 && voidRects.length > 0) {
-        for (const v of voidRects) {
-          for (const o of lvIndoor) {
-            const sh = sharedEdge(v, o.rect);
-            if (!sh) continue;
-            const lo0 = sh.lo + edgeInset;
-            const hi0 = sh.hi - edgeInset;
-            if (hi0 - lo0 < 1.0 - EPS) continue;
-            const free = subtractExisting([[lo0, hi0]], existing, sh.axis, sh.c);
-            for (const [lo, hi] of free) {
-              const width = round3(hi - lo);
-              if (width < 1.0 - EPS) continue;
-              if (lo - sh.lo < t / 2 + MIN_WALL_PIECE - EPS || sh.hi - hi < t / 2 + MIN_WALL_PIECE - EPS) continue;
-              const op: Opening = {
-                axis: sh.axis,
-                c: sh.c,
-                center: round3((lo + hi) / 2),
-                width,
-                window: { sill: tpl.parapetHeight, height: parapetOpenH },
-              };
-              lvOps.push(op);
-              existing.push(op);
-              grid.addKeepOut(openingStrip(op, width / 2 + tpl.window.minMargin, -tpl.window.keepOutDepth, tpl.window.keepOutDepth), fy(lv));
-            }
-          }
-        }
-      }
-
-      if (lvOps.length > 0) parapetOpsByLevel.set(lv, lvOps);
-    }
-  }
-
   // ---- 壁（階層別。下に階がある階の壁は上階床上面まで、最上階は有効階高まで）
   const walls: BoxDef[] = [];
   for (const lv of levels) {
     const rects = wallRectsOf(lv);
     if (rects.length === 0) continue;
     const ops: Opening[] = [
-      ...layout.openings.filter((o) => o.level === lv).map((o) => ({ axis: o.axis, c: o.c, center: o.center, width: o.width, lintelY: lintelOf(o) })),
+      ...activeOpenings.filter((o) => o.level === lv).map((o) => ({ axis: o.axis, c: o.c, center: o.center, width: o.width, lintelY: lintelOf(o) })),
       ...windowsCanon.filter((w) => w.level === lv).map((w) => w.opening),
-      ...(parapetOpsByLevel.get(lv) ?? []),
     ];
     const height = levels.includes((lv + 1) as StoryLevel) ? rise : clear;
-    walls.push(...buildWalls(rects, ops, t, height, fy(lv)));
+    walls.push(...buildWalls(rects, ops, t, height, fy(lv), omitEdgesByLevel.get(lv)));
   }
 
   // ---- 落下防止壁（階段穴の非接続辺・2F テラス外周）
@@ -631,7 +670,7 @@ function compileLayout(ctx: CompileContext, rng: Rng, opts: CompileOptions): Mod
   const doors: DoorDef[] = [];
   const doorIdOf = new Map<string, string>();
   const doorIds = new Set<string>();
-  for (const o of layout.openings) {
+  for (const o of activeOpenings) {
     if (o.style === 'arch') continue;
     const base = `door_${o.roomA}_${o.roomB}`;
     let id = base;
@@ -793,7 +832,7 @@ function compileLayout(ctx: CompileContext, rng: Rng, opts: CompileOptions): Mod
     walls: walls.map((b) => mapBox(frame, b)),
     doors: doors.map((d) => mapDoor(frame, d)),
     windows: windowsCanon.map((w) => mapWindow(frame, w.def)),
-    covers: grid.covers.map((b) => mapBox(frame, b)),
+    covers: [...grid.covers, ...railCovers].map((b) => mapBox(frame, b)),
     entities: entities.map((e) => mapFacing(frame, e)),
     rooms: roomDefs.map((r) => {
       const p = mapPoint(frame, r.x, r.z);
@@ -823,7 +862,7 @@ function compileLayout(ctx: CompileContext, rng: Rng, opts: CompileOptions): Mod
     if (r.coreId) m.coreId = r.coreId;
     roomMeta[r.id] = m;
   }
-  const openings: ModularOpeningMeta[] = transformed.openings.map((o) => {
+  const openings: ModularOpeningMeta[] = transformed.openings.filter((o) => activeOpeningIds.has(o.id)).map((o) => {
     const m: ModularOpeningMeta = {
       id: o.id,
       roomA: o.roomA,

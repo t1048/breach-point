@@ -6,6 +6,7 @@ import { DataError } from '../../src/core/DataError';
 import { validateGeneratorTemplate } from '../../src/core/DataLoader';
 import type { BoxDef, GeneratedMapRaw, ModularGeneratorTemplate, RoomDef } from '../../src/core/types';
 import { hasBackingWall } from '../../src/world/MotifScenes';
+import { buildWalls, type Rect, type SharedEdge } from '../../src/world/generator/Layout';
 import { generateModularMapWithMeta, verifyFallbackFeasibility } from '../../src/world/generator/ModularGenerator';
 import { computeMetrics, doorLeafHeight, formatReport, generateSamples, loadTemplate, SIZES } from './helpers/modularMetrics';
 
@@ -120,6 +121,162 @@ describe('Phase 3: stair widening, open stairs, doubleHeight 2F balcony (3-1 to 
         expect(onCoreEdge, `WindowDef at (${w.x},${w.z},y=${wy}) must not be placed on stair core ${c.id}`).toBe(false);
       }
     }
+  });
+
+  it('buildWalls with omitEdges removes shared wall without vertical slits or t/2 stubs', () => {
+    const t = 0.24;
+    const h = 3.0;
+    // 2 部屋を Z 共有辺 (x=4, z∈[0,4]) で隣接させ、その共有辺を全面除去する
+    const rA: Rect = { x0: 0, z0: 0, x1: 4, z1: 4 };
+    const rB: Rect = { x0: 4, z0: 0, x1: 8, z1: 4 };
+    const omitZ: SharedEdge = { axis: 'z', c: 4, lo: 0, hi: 4 };
+    const wallsZ = buildWalls([rA, rB], [], t, h, 0, [omitZ]);
+    // 除去された共有辺 x=4 に壁が無いこと
+    expect(wallsZ.some((w) => Math.abs(w.x - 4) < 0.05 && w.depth > t)).toBe(false);
+    // 直交する南北壁 (z=0, z=4) が x∈[0,8] をスリット無しで連続 1 枚（幅 8+t）で繋ぐこと
+    const north = wallsZ.filter((w) => Math.abs(w.z - 0) < 0.01);
+    const south = wallsZ.filter((w) => Math.abs(w.z - 4) < 0.01);
+    expect(north).toHaveLength(1);
+    expect(south).toHaveLength(1);
+    expect(north[0]!.width).toBeCloseTo(8 + t, 4);
+    expect(south[0]!.width).toBeCloseTo(8 + t, 4);
+
+    // X 共有辺 (z=4, x∈[0,4]) を全面除去したとき、直交する東西壁 (x=0, x=4) に幅 t の縦スリットが空かないこと
+    const rC: Rect = { x0: 0, z0: 4, x1: 4, z1: 8 };
+    const omitX: SharedEdge = { axis: 'x', c: 4, lo: 0, hi: 4 };
+    const wallsX = buildWalls([rA, rC], [], t, h, 0, [omitX]);
+    expect(wallsX.some((w) => Math.abs(w.z - 4) < 0.05 && w.width > t)).toBe(false);
+    const west = wallsX.filter((w) => Math.abs(w.x - 0) < 0.01);
+    const east = wallsX.filter((w) => Math.abs(w.x - 4) < 0.01);
+    expect(west).toHaveLength(1);
+    expect(east).toHaveLength(1);
+    expect(west[0]!.depth).toBeCloseTo(8 - t, 4);
+    expect(east[0]!.depth).toBeCloseTo(8 - t, 4);
+
+    // 部分除去: z=4 の X 壁は [0, 4] で東端が x=4 の Z 壁 [4, 6] と L 字接合する（端材なし）
+    const rD: Rect = { x0: 0, z0: 0, x1: 4, z1: 4 };
+    const rE: Rect = { x0: 4, z0: 0, x1: 8, z1: 6 };
+    const wallsPartial = buildWalls([rD, rE], [], t, h, 0, [{ axis: 'z', c: 4, lo: 0, hi: 4 }]);
+    const midX = wallsPartial.find((w) => w.width > w.depth && Math.abs(w.z - 4) < 0.01)!;
+    expect(midX).toBeTruthy();
+    expect(midX.x + midX.width / 2).toBeCloseTo(4 + t / 2, 4);
+    const lowerZ = wallsPartial.find((w) => w.depth > w.width && Math.abs(w.x - 4) < 0.01)!;
+    expect(lowerZ).toBeTruthy();
+    expect(lowerZ.z - lowerZ.depth / 2).toBeCloseTo(4 + t / 2, 4);
+
+    // 自由端（Z 壁が全面除去された X 壁の端）に t/2 のはみ出しが残らないこと
+    const wallsFreeEnd = buildWalls([rA], [], t, h, 0, [{ axis: 'z', c: 4, lo: 0, hi: 4 }]);
+    const topX = wallsFreeEnd.find((w) => w.width > w.depth && Math.abs(w.z - 0) < 0.01)!;
+    expect(topX).toBeTruthy();
+    expect(topX.x + topX.width / 2).toBeCloseTo(4, 4);
+  });
+
+  it('wall-less open stairs and 2F doubleHeight rails replace parapet cutouts without floating doors', () => {
+    const leaf = doorLeafHeight();
+    const OPEN_1F = new Set(['living_hub', 'entry']);
+    const SHARED_2F = new Set(['corridor', 'living_hub', 'entry']);
+    let openStair1FChecked = 0;
+    let doubleHeightSharedChecked = 0;
+    let doubleHeightPrivateChecked = 0;
+
+    for (const size of ['house', 'embassy'] as const) {
+      const tpl = loadTemplate(size);
+      for (let i = 0; i < 16; i++) {
+        const seed = 1009 + i * 7919;
+        const { map, meta } = generateModularMapWithMeta(tpl, seed, `check_${size}`, leaf, 'embassy');
+        if (meta.usedFallback) continue;
+        const rise = meta.storyRise;
+
+        // 1F オープン階段: living_hub / entry に接する階段コア共有辺に壁・腰壁・浮遊ドアが無いこと
+        const cores1F = map.rooms.filter((r) => meta.roomMeta[r.id]?.coreId !== undefined && Math.abs((r.floorY ?? 0)) < 0.3);
+        const hubs1F = map.rooms.filter((r) => {
+          const rm = meta.roomMeta[r.id];
+          return rm && !rm.outdoor && !rm.coreId && rm.storyLevel === 0 && OPEN_1F.has(rm.category);
+        });
+        for (const c of cores1F) {
+          const cr = rectOf(c);
+          for (const h of hubs1F) {
+            const hr = rectOf(h);
+            const ox0 = Math.max(cr.x0, hr.x0);
+            const ox1 = Math.min(cr.x1, hr.x1);
+            const oz0 = Math.max(cr.z0, hr.z0);
+            const oz1 = Math.min(cr.z1, hr.z1);
+            const onX = ox1 - ox0 > 0.3 && (Math.abs(cr.z1 - hr.z0) < 0.05 || Math.abs(hr.z1 - cr.z0) < 0.05);
+            const onZ = oz1 - oz0 > 0.3 && (Math.abs(cr.x1 - hr.x0) < 0.05 || Math.abs(hr.x1 - cr.x0) < 0.05);
+            if (!onX && !onZ) continue;
+            openStair1FChecked++;
+            const coord = onX ? (Math.abs(cr.z1 - hr.z0) < 0.05 ? cr.z1 : cr.z0) : Math.abs(cr.x1 - hr.x0) < 0.05 ? cr.x1 : cr.x0;
+            const lo = onX ? ox0 : oz0;
+            const hi = onX ? ox1 : oz1;
+            const mid = (lo + hi) / 2;
+            const mx = onX ? mid : coord;
+            const mz = onX ? coord : mid;
+            // 共有辺中央に 1F 壁が無いこと
+            const hasWall = map.walls.some(
+              (w) =>
+                Math.abs((w.y ?? 0) - 0) < 0.2 &&
+                Math.abs(w.x - mx) < w.width / 2 - 0.02 &&
+                Math.abs(w.z - mz) < w.depth / 2 - 0.02,
+            );
+            expect(hasWall, `${size} seed ${seed}: open stair 1F edge must have no wall`).toBe(false);
+            // 浮遊ドアが無いこと
+            const hasDoor = map.doors.some(
+              (d) => Math.abs((d.y ?? 0) - 0) < 0.2 && (onX ? Math.abs(d.z - coord) < 0.15 && d.x > lo + 0.1 && d.x < hi - 0.1 : Math.abs(d.x - coord) < 0.15 && d.z > lo + 0.1 && d.z < hi - 0.1),
+            );
+            expect(hasDoor, `${size} seed ${seed}: open stair 1F edge must have no floating door`).toBe(false);
+          }
+        }
+
+        // 2F doubleHeight: 共有動線は壁なし＋prop:'rail'、個室は壁維持
+        const dhRooms = map.rooms.filter((r) => meta.roomMeta[r.id]?.doubleHeight && !r.outdoor);
+        const upperRooms = map.rooms.filter((r) => !r.outdoor && Math.abs((r.floorY ?? 0) - rise) < 0.3);
+        for (const dh of dhRooms) {
+          const dr = rectOf(dh);
+          for (const u of upperRooms) {
+            const ur = rectOf(u);
+            const ox0 = Math.max(dr.x0, ur.x0);
+            const ox1 = Math.min(dr.x1, ur.x1);
+            const oz0 = Math.max(dr.z0, ur.z0);
+            const oz1 = Math.min(dr.z1, ur.z1);
+            const onX = ox1 - ox0 > 0.3 && (Math.abs(dr.z1 - ur.z0) < 0.05 || Math.abs(ur.z1 - dr.z0) < 0.05);
+            const onZ = oz1 - oz0 > 0.3 && (Math.abs(dr.x1 - ur.x0) < 0.05 || Math.abs(ur.x1 - dr.x0) < 0.05);
+            if (!onX && !onZ) continue;
+            const coord = onX ? (Math.abs(dr.z1 - ur.z0) < 0.05 ? dr.z1 : dr.z0) : Math.abs(dr.x1 - ur.x0) < 0.05 ? dr.x1 : dr.x0;
+            const lo = onX ? ox0 : oz0;
+            const hi = onX ? ox1 : oz1;
+            const mid = (lo + hi) / 2;
+            const mx = onX ? mid : coord;
+            const mz = onX ? coord : mid;
+            const um = meta.roomMeta[u.id]!;
+            const isShared = um.coreId !== undefined || SHARED_2F.has(um.category);
+            if (isShared) {
+              doubleHeightSharedChecked++;
+              const hasRail = map.covers.some(
+                (c) =>
+                  c.prop === 'rail' &&
+                  Math.abs((c.y ?? 0) - rise) < 0.2 &&
+                  Math.abs(c.x - mx) <= c.width / 2 + 0.08 &&
+                  Math.abs(c.z - mz) <= c.depth / 2 + 0.08,
+              );
+              expect(hasRail, `${size} seed ${seed}: 2F shared room ${u.id} bordering doubleHeight must have rail`).toBe(true);
+            } else {
+              doubleHeightPrivateChecked++;
+              const hasFullWall = map.walls.some(
+                (w) =>
+                  Math.abs((w.y ?? 0) - rise) < 0.2 &&
+                  w.height >= 2.0 &&
+                  Math.abs(w.x - mx) <= w.width / 2 + 0.02 &&
+                  Math.abs(w.z - mz) <= w.depth / 2 + 0.02,
+              );
+              expect(hasFullWall, `${size} seed ${seed}: 2F non-shared room ${u.id} bordering doubleHeight must keep full wall`).toBe(true);
+            }
+          }
+        }
+      }
+    }
+    expect(openStair1FChecked).toBeGreaterThan(0);
+    expect(doubleHeightSharedChecked).toBeGreaterThan(0);
+    expect(doubleHeightPrivateChecked).toBeGreaterThan(0);
   });
 
   it('meets Phase 3 invariants and metrics on seeds=24 without regressing GEN / NAV-1 / NAV-1b', () => {

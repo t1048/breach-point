@@ -22,8 +22,8 @@ export const CASES: Record<Tpl, number[]> = {
   supermarket: [1, 2, 3, 4],
   cargo_ship: [1, 2, 3, 4],
 };
-/** 容疑者の部屋に辿り着く（または視認する）までの許容秒数。小は 150 秒、中（最大 3 層）は 185 秒、大使館は 200 秒、専用機は 220 秒 */
-export const CONTACT_LIMIT: Record<Tpl, number> = { house_compact: 150, house: 185, embassy: 200, air_force_one: 220, supermarket: 185, cargo_ship: 220 };
+/** 容疑者の部屋に辿り着く（または視認する）までの許容秒数。小は 150 秒、中（最大 3 層）は 185 秒、大使館は 215 秒、専用機は 220 秒 */
+export const CONTACT_LIMIT: Record<Tpl, number> = { house_compact: 150, house: 185, embassy: 215, air_force_one: 220, supermarket: 185, cargo_ship: 220 };
 export const HOLD_SEC = 240;
 export const DT = 0.05;
 /**

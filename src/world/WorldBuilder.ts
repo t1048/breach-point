@@ -26,8 +26,8 @@ export interface AABB {
 }
 
 /**
- * rail = 階段の手すりの当たり（移動専用）。人の移動だけを止め、射撃・視線・光・投擲物は素通りする
- * （raycastColliders / someColliderAlongSegment が除外し、投擲物は throwPass で抜ける）。
+ * rail = 階段や吹き抜け縁のオープン手すりの当たり（移動専用）。人の移動・落下だけを止め、
+ * 射撃・視線・光・投擲物は素通りする（raycastColliders / someColliderAlongSegment が除外し、投擲物は throwPass で抜ける）。
  */
 export type ColliderKind = 'wall' | 'cover' | 'door' | 'floor' | 'stair' | 'ceiling' | 'rail';
 
@@ -251,7 +251,11 @@ export class WorldBuilder {
         obj.userData.noShadow = true;
       });
       this.root.add(group);
-      this.colliders.push({ kind: 'cover', aabb: boxToAABB(def) });
+      this.colliders.push(
+        def.prop === 'rail'
+          ? { kind: 'rail', aabb: boxToAABB(def), throwPass: true }
+          : { kind: 'cover', aabb: boxToAABB(def) },
+      );
     }
     this.buildBoxes(plain, 'cover', 'wood', 0x8b5a2b);
   }

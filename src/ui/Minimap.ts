@@ -442,10 +442,14 @@ function drawStaticFloorPlan(
     ctx.restore();
   });
 
-  // 遮蔽物
+  // 遮蔽物（オープン手すりは家具と区別して細い金属色で描く）
   for (const cover of map.covers) {
     if (!boxNearFloor(cover, options.floorY)) continue;
-    drawRotatedBox(ctx, cover, toX, toY, scale, 'rgba(150, 118, 86, 0.72)', 'rgba(205, 174, 138, 0.55)');
+    if (cover.prop === 'rail') {
+      drawRotatedBox(ctx, cover, toX, toY, scale, 'rgba(176, 196, 214, 0.82)', 'rgba(218, 232, 245, 0.9)');
+    } else {
+      drawRotatedBox(ctx, cover, toX, toY, scale, 'rgba(150, 118, 86, 0.72)', 'rgba(205, 174, 138, 0.55)');
+    }
   }
 
   // 階段

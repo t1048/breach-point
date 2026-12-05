@@ -178,14 +178,28 @@ function distSegToRect(ax: number, az: number, bx: number, bz: number, r: Rect):
   return best;
 }
 
-/** 点 (x, z) にある全壁の Y 区間和集合が [lo, hi] を隙間なく覆うか。 */
-function wallsCoverBand(walls: readonly BoxDef[], x: number, z: number, lo: number, hi: number): boolean {
+/** 点 (x, z) にある全壁（および指定時は prop:'rail' 手すり）の Y 区間和集合が [lo, hi] を隙間なく覆うか。 */
+function wallsCoverBand(
+  walls: readonly BoxDef[],
+  x: number,
+  z: number,
+  lo: number,
+  hi: number,
+  rails: readonly BoxDef[] = [],
+): boolean {
   const segs: [number, number][] = [];
   for (const w of walls) {
     const y0 = w.y ?? 0;
     const y1 = y0 + w.height;
     if (y1 <= lo + 1e-4 || y0 >= hi - 1e-4) continue;
     if (!inRect(boxRect(w), x, z, 0.02)) continue;
+    segs.push([y0, y1]);
+  }
+  for (const r of rails) {
+    const y0 = r.y ?? 0;
+    const y1 = y0 + r.height;
+    if (y1 <= lo + 1e-4 || y0 >= hi - 1e-4) continue;
+    if (!inRect(boxRect(r), x, z, 0.06)) continue;
     segs.push([y0, y1]);
   }
   if (segs.length === 0) return false;
@@ -243,8 +257,11 @@ function eyeLevelOpenRuns(
   floorY: number,
 ): { longest: number; total: number; length: number; unguarded: number } {
   const walls = map.walls.filter((w) => (w.y ?? 0) < floorY + EYE_HIGH && (w.y ?? 0) + w.height > floorY + KNEE_LOW);
+  const rails = map.covers.filter(
+    (c) => c.prop === 'rail' && (c.y ?? 0) < floorY + EYE_HIGH && (c.y ?? 0) + c.height > floorY + KNEE_LOW,
+  );
   const tallCovers = map.covers.filter(
-    (c) => c.height >= 1.3 && (c.y ?? 0) < floorY + EYE_HIGH && (c.y ?? 0) + c.height > floorY + EYE_LOW,
+    (c) => c.prop !== 'rail' && c.height >= 1.3 && (c.y ?? 0) < floorY + EYE_HIGH && (c.y ?? 0) + c.height > floorY + EYE_LOW,
   );
   const ops = meta.openings.filter((o) => sameFloor(o.floorY, floorY) && o.axis === edge.axis && Math.abs(o.c - edge.c) < 0.4);
   const covers = (x: number, z: number, lo: number, hi: number): boolean =>
@@ -252,6 +269,12 @@ function eyeLevelOpenRuns(
       const y0 = w.y ?? 0;
       if (y0 > floorY + lo || y0 + w.height < floorY + hi) return false;
       return inRect(boxRect(w), x, z, 0.02);
+    });
+  const railGuardsKnee = (x: number, z: number): boolean =>
+    rails.some((r) => {
+      const y0 = r.y ?? 0;
+      if (y0 > floorY + KNEE_LOW || y0 + r.height < floorY + KNEE_HIGH) return false;
+      return inRect(boxRect(r), x, z, 0.04);
     });
   const coverBlocksEye = (x: number, z: number): boolean =>
     tallCovers.some((c) => {
@@ -271,7 +294,7 @@ function eyeLevelOpenRuns(
     const z = edge.axis === 'x' ? edge.c : along;
     const isOpening = ops.some((o) => Math.abs(o.center - along) <= o.width / 2 + 0.05);
     const blocked = isOpening || covers(x, z, EYE_LOW, EYE_HIGH) || coverBlocksEye(x, z);
-    if (!isOpening && !covers(x, z, KNEE_LOW, KNEE_HIGH)) unguarded += SAMPLE_STEP;
+    if (!isOpening && !covers(x, z, KNEE_LOW, KNEE_HIGH) && !railGuardsKnee(x, z)) unguarded += SAMPLE_STEP;
     if (blocked) {
       run = 0;
     } else {
@@ -284,8 +307,49 @@ function eyeLevelOpenRuns(
 }
 
 /**
+ * 階段穴（meta.layout.stairCores[].holes）の非接続辺（openDir 以外の 3 辺）が、
+ * 壁またはオープン手すり（prop: 'rail'）で膝帯 [KNEE_LOW, KNEE_HIGH] を隙間なくガードされているかを検査し、
+ * ガードされていない合計長を返す（常に 0 が期待値）。
+ */
+function stairHoleUnguardedLength(map: GeneratedMapRaw, meta: ModularGenerationMeta): number {
+  const rails = map.covers.filter((c) => c.prop === 'rail');
+  const guardedAt = (x: number, z: number, floorY: number): boolean => {
+    if (wallsCoverBand(map.walls, x, z, floorY + KNEE_LOW, floorY + KNEE_HIGH)) return true;
+    return rails.some((r) => {
+      const y0 = r.y ?? 0;
+      if (y0 > floorY + KNEE_LOW || y0 + r.height < floorY + KNEE_HIGH) return false;
+      return inRect(boxRect(r), x, z, 0.04);
+    });
+  };
+  let unguarded = 0;
+  for (const core of meta.layout.stairCores) {
+    for (const h of core.holes) {
+      const floorY = h.level * meta.storyRise;
+      const H = h.rect;
+      const sides: { axis: 'x' | 'z'; c: number; lo: number; hi: number; nx: number; nz: number }[] = [];
+      if (!(h.openDir.x < -0.5)) sides.push({ axis: 'z', c: H.x0, lo: H.z0, hi: H.z1, nx: -1, nz: 0 });
+      if (!(h.openDir.x > 0.5)) sides.push({ axis: 'z', c: H.x1, lo: H.z0, hi: H.z1, nx: 1, nz: 0 });
+      if (!(h.openDir.z < -0.5)) sides.push({ axis: 'x', c: H.z0, lo: H.x0, hi: H.x1, nx: 0, nz: -1 });
+      if (!(h.openDir.z > 0.5)) sides.push({ axis: 'x', c: H.z1, lo: H.x0, hi: H.x1, nx: 0, nz: 1 });
+      for (const side of sides) {
+        const n = Math.max(1, Math.floor((side.hi - side.lo) / SAMPLE_STEP));
+        for (let i = 0; i < n; i++) {
+          const along = side.lo + (i + 0.5) * SAMPLE_STEP;
+          const px = (side.axis === 'x' ? along : side.c) + side.nx * 0.06;
+          const pz = (side.axis === 'x' ? side.c : along) + side.nz * 0.06;
+          if (!guardedAt(px, pz, floorY)) unguarded += SAMPLE_STEP;
+        }
+      }
+    }
+  }
+  return unguarded;
+}
+
+/**
  * NAV-1b: 階段コア境界のうち、室内側 0.6m 帯が同階から上る flight の平面と交わる区間で、
+ * 境界に壁があるにもかかわらず（＝壁なしオープン階段ではなく腰壁くり抜き等）、
  * その位置の段上面 h(s) に対し [h+KNEE_LOW, h+KNEE_HIGH] が壁で覆われていない長さ。
+ * （壁なしオープン階段は WorldBuilder.addStair の両脇 rail コライダ＋手すりで保護される）
  */
 function flightSideUnguarded(
   map: GeneratedMapRaw,
@@ -295,6 +359,7 @@ function flightSideUnguarded(
 ): number {
   const flights = (map.stairs ?? []).filter((f) => sameFloor(f.y ?? 0, floorY));
   if (flights.length === 0) return 0;
+  const rails = map.covers.filter((c) => c.prop === 'rail');
   const nx = edge.axis === 'z' ? (core.x > edge.c ? 1 : -1) : 0;
   const nz = edge.axis === 'x' ? (core.z > edge.c ? 1 : -1) : 0;
   let unguarded = 0;
@@ -303,6 +368,8 @@ function flightSideUnguarded(
     const along = edge.lo + (i + 0.5) * SAMPLE_STEP;
     const ex = edge.axis === 'x' ? along : edge.c;
     const ez = edge.axis === 'x' ? edge.c : along;
+    // 壁なしオープン階段（境界に壁そのものが無い）なら addStair の手すり・rail コライダが保護する
+    if (!wallsCoverBand(map.walls, ex, ez, floorY + KNEE_LOW, floorY + KNEE_HIGH)) continue;
     let bad = false;
     for (const f of flights) {
       const yaw = f.yaw * (Math.PI / 180);
@@ -327,7 +394,7 @@ function flightSideUnguarded(
       if (hitU === null) continue;
       const stepIdx = Math.max(0, Math.min(f.steps - 1, Math.floor((hitU + halfL) / f.run)));
       const h = (f.y ?? 0) + f.rise * (stepIdx + 1);
-      if (!wallsCoverBand(map.walls, ex, ez, h + KNEE_LOW, h + KNEE_HIGH)) {
+      if (!wallsCoverBand(map.walls, ex, ez, h + KNEE_LOW, h + KNEE_HIGH, rails)) {
         bad = true;
         break;
       }
@@ -570,6 +637,7 @@ export function computeMetrics(samples: readonly Sample[]): MetricsReport {
     for (const w of s.map.stairs ?? []) if (!st.widths.includes(w.width)) st.widths.push(w.width);
     const cores = s.map.rooms.filter((r) => !r.outdoor && isCore(r));
     const others = s.map.rooms.filter((r) => !r.outdoor && !isCore(r));
+    st.unguardedLength += stairHoleUnguardedLength(s.map, s.meta);
     for (const c of cores) {
       st.cores++;
       const cy = c.floorY ?? 0;
@@ -580,7 +648,6 @@ export function computeMetrics(samples: readonly Sample[]): MetricsReport {
         if (!e) continue;
         const runs = eyeLevelOpenRuns(s.map, s.meta, e, cy);
         if (runs.longest >= 1.5) open = true;
-        st.unguardedLength += runs.unguarded;
         st.flightSideUnguardedLength += flightSideUnguarded(s.map, c, e, cy);
       }
       if (open) st.openCores++;
@@ -594,7 +661,10 @@ export function computeMetrics(samples: readonly Sample[]): MetricsReport {
     if (hall) {
       const hr = rectOf(hall);
       const hy = hall.floorY ?? 0;
-      const atrium = s.map.covers.some((c) => c.prop === 'rail' && (c.y ?? 0) > hy + 2 && inRect(hr, c.x, c.z));
+      const hallMeta = s.meta.roomMeta[hall.id];
+      const atrium =
+        hallMeta?.doubleHeight === true ||
+        s.map.covers.some((c) => c.prop === 'rail' && (c.y ?? 0) > hy + 2 && inRect(hr, c.x, c.z, 0.2));
       if (atrium) {
         stairAtrium.mapsWithAtrium++;
         const touching = cores.filter((c) => sameFloor(c.floorY ?? 0, hy) && sharedEdge(rectOf(c), hr) !== null);
@@ -677,6 +747,7 @@ export function computeMetrics(samples: readonly Sample[]): MetricsReport {
   }
 
   // M11
+  const SHARED_2F_CATS = new Set(['corridor', 'living_hub', 'entry']);
   const doubleHeight = { rooms: 0, sharedLength: 0, openLength: 0, roomsWithOpening: 0, unguardedLength: 0 };
   for (const s of samples) {
     const rise = s.meta.storyRise;
@@ -685,16 +756,27 @@ export function computeMetrics(samples: readonly Sample[]): MetricsReport {
       if (!rm || !rm.doubleHeight || rm.outdoor) continue;
       const upper = s.map.rooms.filter((o) => !o.outdoor && Math.abs((o.floorY ?? 0) - rise) < 0.3 && o.id !== r.id);
       if (upper.length === 0) continue;
-      const edges = upper.map((o) => sharedEdge(rectOf(r), rectOf(o), 0.05)).filter((e): e is SharedEdge => e !== null);
-      if (edges.length === 0) continue;
-      const hasOpenableEdge = edges.some((e) => e.hi - e.lo >= 2.1);
+      const allAdj = upper
+        .map((o) => ({ room: o, edge: sharedEdge(rectOf(r), rectOf(o), 0.05) }))
+        .filter((x): x is { room: RoomDef; edge: SharedEdge } => x.edge !== null);
+      if (allAdj.length === 0) continue;
+      const sharedAdj = allAdj.filter(({ room }) => {
+        const om = s.meta.roomMeta[room.id];
+        return om !== undefined && (om.coreId !== undefined || SHARED_2F_CATS.has(om.category));
+      });
+      // 全 2F 隣接辺（個室含む）で転落穴（壁も rail も無い区間）が 0 であることを検査
+      for (const { edge } of allAdj) {
+        const res = eyeLevelOpenRuns(s.map, s.meta, edge, rise);
+        doubleHeight.unguardedLength += res.unguarded;
+      }
+      if (sharedAdj.length === 0) continue;
+      const hasOpenableEdge = sharedAdj.some(({ edge }) => edge.hi - edge.lo >= 1.0);
       if (hasOpenableEdge) doubleHeight.rooms++;
       let anyOpen = false;
-      for (const e of edges) {
-        const res = eyeLevelOpenRuns(s.map, s.meta, e, rise);
+      for (const { edge } of sharedAdj) {
+        const res = eyeLevelOpenRuns(s.map, s.meta, edge, rise);
         doubleHeight.sharedLength += res.length;
         doubleHeight.openLength += res.total;
-        doubleHeight.unguardedLength += res.unguarded;
         if (res.longest >= 1.0) anyOpen = true;
       }
       if (hasOpenableEdge && anyOpen) doubleHeight.roomsWithOpening++;

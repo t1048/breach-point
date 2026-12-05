@@ -1639,8 +1639,6 @@ export const MOTIFS: readonly MotifDef[] = [
 const BY_ID = new Map<MotifId, MotifDef>(MOTIFS.map((m) => [m.id, m]));
 /** 専用生成器が間取りごと決めるモチーフ。正本は types.ts。 */
 export { DEDICATED_MOTIF_IDS };
-/** 開放階段（3-2）の対象モチーフ。定数の置き場はここ 1 か所。 */
-export const OPEN_STAIR_MOTIFS: ReadonlySet<MotifId> = new Set<MotifId>(['hospital', 'embassy', 'bank', 'clubhouse', 'office', 'datacenter', 'museum', 'biolab', 'downtown']);
 /** 部屋名割り当て用の乱数ストリーム XOR（generator の他ストリームと衝突しない値）。 */
 const ROOM_NAME_SEED_XOR = 0x2f6b1c3d;
 const ROOM_ROLES: readonly RoomRole[] = ['wet', 'service', 'circ', 'private', 'work', 'outdoor', 'approach', 'secure', 'social', 'stair'];
