@@ -28,6 +28,7 @@ import {
   type SwatVestTier,
 } from '../rules/Progression';
 import { THEME } from './theme';
+import { isFirstRun, markSeen } from './firstRun';
 
 const PLAN_WIDTH = 560;
 const PLAN_HEIGHT = 420;
@@ -406,16 +407,17 @@ export class BriefingScreen {
       intelCol.appendChild(sumBox);
     }
 
-    // 操作ガイド
-    const ctrlBox = document.createElement('div');
+    // 操作ガイド（初回だけ開いた状態。2 回目以降は折りたたんでおき、見出しクリックで開く）
+    const ctrlBox = document.createElement('details');
     ctrlBox.style.cssText =
-      'background:#16202c;border:1px solid #293b50;border-radius:6px;padding:12px 14px';
-    const ctrlTitle = document.createElement('div');
-    ctrlTitle.textContent = t('基本操作', 'Controls');
-    ctrlTitle.style.cssText = 'font:bold 14px sans-serif;color:#9cb4cc;margin-bottom:6px';
+      'background:#16202c;border:1px solid #293b50;border-radius:6px;padding:10px 14px';
+    ctrlBox.open = isFirstRun('controls');
+    const ctrlTitle = document.createElement('summary');
+    ctrlTitle.textContent = t('基本操作（クリックで開閉）', 'Controls (click to toggle)');
+    ctrlTitle.style.cssText = 'font:bold 14px sans-serif;color:#9cb4cc;cursor:pointer;user-select:none';
     const ctrlList = document.createElement('div');
     ctrlList.style.cssText =
-      'display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font:14px/1.5 sans-serif;color:#c7d6e6';
+      'display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin-top:6px;font:14px/1.5 sans-serif;color:#c7d6e6';
     const controls: [string, string][] = suspectMode
       ? [
           ['WASD / Shift / C', t('移動 / 静音（足音小） / しゃがみ切替（発見されにくい）', 'Move / Silent Walk / Toggle Crouch (Harder to spot)')],
@@ -1199,6 +1201,8 @@ export class BriefingScreen {
 
   private handleStart = (): void => {
     if (this.disposed || !this.visible) return;
+    // 一度出撃したら、次回以降の基本操作は折りたたんでおく
+    markSeen('controls');
     this.onStart();
   };
 

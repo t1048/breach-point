@@ -23,7 +23,7 @@ import { PlayerDoorWork } from './player/PlayerDoorWork';
 import { WarningCall } from './player/WarningCall';
 import { SwatModeEntities } from './modes/swat_mode/SwatModeEntities';
 import { Hud } from './ui/Hud';
-import { Minimap } from './ui/Minimap';
+import { Minimap, type FloorPlanAllyState } from './ui/Minimap';
 import { BriefingScreen } from './ui/BriefingScreen';
 import { NegotiationPhase } from './ui/NegotiationPhase';
 import { SquadTour } from './ui/SquadTour';
@@ -919,11 +919,15 @@ export class App {
       this.player,
       this.doors,
       suspect || !this.squad ? EMPTY_COVERAGE : this.squad.coverage,
-      suspect || !this.squad ? undefined : () => this.squad!.getMinimapAllies(),
+      suspect
+        ? () => this.suspectMinimapAllies()
+        : this.squad
+          ? () => this.squad!.getMinimapAllies()
+          : undefined,
       suspect || !this.squad ? undefined : () => this.squad!.getMinimapWaypoints(),
       suspect ? undefined : () => this.minimapContacts(),
       suspect ? undefined : () => this.minimapPulses(),
-      suspect ? undefined : () => this.minimapVisibleEnemies(),
+      suspect ? () => this.suspectMinimapHostages() : () => this.minimapVisibleEnemies(),
     );
     this.minimap.setVisible(false);
     // 配電盤の位置を両モードのミニマップに表示（落ちていれば赤く点滅）
@@ -2041,6 +2045,36 @@ export class App {
    * 容疑者（赤）・投降者（灰）・民間人/人質（黄）を点で表示する。
    * 見えている間は現在位置を追従し、見失うと最後の確認位置で保持後にフェードする（民間人は薄く残す）。
    */
+  /** 容疑者モード: 味方容疑者（緑。死亡・投降・拘束は灰）の位置をミニマップに出す */
+  private suspectMinimapAllies(): FloorPlanAllyState[] {
+    const out: FloorPlanAllyState[] = [];
+    const ents = this.suspectEntities;
+    if (!ents) return out;
+    let n = 0;
+    for (const s of ents.accomplices.values()) {
+      n++;
+      out.push({
+        name: String(n),
+        x: s.body.px,
+        z: s.body.pz,
+        y: s.body.footY,
+        yawRad: s.body.yawRad,
+        down: !s.alive || s.state === SuspectState.SURRENDER || s.state === SuspectState.ARRESTED,
+      });
+    }
+    return out;
+  }
+
+  /** 容疑者モード: 人質・民間人（黄）の位置をミニマップに出す。脱出・死亡した人質は出さない */
+  private suspectMinimapHostages(): { x: number; y: number; z: number; kind: 'civilian' }[] {
+    const out: { x: number; y: number; z: number; kind: 'civilian' }[] = [];
+    for (const h of this.suspectEntities?.hostages.values() ?? []) {
+      if (!h.alive || h.evacuated) continue;
+      out.push({ x: h.body.px, y: h.body.footY, z: h.body.pz, kind: 'civilian' });
+    }
+    return out;
+  }
+
   private minimapVisibleEnemies(): { x: number; y: number; z: number; alpha: number; kind: 'threat' | 'civilian' | 'unarmed' }[] {
     const eye = this.player.getEyePosition(this.minimapEyeScratch);
     const wandSeen = new Set<string>();

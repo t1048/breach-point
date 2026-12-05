@@ -2,7 +2,7 @@
  * 初回プレイ判定（ブラウザごと）。localStorage が使えない環境では毎回「初回」扱いにならないよう、
  * 同一ページ内ではメモリ上のフラグでも既読を保持する。
  */
-export type FirstRunKey = 'negotiation' | 'squad';
+export type FirstRunKey = 'negotiation' | 'squad' | 'controls';
 
 const PREFIX = 'cqb.tour.';
 const VERSION = '.v1';
