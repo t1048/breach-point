@@ -1,5 +1,6 @@
 import type { BoxDef, DoorDef, GeneratedMapRaw, MotifId, RoomDef, StairDef } from '../core/types';
 import { normalizeSeed, Rng } from './generator/Rng';
+import { makesTightWallSlot, PROP_CLOSED_GAP, PROP_PASS_GAP } from './generator/Placement';
 import type { Rect } from './generator/Layout';
 import { inset, rectsOverlap, round3, sharedEdge, subtractRects } from './generator/Layout';
 import { motifById, roleOf, type RoomRole } from './Motif';
@@ -518,7 +519,7 @@ function inside(room: Rect, box: BoxDef, margin: number): boolean {
   return r.x0 >= room.x0 + margin && r.x1 <= room.x1 - margin && r.z0 >= room.z0 + margin && r.z1 <= room.z1 - margin;
 }
 
-function pushProp(covers: BoxDef[], map: GeneratedMapRaw, room: RoomDef, spec: Spec, x: number, z: number, yaw = 0, gap = 0.65): boolean {
+function pushProp(covers: BoxDef[], map: GeneratedMapRaw, room: RoomDef, spec: Spec, x: number, z: number, yaw = 0, gap = PROP_PASS_GAP): boolean {
   const box: BoxDef = {
     x: round3(x),
     z: round3(z),
@@ -530,8 +531,19 @@ function pushProp(covers: BoxDef[], map: GeneratedMapRaw, room: RoomDef, spec: S
     prop: spec.prop,
   };
   if ((room.floorY ?? 0) === 0) delete box.y;
-  if (!inside(rectOf(room), box, 0.04)) return false;
+  const rect = rectOf(room);
+  if (!inside(rect, box, 0.04)) return false;
   if (blocked(covers, box, map, gap)) return false;
+  // 屋内は人が通る部屋なので、細い溝と、扉どうしの分断・行き止まりの袋小路を作る家具を置かない
+  if (!room.outdoor && gap >= PROP_CLOSED_GAP) {
+    if (makesTightWallSlot(rect, xzOf(box))) return false;
+    const y = room.floorY ?? 0;
+    const doors = roomOpenings(map, rect, y);
+    const before = covers.filter((c) => sameFloor(c.y ?? 0, y) && rectsOverlap(xzOf(c), rect)).map((c) => xzOf(c));
+    const was = roomReach(rect, before, doors);
+    const now = roomReach(rect, [...before, xzOf(box)], doors);
+    if ((was.connected && !now.connected) || now.unreached > was.unreached) return false;
+  }
   covers.push(box);
   return true;
 }
@@ -561,7 +573,7 @@ export function hasBackingWall(map: GeneratedMapRaw, room: RoomDef, box: BoxDef,
 
 const WALL_TRIES_PER_SIDE = 3;
 
-function placeAgainstWall(covers: BoxDef[], map: GeneratedMapRaw, room: RoomDef, spec: Spec, rng: Rng): boolean {
+function placeAgainstWall(covers: BoxDef[], map: GeneratedMapRaw, room: RoomDef, spec: Spec, rng: Rng, propGap = PROP_PASS_GAP): boolean {
   const rect = rectOf(room);
   const gap = 0.1;
   const options: { yaw: number; x: number; z: number; axis: 'x' | 'z'; side: 's' | 'n' | 'w' | 'e' }[] = [
@@ -586,7 +598,7 @@ function placeAgainstWall(covers: BoxDef[], map: GeneratedMapRaw, room: RoomDef,
       const z = o.axis === 'z' ? along : o.z;
       const candidate: BoxDef = { x, z, y: room.floorY ?? 0, width: spec.width, depth: spec.depth, height: spec.height, yaw: o.yaw, prop: spec.prop };
       if (!hasBackingWall(map, room, candidate, o.side)) continue;
-      if (pushProp(covers, map, room, spec, x, z, o.yaw)) return true;
+      if (pushProp(covers, map, room, spec, x, z, o.yaw, propGap)) return true;
     }
   }
   return false;
@@ -1339,25 +1351,65 @@ function onRectBoundary(r: Rect, x: number, z: number): boolean {
 const WALK_CLEAR = 0.4;
 const WALK_GRID = 0.2;
 
+/** 部屋の境界上にある扉と連絡口（アーチ）。室内の動線の起点にする。 */
+function roomOpenings(map: GeneratedMapRaw, rect: Rect, y: number): DoorDef[] {
+  const doors: DoorDef[] = map.doors.filter((d) => sameFloor(d.y ?? 0, y) && onRectBoundary(rect, d.x, d.z));
+  for (const k of buildOpeningKeepOuts(map)) {
+    if (!sameFloor(k.y, y)) continue;
+    const cx = (k.rect.x0 + k.rect.x1) / 2;
+    const cz = (k.rect.z0 + k.rect.z1) / 2;
+    if (onRectBoundary(rect, cx, cz)) doors.push({ id: `arch_${doors.length}`, x: cx, z: cz, yaw: 0, locked: false, maxAngle: 0 });
+  }
+  return doors;
+}
+
+/** これ未満の孤立した自由域（格子セル数）は「人が立てる袋小路」とみなさない（格子の端数） */
+const POCKET_MIN_CELLS = 3;
+
 /**
- * 部屋 room の中で、blockers（吹き抜け・家具）を体の半径だけ太らせて避けたとき、扉の内側どうしが格子上で繋がっているか。
- * 扉が 1 枚以下なら常に true。
+ * 部屋 room の中で、blockers（吹き抜け・家具）を体の半径 + 余裕（WALK_CLEAR）だけ太らせて避けたときの動線。
+ * - connected: 扉の内側どうしが格子上で繋がっているか（扉が 1 枚以下なら true）
+ * - unreached: 扉から（扉が無ければ最大の連結域から）歩いて行けない自由域のセル数（袋小路・閉じ込め）
  */
-function doorsStayConnected(room: Rect, blockers: readonly Rect[], doors: readonly DoorDef[]): boolean {
-  if (doors.length < 2) return true;
+function roomReach(room: Rect, blockers: readonly Rect[], doors: readonly DoorDef[]): { connected: boolean; unreached: number } {
   const nx = Math.max(1, Math.floor((room.x1 - room.x0) / WALK_GRID));
   const nz = Math.max(1, Math.floor((room.z1 - room.z0) / WALK_GRID));
   const cx = (i: number): number => room.x0 + (i + 0.5) * ((room.x1 - room.x0) / nx);
   const cz = (j: number): number => room.z0 + (j + 0.5) * ((room.z1 - room.z0) / nz);
   const free = new Uint8Array(nx * nz);
+  const near = blockers.filter((b) => b.x1 > room.x0 - WALK_CLEAR && b.x0 < room.x1 + WALK_CLEAR && b.z1 > room.z0 - WALK_CLEAR && b.z0 < room.z1 + WALK_CLEAR);
   for (let i = 0; i < nx; i++) {
     for (let j = 0; j < nz; j++) {
       const x = cx(i);
       const z = cz(j);
       if (x < room.x0 + WALK_CLEAR - 0.1 || x > room.x1 - WALK_CLEAR + 0.1 || z < room.z0 + WALK_CLEAR - 0.1 || z > room.z1 - WALK_CLEAR + 0.1) continue;
-      const hit = blockers.some((b) => x > b.x0 - WALK_CLEAR && x < b.x1 + WALK_CLEAR && z > b.z0 - WALK_CLEAR && z < b.z1 + WALK_CLEAR);
+      const hit = near.some((b) => x > b.x0 - WALK_CLEAR && x < b.x1 + WALK_CLEAR && z > b.z0 - WALK_CLEAR && z < b.z1 + WALK_CLEAR);
       if (!hit) free[i * nz + j] = 1;
     }
+  }
+  // 連結成分ラベリング（4 近傍）
+  const label = new Int32Array(nx * nz).fill(-1);
+  const sizes: number[] = [];
+  const stack: number[] = [];
+  for (let k0 = 0; k0 < nx * nz; k0++) {
+    if (!free[k0] || label[k0]! >= 0) continue;
+    const id = sizes.length;
+    let size = 0;
+    label[k0] = id;
+    stack.push(k0);
+    while (stack.length > 0) {
+      const k = stack.pop()!;
+      size++;
+      const i = Math.floor(k / nz);
+      const j = k % nz;
+      const nb = [i > 0 ? k - nz : -1, i < nx - 1 ? k + nz : -1, j > 0 ? k - 1 : -1, j < nz - 1 ? k + 1 : -1];
+      for (const n of nb) {
+        if (n < 0 || !free[n] || label[n]! >= 0) continue;
+        label[n] = id;
+        stack.push(n);
+      }
+    }
+    sizes.push(size);
   }
   /** 扉の室内側で最も近い通行可能セル（扉から 1m 以内） */
   const seedOf = (d: DoorDef): number => {
@@ -1375,23 +1427,30 @@ function doorsStayConnected(room: Rect, blockers: readonly Rect[], doors: readon
     }
     return best;
   };
-  const seeds = doors.map(seedOf);
-  if (seeds.some((s0) => s0 < 0)) return false;
-  const seen = new Uint8Array(nx * nz);
-  const stack = [seeds[0]!];
-  seen[seeds[0]!] = 1;
-  while (stack.length > 0) {
-    const k = stack.pop()!;
-    const i = Math.floor(k / nz);
-    const j = k % nz;
-    const nb = [i > 0 ? k - nz : -1, i < nx - 1 ? k + nz : -1, j > 0 ? k - 1 : -1, j < nz - 1 ? k + 1 : -1];
-    for (const n of nb) {
-      if (n < 0 || seen[n] || !free[n]) continue;
-      seen[n] = 1;
-      stack.push(n);
-    }
+  const seedLabels = doors.map((d) => {
+    const s0 = seedOf(d);
+    return s0 < 0 ? -1 : label[s0]!;
+  });
+  const connected = doors.length < 2 || (seedLabels.every((l) => l >= 0) && seedLabels.every((l) => l === seedLabels[0]));
+  const reached = new Set(seedLabels.filter((l) => l >= 0));
+  if (reached.size === 0 && sizes.length > 0) {
+    let big = 0;
+    for (let i = 1; i < sizes.length; i++) if (sizes[i]! > sizes[big]!) big = i;
+    reached.add(big);
   }
-  return seeds.every((s0) => seen[s0] === 1);
+  let unreached = 0;
+  for (let i = 0; i < sizes.length; i++) {
+    if (!reached.has(i) && sizes[i]! >= POCKET_MIN_CELLS) unreached += sizes[i]!;
+  }
+  return { connected, unreached };
+}
+
+/**
+ * 部屋 room の中で、blockers（吹き抜け・家具）を体の半径だけ太らせて避けたとき、扉の内側どうしが格子上で繋がっているか。
+ * 扉が 1 枚以下なら常に true。
+ */
+function doorsStayConnected(room: Rect, blockers: readonly Rect[], doors: readonly DoorDef[]): boolean {
+  return roomReach(room, blockers, doors).connected;
 }
 
 function doorKeepRect(d: DoorDef): Rect {
@@ -1619,13 +1678,7 @@ function placeRows(covers: BoxDef[], map: GeneratedMapRaw, room: RoomDef, rng: R
   const shortC = alongX ? room.z : room.x;
   const longC = (alongX ? room.x : room.z) + (rng.next() - 0.5) * Math.max(0, long - rowLen - layout.endClear * 2);
   const units = Math.max(1, Math.floor(rowLen / layout.unit + 1e-6));
-  const doors: DoorDef[] = map.doors.filter((d) => sameFloor(d.y ?? 0, y) && onRectBoundary(rect, d.x, d.z));
-  for (const k of buildOpeningKeepOuts(map)) {
-    if (!sameFloor(k.y, y)) continue;
-    const cx = (k.rect.x0 + k.rect.x1) / 2;
-    const cz = (k.rect.z0 + k.rect.z1) / 2;
-    if (onRectBoundary(rect, cx, cz)) doors.push({ id: `arch_${doors.length}`, x: cx, z: cz, yaw: 0, locked: false, maxAngle: 0 });
-  }
+  const doors = roomOpenings(map, rect, y);
   let placed = 0;
   for (let i = 0; i < rows; i++) {
     const offset = -blockSpan / 2 + layout.depth / 2 + i * (layout.depth + layout.aisle);
@@ -1641,7 +1694,7 @@ function placeRows(covers: BoxDef[], map: GeneratedMapRaw, room: RoomDef, rng: R
         const z = alongX ? shortC + offset : along;
         const spec: Spec = { prop: layout.prop, width: len, depth: layout.depth, height: layout.height, place: 'center' };
         const before = covers.length;
-        if (!pushProp(covers, map, room, spec, x, z, yaw, 0.5)) continue;
+        if (!pushProp(covers, map, room, spec, x, z, yaw)) continue;
         const blockers = covers
           .filter((c) => sameFloor(c.y ?? 0, y) && rectsOverlap(xzOf(c), rect))
           .map((c) => xzOf(c));
@@ -1839,7 +1892,13 @@ export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
     // 置けるまで候補室を順に試す（最初の候補室が扉・スポーン・他の家具で埋まっていても必須家具を欠かさない）
     for (const room of candidates) {
       placeSpec(covers, map, room, spec, rng, 1);
-      if (covers.some((c) => c.prop === prop)) break;
+      if (covers.some((c) => c.prop === prop)) return;
+    }
+    // 必須家具: 狭い部屋で通路幅の隙間が取れないときは、閉じた隙間（人も経路も通らない幅）まで詰めて壁際に置く。
+    // 細い溝・扉の分断・袋小路を作らない検査は pushProp が引き続き行う
+    if (spec.place !== 'wall') return;
+    for (const room of candidates) {
+      if (placeAgainstWall(covers, map, room, spec, rng, PROP_CLOSED_GAP)) return;
     }
   };
 

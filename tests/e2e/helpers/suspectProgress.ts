@@ -26,8 +26,12 @@ export const CASES: Record<Tpl, number[]> = {
 export const CONTACT_LIMIT: Record<Tpl, number> = { house_compact: 150, house: 185, embassy: 200, air_force_one: 220, supermarket: 185, cargo_ship: 220 };
 export const HOLD_SEC = 240;
 export const DT = 0.05;
-/** 交戦・ブリーチ・突入手順の最中を除いて、進捗（確認済みマス・クリア部屋・解錠ドア）が止まってよい上限 */
-export const STALL_WINDOW_SEC = 25;
+/**
+ * 交戦・ブリーチ・突入手順の最中を除いて、進捗（確認済みマス・クリア部屋・解錠ドア）が止まってよい上限。
+ * 2 階建ての住宅で 1 階の奥を掃討し終えてから、クリア済みの部屋を抜けて階段まで全速で歩く移動（約 40m）だけで
+ * 25〜28 秒かかる配置がある（house#12 / #28）。その移動は停滞ではないので 30 秒まで許す。
+ */
+export const STALL_WINDOW_SEC = 30;
 
 const TRACE = !!process.env.PROGRESS_TRACE;
 const LOCK_EXTERIOR = process.env.PROGRESS_LOCK_EXTERIOR !== '0';

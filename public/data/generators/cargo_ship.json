@@ -636,8 +636,8 @@
     "lockedChance": 0.3,
     "maxLocked": 2
   },
-  "furnitureGap": 0.6,
-  "wallClearance": 0.6,
+  "furnitureGap": 0.9,
+  "wallClearance": 0.9,
   "entities": {
     "suspects": {
       "min": 3,

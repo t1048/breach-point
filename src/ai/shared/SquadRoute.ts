@@ -205,6 +205,42 @@ const MAX_EXPANSIONS = 70000;
 const SMOOTH_LOOKAHEAD = 60;
 /** 狭隘部（ドア枠・狭い廊下）で格子位相が壁を跨いで全閉塞しないための微小マージン（m） */
 const NARROW_PASSAGE_MARGIN = 0.04;
+/**
+ * 余裕クリアランス: 体の半径にこれを足した円が障害物に触れる格子は「狭い」とみなし、通るたびにコストを足す。
+ * 家具と家具・壁の間の体ぎりぎりの隙間（通れるが押し合いで詰まる）より、広い通路を優先させる。
+ * 扉枠・狭い廊下のように他に道が無ければ従来どおり通る（禁止ではなくコスト）。
+ */
+const CLEARANCE_EXTRA = 0.17;
+/** 狭い格子へ 1 歩進むときの追加コスト（格子 1 歩 = 1） */
+const NARROW_STEP_COST = 1.5;
+/** string-pulling の余裕判定で、線分の両端から除く長さ（壁際の始点・目的地そのものは許す） */
+const CLEAR_TRIM = 0.4;
+/** 余裕のある近道が見つからないとき、体の半径だけで近道してよい先読み点数（狭所内の微小な近道に限る） */
+const NARROW_LOOKAHEAD = 4;
+
+/** 線分 a -> b の両端 CLEAR_TRIM を除いた区間が、余裕クリアランス込みで障害物に触れないか。 */
+function segmentRoomy(
+  colliders: readonly Collider[],
+  a: XZ,
+  b: XZ,
+  radius: number,
+  feetY: number,
+  passableDoors?: ReadonlySet<Collider>,
+  opts?: RouteOptions,
+): boolean {
+  const d = Math.hypot(b.x - a.x, b.z - a.z);
+  if (d <= CLEAR_TRIM * 2) return true;
+  const t0 = CLEAR_TRIM / d;
+  const span = 1 - t0 * 2;
+  const steps = Math.max(1, Math.ceil((d - CLEAR_TRIM * 2) / 0.16));
+  const r = radius + CLEARANCE_EXTRA;
+  for (let i = 0; i <= steps; i++) {
+    const t = t0 + (span * i) / steps;
+    if (obstacleWithin(colliders, a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t, r, feetY, passableDoors, opts)) return false;
+  }
+  return true;
+}
+
 /** squadRoute の部分経路末尾と階段進入点の許容距離（これ以内かつ直線通行可なら到達可能） */
 export const SQUAD_GOAL_TOLERANCE = 0.75;
 /** 階段の接続床高と現在の足元高を同じ階とみなす差の上限（m） */
@@ -260,7 +296,8 @@ export interface RouteOptions {
 /** solidStairs 時に段を足元と同じ高さとみなす許容差（m） */
 const SOLID_STAIR_TOL = 0.05;
 
-export function blockedAtFiltered(
+/** 半径 r の円が、足元〜頭の高さにある障害物（壁・家具・閉じた扉など）に触れるか（床の支持は見ない）。 */
+function obstacleWithin(
   colliders: readonly Collider[],
   x: number,
   z: number,
@@ -282,6 +319,19 @@ export function blockedAtFiltered(
     const dz = z - cz;
     if (dx * dx + dz * dz < r2) return true;
   }
+  return false;
+}
+
+export function blockedAtFiltered(
+  colliders: readonly Collider[],
+  x: number,
+  z: number,
+  r: number,
+  feetY: number,
+  passableDoors?: ReadonlySet<Collider>,
+  opts?: RouteOptions,
+): boolean {
+  if (obstacleWithin(colliders, x, z, r, feetY, passableDoors, opts)) return true;
   if (!legacyZeroFallbackOf(colliders) && !hasFloorSupport(colliders, x, z, feetY, r, false)) {
     return true;
   }
@@ -383,6 +433,8 @@ const pool = {
   closed: new Uint32Array(0),
   blockGen: new Uint32Array(0),
   blockVal: new Int8Array(0),
+  narrowGen: new Uint32Array(0),
+  narrowVal: new Int8Array(0),
 };
 const searchHeap = new MinHeap();
 
@@ -395,6 +447,8 @@ function beginSearch(total: number): number {
     pool.closed = new Uint32Array(total);
     pool.blockGen = new Uint32Array(total);
     pool.blockVal = new Int8Array(total);
+    pool.narrowGen = new Uint32Array(total);
+    pool.narrowVal = new Int8Array(total);
     pool.gen = 0;
   }
   pool.gen++;
@@ -402,6 +456,7 @@ function beginSearch(total: number): number {
     pool.seen.fill(0);
     pool.closed.fill(0);
     pool.blockGen.fill(0);
+    pool.narrowGen.fill(0);
     pool.gen = 1;
   }
   return pool.gen;
@@ -424,7 +479,8 @@ export function squadRoute(
   if (Math.hypot(goal.x - start.x, goal.z - start.z) < 0.1) return [];
   if (
     !blockedAtFiltered(colliders, goal.x, goal.z, radius, feet, passableDoors, opts) &&
-    pathSegmentClear(colliders, start, goal, radius, feet, passableDoors, opts)
+    pathSegmentClear(colliders, start, goal, radius, feet, passableDoors, opts) &&
+    segmentRoomy(colliders, start, goal, radius, feet, passableDoors, opts)
   ) {
     return [{ x: goal.x, z: goal.z }];
   }
@@ -447,7 +503,17 @@ export function squadRoute(
 
   // 作業バッファはモジュール共有（世代番号で無効化）し、呼び出しごとの巨大配列確保・fill を避ける
   const gen = beginSearch(total);
-  const { parent, gScore, seen, closed, blockGen, blockVal } = pool;
+  const { parent, gScore, seen, closed, blockGen, blockVal, narrowGen, narrowVal } = pool;
+  const roomyRadius = radius + CLEARANCE_EXTRA;
+  /** 余裕クリアランスが取れない「狭い」格子か（結果は世代番号付きでキャッシュ） */
+  const isNarrow = (gx: number, gz: number): boolean => {
+    const id = gz * cols + gx;
+    if (narrowGen[id] === gen) return narrowVal[id]! < 0;
+    const narrow = obstacleWithin(colliders, ox + gx * GRID, oz + gz * GRID, roomyRadius, feet, passableDoors, opts);
+    narrowGen[id] = gen;
+    narrowVal[id] = narrow ? -1 : 1;
+    return narrow;
+  };
   const gOf = (id: number): number => (seen[id] === gen ? gScore[id]! : Infinity);
   const visit = (id: number, g: number, from: number): void => {
     seen[id] = gen;
@@ -541,7 +607,7 @@ export function squadRoute(
       if (dx !== 0 && dz !== 0) {
         if (isBlocked(cx + dx, cz) || isBlocked(cx, cz + dz)) continue;
       }
-      const ng = gCur + DIR_COST[k]!;
+      const ng = gCur + DIR_COST[k]! + (isNarrow(nx, nz) ? NARROW_STEP_COST * DIR_COST[k]! : 0);
       if (ng < gOf(nid)) {
         visit(nid, ng, cur);
         const h = Math.hypot(ox + nx * GRID - goal.x, oz + nz * GRID - goal.z) / GRID;
@@ -572,11 +638,26 @@ export function squadRoute(
   }
   while (idx < raw.length) {
     let far = idx;
-    // 先読みは SMOOTH_LOOKAHEAD 点までに制限（長大な経路で O(n^2) の線分検査になるのを防ぐ）
+    // 先読みは SMOOTH_LOOKAHEAD 点までに制限（長大な経路で O(n^2) の線分検査になるのを防ぐ）。
+    // 近道は余裕クリアランスが取れるものを優先する（A* が避けた家具間の狭い隙間へ引き戻さない）
+    let roomyFound = false;
     for (let j = Math.min(raw.length - 1, idx + SMOOTH_LOOKAHEAD); j > idx; j--) {
-      if (pathSegmentClear(colliders, anchor, raw[j]!, radius, feet, passableDoors, opts)) {
+      if (
+        pathSegmentClear(colliders, anchor, raw[j]!, radius, feet, passableDoors, opts) &&
+        segmentRoomy(colliders, anchor, raw[j]!, radius, feet, passableDoors, opts)
+      ) {
         far = j;
+        roomyFound = true;
         break;
+      }
+    }
+    if (!roomyFound) {
+      // 扉枠・狭い通路の中: 体の半径だけで通れる近距離の近道に限る
+      for (let j = Math.min(raw.length - 1, idx + NARROW_LOOKAHEAD); j > idx; j--) {
+        if (pathSegmentClear(colliders, anchor, raw[j]!, radius, feet, passableDoors, opts)) {
+          far = j;
+          break;
+        }
       }
     }
     const chosen = raw[far]!;

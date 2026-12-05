@@ -2,6 +2,28 @@ import type { BoxDef, EntityDef, FurnitureDef } from '../../core/types';
 import type { Rng } from './Rng';
 import { EPS, LAYER_Y_TOLERANCE, MAX_FURNITURE_TRIES, inset, rectsOverlap, round3, type Rect } from './Layout';
 
+/**
+ * 家具どうし・家具と壁の隙間は「閉じている（人も経路探索も通らない）」か「人が楽に通れる」かのどちらかにする。
+ * 体の直径（0.6m）ぎりぎりの隙間は、経路探索が通れると判断して隊員・AI が入り込み、
+ * 押し合いで詰まったり行き止まりで撃たれたりする。
+ */
+export const PROP_PASS_GAP = 0.9;
+/** これ未満の隙間は経路探索（格子半径 0.26m）も通さない「閉じた」隙間として許す */
+export const PROP_CLOSED_GAP = 0.5;
+/** 壁と家具の隙間がこの長さ以上続くときだけ、細い溝（入り込んで詰まる袋小路）とみなす */
+const SLOT_MIN_RUN = 0.8;
+
+/** 家具 r と部屋の内壁 room の間に、通れそうで通れない細い溝（閉じても開いてもいない隙間）ができるか */
+export function makesTightWallSlot(room: Rect, r: Rect): boolean {
+  const checks: readonly (readonly [number, number])[] = [
+    [r.x0 - room.x0, r.z1 - r.z0],
+    [room.x1 - r.x1, r.z1 - r.z0],
+    [r.z0 - room.z0, r.x1 - r.x0],
+    [room.z1 - r.z1, r.x1 - r.x0],
+  ];
+  return checks.some(([g, run]) => run >= SLOT_MIN_RUN && g > PROP_CLOSED_GAP && g < PROP_PASS_GAP);
+}
+
 /** 1 階層分の衝突情報。 */
 interface PlacementLayer {
   readonly coverRects: Rect[];
@@ -73,6 +95,7 @@ export class PlacementGrid {
       if (!r) continue;
       if (r.x0 < interior.x0 - EPS || r.x1 > interior.x1 + EPS || r.z0 < interior.z0 - EPS || r.z1 > interior.z1 + EPS) continue;
       if (this.blocked(layer, r, gap)) continue;
+      if (makesTightWallSlot(interior, r)) continue;
       layer.coverRects.push(r);
       const box: BoxDef = {
         x: round3((r.x0 + r.x1) / 2),
