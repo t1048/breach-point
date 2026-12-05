@@ -2,16 +2,17 @@ import * as THREE from 'three';
 import type { GameEventBus } from '../../core/events';
 import { SuspectState } from '../../core/events';
 import { getLocale, isEn, t } from '../../core/i18n';
-import type { RoomDef, Vec3, WindowDef } from '../../core/types';
+import type { DoorTrapConfig, RoomDef, Vec3, WindowDef } from '../../core/types';
 import type { InputManager } from '../../core/InputManager';
 import type { Interaction } from '../../player/Interaction';
 import type { PlayerController } from '../../player/PlayerController';
 import { unlockLevel, type FortifyUnlocks } from '../../rules/Progression';
 import type { Subtitle } from '../../ui/Subtitle';
-import { hasLineOfSight } from '../../weapons/Flashbang';
 import type { WeaponSystem } from '../../weapons/WeaponSystem';
 import { invalidateColliderIndex } from '../../world/ColliderIndex';
 import type { Door, DoorSystem } from '../../world/Door';
+import { DoorTrapSystem, type BlastVictim } from '../../world/DoorTraps';
+import { doorSideOf } from '../../world/TrapModel';
 import type { TextureLibrary } from '../../world/Materials';
 import type { Collider } from '../../world/WorldBuilder';
 import { detectArchOpenings, type ArchDef } from '../../world/archOpenings';
@@ -39,8 +40,23 @@ const COST_TRAP = 9;
 const BASE_TRAPS = 2;
 /** 仲間が準備中に製作するトラップ数の既定値 */
 const BASE_CRAFTED_TRAPS = 2;
+/**
+ * trapCfg 未指定時（単体テスト等）の既定値。実ゲームでは App が squad.json の doorTrap を渡し、
+ * SWAT モードと同じ威力・起爆距離になる。
+ */
+const FALLBACK_TRAP_CFG: DoorTrapConfig = {
+  maxCount: 2,
+  baseChance: 0.55,
+  alertBonusAt: 40,
+  alertBonus: 1,
+  minStartDist: 7,
+  disarmSec: 5,
+  failChance: 0.12,
+  blastRadius: 4.2,
+  blastDamage: 85,
+  triggerDist: 3,
+};
 /** 爆発の致傷半径（m） */
-export const TRAP_BLAST_RADIUS = 3.4;
 const DISABLED_Y = -1000;
 /** 窓バリケードの基本耐久（改造拳銃 19 で約 9 発、SWAT 12 で約 14 発）。持ち込んだ補強材の倍率を掛ける */
 const BARRICADE_HP = 170;
@@ -124,14 +140,11 @@ interface ArchBarricade {
   alongX: boolean;
 }
 
-export interface DoorTrap {
-  doorId: string;
-  mesh: THREE.Group;
-}
-
-/** SwatTeam が爆発に巻き込まれた隊員へ被害を与えるためのフック */
+/** SwatTeam が爆発に巻き込まれた隊員へ被害を与える / トラップを起爆させるためのフック */
 export interface BlastReceiver {
-  applyBlast(pos: Vec3, radius: number): void;
+  applyBlast(pos: Vec3, radius: number, maxDamage: number): void;
+  /** トラップの起爆・目視発見の判定に使う SWAT 隊員の位置 */
+  trapTriggerPositions?(): Iterable<{ x: number; z: number; footY: number }>;
 }
 
 type PrepTask = { kind: 'upgrade' } | { kind: 'trap' };
@@ -166,6 +179,8 @@ export interface FortifyDeps {
   rooms?: readonly RoomDef[];
   /** 明示的なアーチ開口定義（テスト・特殊マップ用） */
   arches?: readonly ArchDef[];
+  /** ドアトラップの威力・起爆距離（squad.json の doorTrap。SWAT モードと共通） */
+  trapCfg?: DoorTrapConfig;
 }
 
 /**
@@ -185,7 +200,8 @@ export class Fortify {
   private archBoardedCountNum = 0;
   private boardedCache: BarricadeInfo[] = [];
   private boardedDirty = false;
-  private readonly traps = new Map<string, DoorTrap>();
+  /** ドアトラップ本体（SWAT モードと同じ DoorTrapSystem。見た目・起爆・爆風を共有） */
+  private readonly trapSys: DoorTrapSystem;
   private trapKits: number;
   /** 窓バリケード 1 枚の最大耐久（BARRICADE_HP × 補強材倍率） */
   private readonly barricadeHp: number;
@@ -204,10 +220,8 @@ export class Fortify {
   private lastText = '';
   private lastStatusSig = '';
   private holdDone = false;
-  private readonly blasts: { mesh: THREE.Mesh; t: number }[] = [];
   private readonly unsubs: (() => void)[] = [];
   private readonly unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
-  private readonly blastGeo = new THREE.SphereGeometry(1, 10, 8);
   private readonly eye = new THREE.Vector3();
   private readonly woodMat: THREE.MeshStandardMaterial;
   private readonly backMat: THREE.MeshStandardMaterial;
@@ -219,8 +233,6 @@ export class Fortify {
     opacity: 0.68,
   });
   private readonly oneWayHazardMat = new THREE.MeshStandardMaterial({ color: 0xe6a82e, roughness: 0.5 });
-  private readonly trapMat = new THREE.MeshStandardMaterial({ color: 0x3a3a2a, roughness: 0.7 });
-  private readonly ledMat = new THREE.MeshBasicMaterial({ color: 0xff3020 });
 
   constructor(private readonly d: FortifyDeps) {
     this.root.name = 'fortify';
@@ -233,6 +245,19 @@ export class Fortify {
     this.canArchOneWay = d.unlocks?.archOneWayBarricade ?? true;
     if (!this.canArchPlank && this.canArchOneWay) this.selectedArchMode = 'one_way';
     this.trapKits = this.canDoorTrap ? (d.loadout?.trapKits ?? BASE_TRAPS) : 0;
+    this.trapSys = new DoorTrapSystem({
+      doors: d.doors,
+      bus: d.bus,
+      colliders: d.colliders,
+      cfg: d.trapCfg ?? FALLBACK_TRAP_CFG,
+      swatPositions: () => this.receiver?.trapTriggerPositions?.() ?? [],
+      suspectPositions: () => this.suspectSidePositions(),
+      victims: () => this.trapVictims(),
+      rooms: d.rooms,
+      noiseSource: 'suspect',
+      onBlast: (center, radius, maxDamage) => this.receiver?.applyBlast(center, radius, maxDamage),
+    });
+    this.root.add(this.trapSys.root);
     const hpMul = d.loadout?.barricadeHpMul ?? 1;
     this.barricadeHp = Math.round(BARRICADE_HP * hpMul);
     this.archFullHp = Math.round(ARCH_FULL_HP * hpMul);
@@ -418,11 +443,16 @@ export class Fortify {
   }
 
   isTrapped(doorId: string): boolean {
-    return this.traps.has(doorId);
+    return this.trapSys.isRigged(doorId);
   }
 
-  trappedDoorIds(): IterableIterator<string> {
-    return this.traps.keys();
+  trappedDoorIds(): Iterable<string> {
+    return this.trapSys.riggedIds();
+  }
+
+  /** 仕掛けがある面（+1 = Door.normal 側）。仕掛けが無ければ 0。 */
+  trapSide(doorId: string): 1 | -1 | 0 {
+    return this.trapSys.sideOf(doorId);
   }
 
   /** 現在板張りされている窓・アーチバリケードの一覧を返す（SwatTeam の破壊・ブリーチ用） */
@@ -911,7 +941,7 @@ export class Fortify {
       this.d.showGauge(t(`ブービートラップは Lv.${unlockLevel('suspect', 'fortify:trap')} で解放`, `Booby traps unlock at Lv.${unlockLevel('suspect', 'fortify:trap')}`), 0);
       return true;
     }
-    if (this.traps.has(door.id)) {
+    if (this.trapSys.isRigged(door.id)) {
       this.d.showGauge(t('トラップ設置済み（SWAT が開けると爆発）', 'Trap already set (detonates when SWAT opens)'), 1);
       return true;
     }
@@ -929,32 +959,10 @@ export class Fortify {
   }
 
   private placeTrap(door: Door): void {
-    this.trapKits--;
-    const g = new THREE.Group();
     const p = this.d.player.position;
-    // プレイヤーがいる側（内側）のノブ付近に爆薬と赤 LED
-    const side = (p.x - door.centerX) * door.normalX + (p.z - door.centerZ) * door.normalZ >= 0 ? 1 : -1;
-    g.position.set(door.centerX + door.normalX * side * 0.09, door.sillY + 0.95, door.centerZ + door.normalZ * side * 0.09);
-    const box = new THREE.Mesh(this.unitBoxGeo, this.trapMat);
-    box.scale.set(0.16, 0.12, 0.07);
-    box.userData.noShadow = true;
-    box.castShadow = false;
-    box.updateMatrix();
-    box.matrixAutoUpdate = false;
-    g.add(box);
-    const led = new THREE.Mesh(this.blastGeo, this.ledMat);
-    led.position.set(0.05, 0.04, 0.04);
-    led.scale.setScalar(0.014);
-    led.userData.noShadow = true;
-    led.castShadow = false;
-    led.updateMatrix();
-    led.matrixAutoUpdate = false;
-    g.add(led);
-    g.rotation.y = Math.atan2(door.normalX, door.normalZ);
-    g.updateMatrix();
-    g.matrixAutoUpdate = false;
-    this.root.add(g);
-    this.traps.set(door.id, { doorId: door.id, mesh: g });
+    // プレイヤーがいる側（守る側）の面にだけ仕掛ける
+    if (!this.trapSys.place(door, doorSideOf(door, p.x, p.z))) return;
+    this.trapKits--;
     this.d.subtitle.show(
       t(
         `ドアにブービートラップを仕掛けた（残り部材 ${this.trapKits}）— SWAT が開けると爆発する`,
@@ -964,61 +972,51 @@ export class Fortify {
     );
   }
 
-  /** SWAT が解除に成功した */
+  /** SWAT が解除に成功した / C2 で吹き飛ばした */
   disarm(doorId: string): void {
-    const t = this.traps.get(doorId);
-    if (!t) return;
-    this.traps.delete(doorId);
-    this.root.remove(t.mesh);
+    this.trapSys.destroy(doorId);
   }
 
   /** トラップを起爆（SWAT が開けた / 解除失敗） */
   detonate(doorId: string): void {
-    const t = this.traps.get(doorId);
-    const door = this.d.doors.doors.find((x) => x.id === doorId);
-    if (!t || !door) return;
-    this.disarm(doorId);
-    if (door.locked || door.angle < 1) door.breach(door.centerX + door.normalX, door.centerZ + door.normalZ, 'suspect');
-    this.explode({ x: door.centerX, y: door.sillY, z: door.centerZ });
+    this.trapSys.detonate(doorId);
   }
 
-  private explode(pos: Vec3): void {
-    const r = TRAP_BLAST_RADIUS;
-    const center = { x: pos.x, y: pos.y + 1, z: pos.z };
-    // 見た目: 火球（動的ライトは使わず共有単位球＋MeshBasicMaterial のみで描画）
-    const mesh = new THREE.Mesh(
-      this.blastGeo,
-      new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.9, depthWrite: false }),
-    );
-    mesh.position.set(center.x, center.y, center.z);
-    mesh.scale.setScalar(0.2);
-    this.root.add(mesh);
-    this.blasts.push({ mesh, t: 0 });
-    this.d.bus.emit('noise', { pos, radius: 45, kind: 'breach', source: 'suspect' });
+  /** 自分たちで開けても起爆しない側（プレイヤー + 味方） */
+  private *suspectSidePositions(): Generator<{ x: number; z: number; footY: number }> {
+    const pl = this.d.player;
+    if (pl.alive) yield { x: pl.position.x, z: pl.position.z, footY: pl.position.y };
+    for (const a of this.activeAllies()) yield { x: a.body.px, z: a.body.pz, footY: a.body.footY };
+  }
 
-    // 巻き込み: SWAT（SwatTeam 側で処理）・プレイヤー・民間人
-    this.receiver?.applyBlast(center, r);
+  /** 爆風の被害者（プレイヤー・民間人）。SWAT 隊員は onBlast → receiver.applyBlast で処理する。 */
+  private *trapVictims(): Generator<BlastVictim> {
     const pl = this.d.player;
     if (pl.alive) {
-      const e = pl.getEyePosition(this.eye);
-      const dist = Math.hypot(e.x - center.x, e.y - center.y, e.z - center.z);
-      if (dist < r * 1.8) pl.addViewKick((Math.random() * 0.06 + 0.03) * (1 - dist / (r * 1.8)), (Math.random() - 0.5) * 0.08);
-      if (dist < r && hasLineOfSight(this.d.colliders, center, { x: e.x, y: e.y - 0.4, z: e.z })) {
-        const dmg = Math.round(75 * (1 - 0.6 * (dist / r)));
-        const hp = pl.takeDamage(dmg);
-        this.d.bus.emit('playerHit', { shooter: 'trap', damage: dmg, from: pos, hp });
-        this.d.subtitle.show(t('自分のトラップの爆風に巻き込まれた！', 'Caught in your own trap blast!'), 1.6);
-      }
+      yield {
+        chest: () => {
+          const e = pl.getEyePosition(this.eye);
+          return { x: e.x, y: e.y - 0.4, z: e.z };
+        },
+        hurt: (dmg, from) => {
+          const hp = pl.takeDamage(dmg);
+          pl.addViewKick(Math.random() * 0.06 + 0.03, (Math.random() - 0.5) * 0.08);
+          this.d.bus.emit('playerHit', { shooter: 'trap', damage: dmg, from, hp });
+          this.d.subtitle.show(t('自分のトラップの爆風に巻き込まれた！', 'Caught in your own trap blast!'), 1.6);
+        },
+      };
     }
     for (const c of this.d.civilians()) {
       if (!c.alive || c.evacuated) continue;
-      const ch = c.body.chestPos();
-      const dist = Math.hypot(ch.x - center.x, ch.y - center.y, ch.z - center.z);
-      if (dist >= r || !hasLineOfSight(this.d.colliders, center, ch)) continue;
-      if (c.damage(Math.round(110 * (1 - 0.6 * (dist / r))))) {
-        this.d.weapons.removeTarget(c);
-        this.d.onCivilianKilled(c);
-      }
+      yield {
+        chest: () => c.body.chestPos(),
+        hurt: (dmg) => {
+          if (c.damage(dmg)) {
+            this.d.weapons.removeTarget(c);
+            this.d.onCivilianKilled(c);
+          }
+        },
+      };
     }
   }
 
@@ -1026,18 +1024,7 @@ export class Fortify {
 
   update(rawDt: number): void {
     const dt = Math.min(rawDt, 0.05);
-    for (let i = this.blasts.length - 1; i >= 0; i--) {
-      const b = this.blasts[i]!;
-      b.t += dt;
-      const k = b.t / 0.45;
-      b.mesh.scale.setScalar(0.2 + 2.6 * Math.min(1, k));
-      (b.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.9 * (1 - k));
-      if (b.t > 0.65) {
-        this.root.remove(b.mesh);
-        (b.mesh.material as THREE.Material).dispose();
-        this.blasts.splice(i, 1);
-      }
-    }
+    this.trapSys.update(dt);
     if (this.d.isPrep()) this.updatePrep(dt);
     this.renderStatus();
   }
@@ -1117,7 +1104,7 @@ export class Fortify {
       prep && allies > 0 && task
         ? Math.round((this.work / (task.kind === 'upgrade' ? COST_UPGRADE : COST_TRAP)) * 100)
         : -1;
-    const sig = `${getLocale()}|${prep ? 1 : 0}|${this.boardedCountNum}|${this.archBoardedCountNum}|${this.trapKits}|${this.traps.size}|${this.upgraded ? 1 : 0}|${allies}|${task?.kind ?? ''}|${pct}`;
+    const sig = `${getLocale()}|${prep ? 1 : 0}|${this.boardedCountNum}|${this.archBoardedCountNum}|${this.trapKits}|${this.trapSys.count}|${this.upgraded ? 1 : 0}|${allies}|${task?.kind ?? ''}|${pct}`;
     if (sig === this.lastStatusSig) return;
     this.lastStatusSig = sig;
 
@@ -1140,8 +1127,8 @@ export class Fortify {
     if (this.canDoorTrap) {
       parts.push(
         en
-          ? `Trap Kits: ${this.trapKits} (Set: ${this.traps.size})`
-          : `トラップ部材 ${this.trapKits}（設置 ${this.traps.size}）`,
+          ? `Trap Kits: ${this.trapKits} (Set: ${this.trapSys.count})`
+          : `トラップ部材 ${this.trapKits}（設置 ${this.trapSys.count}）`,
       );
     }
     parts.push(en ? `Weapon Mod: ${this.upgraded ? 'Done' : 'Pending'}` : `武器改造 ${this.upgraded ? '済' : '未'}`);
@@ -1199,19 +1186,14 @@ export class Fortify {
       }
     }
     if (removedCollider) invalidateColliderIndex(this.d.colliders);
-    for (const b of this.blasts) (b.mesh.material as THREE.Material).dispose();
-    this.blasts.length = 0;
-    this.traps.clear();
+    this.trapSys.dispose();
     this.el.remove();
     this.d.scene.remove(this.root);
     this.unitBoxGeo.dispose();
-    this.blastGeo.dispose();
     this.woodMat.dispose();
     this.backMat.dispose();
     this.oneWayFrameMat.dispose();
     this.oneWaySlatMat.dispose();
     this.oneWayHazardMat.dispose();
-    this.trapMat.dispose();
-    this.ledMat.dispose();
   }
 }

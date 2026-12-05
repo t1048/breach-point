@@ -40,7 +40,7 @@ import { SwatModeEntities } from '../../../src/modes/swat_mode/SwatModeEntities'
 import { SquadSystem } from '../../../src/modes/swat_mode/Squad';
 import { RoE } from '../../../src/rules/RoE';
 import { Door, type DoorSystem } from '../../../src/world/Door';
-import { DoorTrapSystem } from '../../../src/world/DoorTraps';
+import { DoorTrapSystem, defendedSide } from '../../../src/world/DoorTraps';
 import { WorldBuilder, type Collider } from '../../../src/world/WorldBuilder';
 import { installDomShim, restoreDomShim, type DomShimHandle, type FakeElement } from './domShim';
 import {
@@ -690,7 +690,8 @@ export function createSquadHarness(opts: SquadHarnessOptions): SquadHarness {
       : null;
   for (const id of opts.trapDoorIds ?? []) {
     const d = doors.getDoor(id);
-    if (d) traps?.place(d);
+    // 実ゲームと同じく、プレイヤー（SWAT）の開始位置から遠い側（守る側）の面に仕掛ける
+    if (d) traps?.place(d, defendedSide(d, { x: player.position.x, y: player.position.y, z: player.position.z }, map.rooms));
   }
   const allyDefs = opts.allies ?? (map.allies && map.allies.length > 0 ? map.allies : defaultAllies(4));
 

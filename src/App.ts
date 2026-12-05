@@ -448,6 +448,7 @@ export class App {
         swatPositions: () => this.swatSidePositions(),
         suspectPositions: () => this.suspectPositions(),
         victims: () => this.trapVictims(),
+        rooms: map.rooms,
       });
       this.scene.add(this.doorTraps.root);
       swatEntities.attachDoorTraps((doorId) => this.doorTraps?.isRigged(doorId) === true);
@@ -738,6 +739,7 @@ export class App {
         unlocks: suspectUnlocks.fortify,
         rooms: map.rooms,
         onCivilianKilled: (c) => sm.addEntry(t(`民間人殺害・トラップ (${c.id})`, `Civilian Killed by Trap (${c.id})`), -400),
+        trapCfg: squadCfg.doorTrap,
       });
       sm.attachFortify(this.fortify);
       suspectEntities.attachDoorTraps((doorId) => this.fortify?.isTrapped(doorId) === true);

@@ -3,6 +3,7 @@ import { isEn, t } from '../core/i18n';
 import { ViewModel } from '../player/ViewModel';
 import type { GameMode, UnlockEntry } from '../rules/Progression';
 import type { TextureLibrary } from '../world/Materials';
+import { TrapModelKit } from '../world/TrapModel';
 
 /**
  * レベルアップ時の「NEW UNLOCK!」演出。
@@ -305,6 +306,7 @@ export class UnlockShowcase {
     const geos: THREE.BufferGeometry[] = [];
     const mats: THREE.Material[] = [];
     const texs: THREE.Texture[] = [];
+    const extraDispose: (() => void)[] = [];
     const g = new THREE.Group();
     const mat = (color: number, opts: Partial<THREE.MeshStandardMaterialParameters> = {}): THREE.MeshStandardMaterial => {
       const m = new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.1, ...opts });
@@ -414,16 +416,16 @@ export class UnlockShowcase {
         break;
       }
       case 'trap': {
-        add(new THREE.BoxGeometry(0.85, 1.6, 0.07), mat(0x7a5634, { roughness: 0.7 }), 0, 0, 0);
-        add(new THREE.SphereGeometry(0.05, 10, 8), mat(0xd4b04a, { metalness: 0.8, roughness: 0.3 }), 0.32, 0, 0.07);
-        add(new THREE.CylinderGeometry(0.1, 0.1, 0.32, 14), mat(0x3d4a2e), -0.15, -0.55, 0.13);
-        add(new THREE.SphereGeometry(0.03, 8, 6), mat(0xff2020, { emissive: 0xff0000, emissiveIntensity: 2 }), -0.15, -0.37, 0.13);
-        const wire = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(-0.15, -0.4, 0.13),
-          new THREE.Vector3(0.1, -0.2, 0.12),
-          new THREE.Vector3(0.32, 0, 0.09),
-        ]);
-        add(new THREE.TubeGeometry(wire, 20, 0.008, 6), mat(0xcccccc, { metalness: 0.6 }), 0, 0, 0);
+        // ゲーム内と同じ共通モデル（TrapModel.ts）を、ドア下部・床・ラッチ側の壁と一緒に見せる
+        const w = 0.9;
+        const h = 0.62;
+        add(new THREE.BoxGeometry(w + 1.0, 0.04, 0.9), mat(0x6b665e, { roughness: 0.9 }), 0.2, -0.02, 0);
+        add(new THREE.BoxGeometry(w - 0.03, h, 0.05), mat(0xbfa68a, { roughness: 0.7 }), 0, h / 2, 0);
+        add(new THREE.BoxGeometry(0.05, 0.05, 0.06), mat(0xc8b078, { metalness: 0.7, roughness: 0.35 }), w / 2 - 0.08, h - 0.05, 0.03);
+        add(new THREE.BoxGeometry(0.5, h, 0.16), mat(0xd8cfc0, { roughness: 0.85 }), w / 2 + 0.25, h / 2, 0);
+        const kit = new TrapModelKit();
+        g.add(kit.build({ width: w, side: 1 }));
+        extraDispose.push(() => kit.dispose());
         break;
       }
       case 'building': {
@@ -458,6 +460,7 @@ export class UnlockShowcase {
         for (const geo of geos) geo.dispose();
         for (const m of mats) m.dispose();
         for (const tx of texs) tx.dispose();
+        for (const f of extraDispose) f();
       },
     };
   }

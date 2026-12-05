@@ -142,7 +142,6 @@ export const TRAP_SPOT_CHANCE_WARY = 0.65;
 export const DISARM_SEC_MIN = 7;
 export const DISARM_SEC_MAX = 12;
 export const DISARM_FAIL_CHANCE = 0.15;
-export const TRAP_TRIGGER_DIST = 2.8;
 
 export const HOSTAGE_COVER_DEG = 65;
 
@@ -295,6 +294,8 @@ export interface SwatTeamDeps {
 
 export interface TrapHooks {
   isTrapped(doorId: string): boolean;
+  /** 仕掛けがある面（+1 = Door.normal 側、0 = 不明/無し）。仕掛けの面にいれば目視で必ず気付く */
+  trapSide?(doorId: string): 1 | -1 | 0;
   trappedDoorIds(): Iterable<string>;
   detonate(doorId: string): void;
   disarm(doorId: string): void;
