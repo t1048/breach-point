@@ -2,6 +2,7 @@ import type { PlayerController } from './PlayerController';
 import type { Subtitle } from '../ui/Subtitle';
 import type { WeaponSystem } from '../weapons/WeaponSystem';
 import { t } from '../core/i18n';
+import { getSettings } from '../core/Settings';
 
 /** 1 発あたりの蓄積と毎秒の減衰 */
 const PER_HIT = 24;
@@ -79,7 +80,7 @@ export class PepperEffect {
         if (wasZero) this.el.style.display = 'block';
         const s = step / 8;
         this.el.style.opacity = String(Math.min(0.9, s * 1.05));
-        this.canvas.style.filter = `blur(${(s * 3.5).toFixed(1)}px)`;
+        this.canvas.style.filter = getSettings().graphicsQuality === 'high' ? `blur(${(s * 3.5).toFixed(1)}px)` : '';
       } else {
         this.el.style.opacity = '0';
         this.el.style.display = 'none';

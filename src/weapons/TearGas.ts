@@ -457,7 +457,7 @@ export class TearGas {
 
     const roomInfo = this.findRoom(pos);
     const puffs: PuffSpec[] = [];
-    const puffCount = roomInfo ? 16 : 8;
+    const puffCount = roomInfo ? 8 : 6;
     for (let i = 0; i < puffCount; i++) {
       const ang = (i / puffCount) * Math.PI * 2;
       let ring = i === 0 ? 0 : GAS_CLOUD_RADIUS * (0.28 + (i % 3) * 0.16);
@@ -465,7 +465,7 @@ export class TearGas {
       let oz = Math.sin(ang) * ring;
       if (roomInfo && i > 0) {
         // 部屋の矩形いっぱいに散らす（部屋の外へはみ出さないよう clamp）
-        ring = roomInfo.fillRadius * (0.25 + (i % 4) * 0.2);
+        ring = roomInfo.fillRadius * (0.32 + (i % 3) * 0.24);
         ox = Math.cos(ang) * ring;
         oz = Math.sin(ang) * ring;
         const r = roomInfo.room;
@@ -473,7 +473,7 @@ export class TearGas {
         oz = Math.max(r.minZ - pos.z + 0.4, Math.min(r.maxZ - pos.z - 0.4, oz));
       }
       const baseOffset = new THREE.Vector3(ox, 0.55 + (i % 3) * 0.32, oz);
-      const baseScale = roomInfo ? (i === 0 ? 2.2 : 1.8 + (i % 2) * 0.4) : i === 0 ? 1.85 : 1.35 + (i % 2) * 0.35;
+      const baseScale = roomInfo ? (i === 0 ? 2.45 : (1.8 + (i % 2) * 0.4) * 1.12) : i === 0 ? 1.85 : 1.35 + (i % 2) * 0.35;
       const mesh = new THREE.Mesh(this.puffGeo, i === 0 ? centerMat : ringMat);
       mesh.position.copy(baseOffset).multiplyScalar(0.45);
       mesh.scale.setScalar(baseScale * 0.45);

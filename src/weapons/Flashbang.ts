@@ -207,6 +207,7 @@ export class Flashbang {
       for (let i = 0; i < glow.maxLit; i++) {
         const l = new THREE.PointLight(glow.color, 0, glow.distance, 1.6);
         l.name = 'chemlight-pool';
+        l.visible = false;
         this.root.add(l);
         this.chemPool.push(l);
       }
@@ -318,11 +319,13 @@ export class Flashbang {
       const g = this.chems[this.chems.length - 1 - i];
       if (!g || !glow) {
         l.intensity = 0;
+        l.visible = false;
         continue;
       }
       l.position.set(g.pos.x, g.pos.y + 0.06, g.pos.z);
       // 最後の 30 秒で暗くなる
       l.intensity = glow.intensity * Math.min(1, g.chem!.life / 30);
+      l.visible = l.intensity > 0;
     }
   }
 

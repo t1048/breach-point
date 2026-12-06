@@ -153,13 +153,16 @@ export class FlashlightSystem implements DarknessView {
     for (let i = 0; i < poolSize; i++) {
       const s = new THREE.SpotLight(0xfff1d2, 0, BEAM_RANGE, BEAM_HALF_DEG * DEG2RAD, 0.5, 1.6);
       s.name = 'flashlight-pool';
-      configureSpotShadow(s, BEAM_RANGE, shadowMap);
+      s.visible = false;
+      if (i === 0) configureSpotShadow(s, BEAM_RANGE, shadowMap);
+      else s.castShadow = false;
       o.scene.add(s, s.target);
       this.pool.push(s);
     }
     if (o.playerLight) {
       const s = new THREE.SpotLight(0xfff4dc, 0, 24, 0.42, 0.45, 1.5);
       s.name = 'player-flashlight';
+      s.visible = false;
       configureSpotShadow(s, 24, shadowMap);
       o.scene.add(s, s.target);
       this.playerSpot = s;
@@ -315,20 +318,23 @@ export class FlashlightSystem implements DarknessView {
       const l = lit[i];
       if (!l) {
         spot.intensity = 0;
-        spot.shadow.needsUpdate = false;
+        spot.visible = false;
+        if (spot.castShadow) spot.shadow.needsUpdate = false;
         continue;
       }
+      spot.visible = true;
       l.lens.getWorldPosition(spot.position);
       l.holder.getWorldDirection(this.fwd).multiplyScalar(-1); // holder の -Z が前
       spot.target.position.copy(spot.position).addScaledVector(this.fwd, 5);
       spot.target.updateMatrixWorld();
       spot.distance = Math.min(BEAM_RANGE, Math.max(1.2, l.hitDist + 0.6));
       spot.intensity = 26;
-      spot.shadow.needsUpdate = true;
+      if (spot.castShadow) spot.shadow.needsUpdate = true;
     }
     if (this.playerSpot) {
       const s = this.playerSpot;
       if (this.playerOn) {
+        s.visible = true;
         cam.getWorldDirection(this.fwd);
         // 壁に密着した際に光源が壁裏へめり込まないよう前方レイで手前にクランプ
         this.eyeTmp.x = camPos.x;
@@ -353,6 +359,7 @@ export class FlashlightSystem implements DarknessView {
         s.shadow.needsUpdate = true;
       } else {
         s.intensity = 0;
+        s.visible = false;
         s.shadow.needsUpdate = false;
       }
     }

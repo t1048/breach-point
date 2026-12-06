@@ -6,11 +6,16 @@ export class GameLoop {
   private rafId: number | null = null;
   private last = 0;
   private running = false;
+  private maxFps = 0;
 
   constructor(
     private readonly update: UpdateFn,
     private readonly render: () => void,
   ) {}
+
+  setMaxFps(fps: number): void {
+    this.maxFps = fps > 0 ? fps : 0;
+  }
 
   start(): void {
     if (this.running) return;
@@ -33,6 +38,10 @@ export class GameLoop {
 
   private tick = (now: number): void => {
     if (!this.running) return;
+    if (this.maxFps > 0 && now - this.last < 1000 / this.maxFps - 1.5) {
+      this.rafId = requestAnimationFrame(this.tick);
+      return;
+    }
     const raw = (now - this.last) / 1000;
     const delta = Math.min(raw, 0.05);
     this.last = now;

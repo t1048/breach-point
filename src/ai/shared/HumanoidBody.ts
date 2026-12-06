@@ -227,6 +227,8 @@ export class HumanoidBody {
     // 全リーフ Mesh のローカル変換は構築後に不変（関節 Group のみ回転・移動する）なので行列再計算を凍結
     this.group.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
+        obj.castShadow = false;
+        obj.userData.noShadow = true;
         obj.updateMatrix();
         obj.matrixAutoUpdate = false;
       }
@@ -249,6 +251,7 @@ export class HumanoidBody {
     const mesh = new THREE.Mesh(geo, material);
     mesh.position.set(x, y, z);
     mesh.castShadow = false;
+    mesh.userData.noShadow = true;
     parent.add(mesh);
     return mesh;
   }

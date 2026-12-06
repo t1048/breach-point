@@ -90,6 +90,7 @@ export class NightVision {
     this.tint.setRGB(...this.cfg.phosphor);
     this.ir = new THREE.PointLight(0xffffff, 0, 16, 1.7);
     this.ir.name = 'nvg-ir';
+    this.ir.visible = false;
     o.scene.add(this.ir);
     this.mask = document.createElement('canvas');
     this.mask.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:4;opacity:0';
@@ -246,6 +247,7 @@ export class NightVision {
     cam.getWorldDirection(this.fwd);
     this.ir.position.addScaledVector(this.fwd, -0.3);
     this.ir.intensity = dark ? 1.3 * this.amount : 0;
+    this.ir.visible = this.ir.intensity > 0;
     for (const e of this.o.equipmentLights) {
       // 装着中は手元の装備も増幅映像の色に、停電中で裸眼ならしっかり暗く
       const k = dark ? 0.08 + 0.92 * this.amount : 1;
@@ -266,6 +268,7 @@ export class NightVision {
     this.whiteout = 0;
     this.mask.style.opacity = '0';
     this.ir.intensity = 0;
+    this.ir.visible = false;
     this.o.postfx.setNightVision(0, GAIN_DARK, 0, this.time, 0, 0.5, 0.5);
   }
 

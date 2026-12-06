@@ -151,6 +151,7 @@ export class App {
   private readonly pauseMenu: PauseMenu;
   private readonly unsubSettings: () => void;
   private wasLockedDuringPlay = false;
+  private staticFrameRendered = false;
   /** 初回のみ: Z キーで仲間に指示するツアー（SWAT モード） */
   private squadTour: SquadTour | null = null;
   private readonly hostageGrab: HostageGrab | null = null;
@@ -520,6 +521,11 @@ export class App {
     this.viewModel.resize(this.camera.aspect);
     this.bus.on('shotFired', ({ shooter }) => {
       if (shooter === 'player') this.viewModel.kick();
+    });
+    this.bus.on('doorBreached', () => this.world.markSunShadowDirty());
+    this.bus.on('c2Detonated', () => this.world.markSunShadowDirty());
+    this.bus.on('bulletImpact', () => {
+      if (this.fortify) this.world.markSunShadowDirty();
     });
     this.equipmentScene.add(
       this.viewModel.root,
@@ -990,16 +996,26 @@ export class App {
       this.audio.setMuted(s.muted);
       if (s.fov !== prev.fov) {
         this.player.setBaseFov(s.fov);
+        this.invalidateStaticFrame();
       }
       if (s.aoEnabled !== prev.aoEnabled) {
         this.resolution.reset(undefined, s.aoEnabled);
         this.postfx.setAO(this.resolution.aoActive);
+        this.invalidateStaticFrame();
       }
       if (s.shadowsEnabled !== prev.shadowsEnabled) {
         this.renderer.shadowMap.enabled = s.shadowsEnabled;
         this.renderer.shadowMap.needsUpdate = true;
+        this.world.markSunShadowDirty();
         this.markMaterialsShadowUpdate();
         this.resolution.reset(undefined, s.aoEnabled);
+        this.invalidateStaticFrame();
+      }
+      if (s.graphicsQuality !== prev.graphicsQuality) {
+        this.invalidateStaticFrame();
+      }
+      if (s.fpsCap !== prev.fpsCap) {
+        this.loop.setMaxFps(s.fpsCap);
       }
       if (s.language !== prev.language) {
         // 言語切替でマップを作り直さない。文言を焼き込んだ画面だけ作り直す
@@ -1043,6 +1059,7 @@ export class App {
       },
       () => this.render(),
     );
+    this.loop.setMaxFps(initialSettings.fpsCap);
     this.loop.start();
   }
 
@@ -1078,6 +1095,7 @@ export class App {
     if (this.phase !== 'briefing') return;
     this.pauseMenu.hide();
     this.phase = 'negotiation';
+    this.invalidateStaticFrame();
     this.audio.unlock();
     this.briefingScreen.hide();
     this.negotiationPhase.show();
@@ -1158,6 +1176,7 @@ export class App {
     if (this.phase !== 'briefing' && this.phase !== 'negotiation') return;
     this.pauseMenu.hide();
     this.phase = 'playing';
+    this.invalidateStaticFrame();
     this.wasLockedDuringPlay = false;
     this.input.allowAutoPointerLock = true;
     this.hud.setPaused(false);
@@ -1196,6 +1215,7 @@ export class App {
   private pauseGame(): void {
     if (this.phase !== 'playing') return;
     this.phase = 'paused';
+    this.invalidateStaticFrame();
     this.input.allowAutoPointerLock = false;
     this.hud.setPaused(true);
     if (document.pointerLockElement) {
@@ -1212,6 +1232,7 @@ export class App {
     if (this.phase !== 'paused') return;
     this.pauseMenu.hide();
     this.phase = 'playing';
+    this.invalidateStaticFrame();
     this.wasLockedDuringPlay = false;
     this.input.allowAutoPointerLock = true;
     this.hud.setPaused(false);
@@ -1258,6 +1279,7 @@ export class App {
   private endMission(failed = false, report?: ResultReport): void {
     if (this.phase === 'ended') return;
     this.phase = 'ended';
+    this.invalidateStaticFrame();
     this.input.allowAutoPointerLock = false;
     this.pauseMenu.hide();
     this.hud.setPaused(false);
@@ -1510,8 +1532,19 @@ export class App {
     });
   }
 
+  private invalidateStaticFrame(): void {
+    this.staticFrameRendered = false;
+  }
+
   private render(): void {
-    const inWorld = this.phase === 'playing' || this.phase === 'paused';
+    const playing = this.phase === 'playing';
+    if (!playing) {
+      if (this.staticFrameRendered) return;
+      this.staticFrameRendered = true;
+    } else {
+      this.staticFrameRendered = false;
+    }
+    const inWorld = playing || this.phase === 'paused';
     this.renderer.autoClear = true;
     if (this.renderer.shadowMap.enabled) {
       this.renderer.shadowMap.needsUpdate = true;
@@ -2142,6 +2175,7 @@ export class App {
     this.viewModel.resize(this.camera.aspect);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.postfx.setSize(window.innerWidth, window.innerHeight);
+    this.invalidateStaticFrame();
   };
 
   getDebugInfo(): {

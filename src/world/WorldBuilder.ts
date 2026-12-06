@@ -144,12 +144,19 @@ export class WorldBuilder {
   private readonly motif: MotifDef | null;
   /** 敷地外の包囲網（街並み・規制線・警察車両）。見た目のみ */
   private perimeter: SiegePerimeter | null = null;
+  private lastSunCellX = NaN;
+  private lastSunCellZ = NaN;
 
   constructor(
     private readonly map: MapData,
     private readonly textures: TextureLibrary,
     /** 画質プリセット由来の照明設定（省略時は「高」と同じ従来値） */
-    private readonly lighting: { sunShadowMap?: number; roomLightSlots?: number; localShadowMap?: number } = {},
+    private readonly lighting: {
+      sunShadowMap?: number;
+      roomLightSlots?: number;
+      localShadowMap?: number;
+      detailedMaterials?: boolean;
+    } = {},
   ) {
     this.motif = map.motif && map.motif !== 'residence' ? motifById(map.motif) : null;
     this.root.name = `world:${map.id}`;
@@ -194,12 +201,22 @@ export class WorldBuilder {
   update(dt: number, eye: { x: number; y: number; z: number }): void {
     this.lights.update(dt, eye);
     this.perimeter?.update(dt);
-    // 影の範囲をカメラに追従（テクセル単位にスナップしてちらつきを防ぐ）
+    // 影の範囲をカメラに追従（約 2m のテクセル整数倍セル移動時のみ太陽シャドウを再描画）
     const texel = (SUN_SHADOW_HALF * 2) / this.sun.shadow.mapSize.x;
-    const cx = Math.round(eye.x / texel) * texel;
-    const cz = Math.round(eye.z / texel) * texel;
-    this.sun.target.position.set(cx, 0, cz);
-    this.sun.position.set(cx + SUN_DIR.x * 50, SUN_DIR.y * 50, cz + SUN_DIR.z * 50);
+    const step = Math.max(texel, Math.round(2.0 / texel) * texel);
+    const cx = Math.round(eye.x / step) * step;
+    const cz = Math.round(eye.z / step) * step;
+    if (cx !== this.lastSunCellX || cz !== this.lastSunCellZ) {
+      this.lastSunCellX = cx;
+      this.lastSunCellZ = cz;
+      this.sun.target.position.set(cx, 0, cz);
+      this.sun.position.set(cx + SUN_DIR.x * 50, SUN_DIR.y * 50, cz + SUN_DIR.z * 50);
+      this.sun.shadow.needsUpdate = true;
+    }
+  }
+
+  markSunShadowDirty(): void {
+    this.sun.shadow.needsUpdate = true;
   }
 
   /** フルカラーの手続きテクスチャは白で乗算し、木・金属だけモチーフの tint を使う。 */
@@ -216,9 +233,9 @@ export class WorldBuilder {
     const themed = this.motif !== null;
     const metal = name === 'metal' || name === 'corrugated';
     const baseRoughness = themed ? (name === 'marble' ? 0.32 : name === 'carpet' || name === 'linen' ? 0.94 : metal ? 0.42 : 0.84) : metal ? 0.4 : 0.86;
-    // ガラス系以外は同一 canvas 派生の bump / roughness で肌理を出す（派生は TextureLibrary がキャッシュ・解放する）
+    // ガラス系以外は同一 canvas 派生の bump / roughness で肌理を出す（低〜中プリセットではテクスチャ参照数を抑えるため省略）
     const textured = Boolean(map) && name !== 'glass' && name !== 'frostedGlass';
-    const derived = textured && map ? this.textures.getDerivedMaps(map) : null;
+    const derived = textured && map && this.lighting.detailedMaterials !== false ? this.textures.getDerivedMaps(map) : null;
     const m = new THREE.MeshStandardMaterial({
       ...(map ? { map } : {}),
       color,
@@ -913,6 +930,8 @@ export class WorldBuilder {
     this.sunBase = atm?.sunIntensity ?? 2.4;
     const sun = new THREE.DirectionalLight(atm?.sunColor ?? 0xffe6c4, this.sunBase);
     sun.castShadow = true;
+    sun.shadow.autoUpdate = false;
+    sun.shadow.needsUpdate = true;
     const sunMap = this.lighting.sunShadowMap ?? 2048;
     sun.shadow.mapSize.set(sunMap, sunMap);
     const cam = sun.shadow.camera;

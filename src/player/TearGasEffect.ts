@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GameEventBus } from '../core/events';
 import { t } from '../core/i18n';
+import { getSettings } from '../core/Settings';
 import type { Vec3 } from '../core/types';
 import type { Subtitle } from '../ui/Subtitle';
 import type { WeaponSystem } from '../weapons/WeaponSystem';
@@ -121,7 +122,7 @@ export class TearGasEffect {
       if (wasZero) this.el.style.display = 'block';
       const s = step / 8;
       this.el.style.opacity = String(Math.min(0.88, s * 1.02));
-      const blur = `blur(${(s * 3.0).toFixed(1)}px)`;
+      const blur = getSettings().graphicsQuality === 'high' ? `blur(${(s * 3.0).toFixed(1)}px)` : '';
       this.el.style.backdropFilter = blur;
       (this.el.style as CSSStyleDeclaration & { webkitBackdropFilter?: string }).webkitBackdropFilter = blur;
     } else {

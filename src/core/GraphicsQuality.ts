@@ -18,6 +18,8 @@ export interface QualityProfile {
   /** 動的解像度の上限・下限（devicePixelRatio に掛ける実効倍率） */
   maxPixelRatio: number;
   minPixelRatio: number;
+  /** 描画総ピクセル数の上限（WQHD / 4K 画面での過剰な描画を防ぐ） */
+  maxPixels: number;
   /** カメラ近傍の部屋照明に割り当てる PointLight の本数 */
   roomLightSlots: number;
   /** 容疑者 NPC のフラッシュライトに割り当てる SpotLight の本数 */
@@ -26,9 +28,12 @@ export interface QualityProfile {
   sunShadowMap: number;
   /** フラッシュライト・部屋照明のシャドウマップ解像度 */
   localShadowMap: number;
-  /** プリセット選択時に合わせて切り替える AO / 影の既定値 */
+  /** 建築・家具マテリアルに派生 bump / roughness マップを使うか */
+  detailedMaterials: boolean;
+  /** プリセット選択時に合わせて切り替える AO / 影 / FPS 上限の既定値 */
   ao: boolean;
   shadows: boolean;
+  fpsCap: 0 | 60;
 }
 
 export const QUALITY_PROFILES: Readonly<Record<GraphicsQuality, Readonly<QualityProfile>>> = {
@@ -37,38 +42,59 @@ export const QUALITY_PROFILES: Readonly<Record<GraphicsQuality, Readonly<Quality
     msaaSamples: 0,
     maxPixelRatio: 1.0,
     minPixelRatio: 0.5,
+    maxPixels: 1280 * 720,
     roomLightSlots: 4,
     flashlightPool: 2,
     sunShadowMap: 1024,
     localShadowMap: 256,
+    detailedMaterials: false,
     ao: false,
     shadows: false,
+    fpsCap: 60,
   },
   medium: {
-    antialias: true,
+    antialias: false,
     msaaSamples: 2,
     maxPixelRatio: 1.25,
     minPixelRatio: 0.6,
+    maxPixels: 1920 * 1080,
     roomLightSlots: 6,
     flashlightPool: 3,
     sunShadowMap: 1024,
     localShadowMap: 512,
+    detailedMaterials: false,
     ao: false,
     shadows: true,
+    fpsCap: 60,
   },
   high: {
     antialias: true,
     msaaSamples: 4,
     maxPixelRatio: 1.5,
     minPixelRatio: 0.6,
+    maxPixels: 2560 * 1440,
     roomLightSlots: 8,
     flashlightPool: 4,
     sunShadowMap: 2048,
     localShadowMap: 512,
+    detailedMaterials: true,
     ao: true,
     shadows: true,
+    fpsCap: 0,
   },
 };
+
+export function effectiveMaxPixelRatio(
+  profile: Pick<QualityProfile, 'maxPixelRatio' | 'minPixelRatio' | 'maxPixels'>,
+  cssW: number,
+  cssH: number,
+  dpr: number,
+): number {
+  const base = Math.min(dpr || 1, profile.maxPixelRatio);
+  const area = Math.max(1, cssW * cssH);
+  const capByPixels = Math.sqrt(profile.maxPixels / area);
+  return Math.max(profile.minPixelRatio, Math.min(base, capByPixels));
+}
 
 export function parseGraphicsQuality(v: unknown): GraphicsQuality | null {
   return v === 'low' || v === 'medium' || v === 'high' ? v : null;
@@ -91,8 +117,12 @@ const MOBILE_GPU = /mali|adreno|powervr|videocore/i;
 /** Intel 内蔵 GPU のうち比較的新しく速いもの（Iris Xe / Arc） */
 const INTEL_FAST = /iris\(r\) xe|iris xe|arc/i;
 const INTEL = /intel/i;
-/** AMD の APU 内蔵 GPU（"AMD Radeon(TM) Graphics" や "Radeon Vega 8" 等） */
-const AMD_APU = /radeon\(tm\) graphics|radeon graphics|vega \d/i;
+/** AMD の APU 内蔵 GPU（"AMD Radeon(TM) Graphics" や "Radeon Vega 8" / "Radeon 680M" / "780M" 等） */
+const AMD_APU = /radeon\(tm\) graphics|radeon graphics|vega \d|radeon\s*(?:\(tm\)|\(r\))?\s*(?:610m|660m|680m|740m|760m|780m|860m|880m|890m|r[2-7]\b)/i;
+/** NVIDIA エントリー GPU（GeForce MX / GT 系） */
+const NVIDIA_ENTRY = /geforce\s*(?:mx\s*\d+|gt\s*\d+)/i;
+/** Apple GPU（MacBook Air 等や Firefox の一般化名） */
+const APPLE_GPU = /^apple gpu$/i;
 
 function lower(a: GraphicsQuality, b: GraphicsQuality): GraphicsQuality {
   return GRAPHICS_QUALITIES.indexOf(a) <= GRAPHICS_QUALITIES.indexOf(b) ? a : b;
@@ -101,11 +131,13 @@ function lower(a: GraphicsQuality, b: GraphicsQuality): GraphicsQuality {
 /** 端末の手がかりから初期プリセットを決める（純関数。判定できない材料は無視して高めに倒す） */
 export function classifyDevice(h: DeviceHints): GraphicsQuality {
   let q: GraphicsQuality = 'high';
-  const gpu = h.gpu ?? '';
+  const gpu = (h.gpu ?? '').trim();
   if (SOFTWARE_GPU.test(gpu)) return 'low';
   if (h.mobile || MOBILE_GPU.test(gpu)) q = lower(q, 'low');
   if (INTEL.test(gpu)) q = lower(q, INTEL_FAST.test(gpu) ? 'medium' : 'low');
   if (AMD_APU.test(gpu)) q = lower(q, 'medium');
+  if (NVIDIA_ENTRY.test(gpu)) q = lower(q, 'medium');
+  if (APPLE_GPU.test(gpu)) q = lower(q, 'medium');
   if (h.cores !== undefined && h.cores > 0) {
     if (h.cores <= 2) q = lower(q, 'low');
     else if (h.cores <= 4) q = lower(q, 'medium');

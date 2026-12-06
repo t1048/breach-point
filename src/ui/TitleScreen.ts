@@ -12,7 +12,8 @@ import {
   type FirstClearMemorial,
 } from '../rules/SeedFavorites';
 import { buildSeedShareUrl, copyToClipboard } from './shareLinks';
-import { getSettings, subscribeSettings, updateSettings } from '../core/Settings';
+import { getQualityProfile, getSettings, subscribeSettings, updateSettings } from '../core/Settings';
+import { effectiveMaxPixelRatio, type QualityProfile } from '../core/GraphicsQuality';
 import { TitleAudio } from './TitleAudio';
 import { PauseMenu } from './PauseMenu';
 import type { GameMode } from '../modes/gameMode';
@@ -213,6 +214,7 @@ class StandoffScene {
   private readonly searchLight: THREE.SpotLight;
   private readonly searchCone: THREE.Mesh;
   private readonly searchTarget = new THREE.Object3D();
+  private searchShadowTimer = 0;
   private time = 0;
   private shake = 0;
   private readonly camBase = new THREE.Vector3(0.2, 2.5, 10.5);
@@ -229,7 +231,7 @@ class StandoffScene {
   flashPulse = 0;
   onShot: ((pos: Vec3) => void) | null = null;
 
-  constructor(envTex: THREE.Texture | null) {
+  constructor(envTex: THREE.Texture | null, quality: Readonly<QualityProfile>) {
     const s = this.scene;
     s.background = new THREE.Color(0x070b14);
     s.fog = new THREE.FogExp2(0x0a1220, 0.028);
@@ -244,7 +246,10 @@ class StandoffScene {
     moon.position.set(-14, 22, 10);
     moon.target.position.set(0, 0, -6);
     moon.castShadow = true;
-    moon.shadow.mapSize.set(1024, 1024);
+    const moonMap = Math.min(1024, quality.sunShadowMap);
+    moon.shadow.mapSize.set(moonMap, moonMap);
+    moon.shadow.autoUpdate = false;
+    moon.shadow.needsUpdate = true;
     const sc = moon.shadow.camera;
     sc.left = -18;
     sc.right = 18;
@@ -276,7 +281,9 @@ class StandoffScene {
     this.searchTarget.position.set(0.2, 1.6, -15);
     s.add(this.searchTarget);
     this.searchLight.target = this.searchTarget;
-    this.searchLight.castShadow = true;
+    this.searchLight.castShadow = quality.shadows && quality.msaaSamples >= 4;
+    this.searchLight.shadow.autoUpdate = false;
+    this.searchLight.shadow.needsUpdate = this.searchLight.castShadow;
     this.searchLight.shadow.mapSize.set(512, 512);
     s.add(this.searchLight);
     const coneGeo = new THREE.ConeGeometry(1.6, 12, 24, 1, true);
@@ -975,7 +982,7 @@ class StandoffScene {
     this.camera.updateProjectionMatrix();
   }
 
-  update(dt: number): void {
+  update(dt: number): boolean {
     dt = Math.min(dt, 0.05);
     this.time += dt;
     const tm = this.time;
@@ -1113,6 +1120,15 @@ class StandoffScene {
     this.searchTarget.position.set(0.2 + Math.sin(tm * 0.35) * 1.6, 1.6 + Math.sin(tm * 0.53) * 0.5, -15);
     this.searchCone.lookAt(this.searchTarget.position);
     (this.searchCone.material as THREE.MeshBasicMaterial).opacity = 0.045 + Math.sin(tm * 7) * 0.005;
+    let shadowDirty = false;
+    if (this.searchLight.castShadow) {
+      this.searchShadowTimer -= dt;
+      if (this.searchShadowTimer <= 0) {
+        this.searchShadowTimer = 1 / 15;
+        this.searchLight.shadow.needsUpdate = true;
+        shadowDirty = true;
+      }
+    }
 
     // カメラ: 車両の陰から覗くような低いアングルで、ゆっくり横移動＋手ぶれ
     this.shake = Math.max(0, this.shake - dt * 2.2);
@@ -1126,6 +1142,7 @@ class StandoffScene {
     );
     // 縦長画面では下半分を操作パネルが覆うので、現場を画面上側へ寄せる
     this.camera.lookAt(this.camLook.x + sway * 0.2, this.portrait ? -2.6 : this.camLook.y, this.camLook.z);
+    return shadowDirty;
   }
 
   dispose(): void {
@@ -1173,6 +1190,9 @@ export class TitleScreen {
   private loading = false;
   private lastShotSound = 0;
   private soundStartedAt = -Infinity;
+  private readonly dirTmp = new THREE.Vector3();
+  private lastStrobeKind: 'pulse' | 'red' | 'blue' | '' = '';
+  private titleShadowDirty = true;
   private readonly unsubLocale: () => void;
   private readonly unsubSound: () => void;
   private readonly unsubProg: () => void;
@@ -1195,16 +1215,18 @@ export class TitleScreen {
     }
 
     // 3D
-    this.sceneView = new StandoffScene(opts.envTex);
+    const settings = getSettings();
+    const quality = getQualityProfile();
+    this.sceneView = new StandoffScene(opts.envTex, quality);
     this.prevShadowEnabled = this.renderer.shadowMap.enabled;
     this.prevAutoUpdate = this.renderer.shadowMap.autoUpdate;
-    const settings = getSettings();
     this.renderer.shadowMap.enabled = settings.shadowsEnabled;
-    this.renderer.shadowMap.autoUpdate = true;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.setRenderTarget(null);
     this.renderer.autoClear = true;
     this.renderer.toneMappingExposure = 1.25;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    this.applyQualityPixelRatio();
     this.renderer.domElement.style.display = 'block';
     this.onResize();
     window.addEventListener('resize', this.onResize);
@@ -1276,7 +1298,10 @@ export class TitleScreen {
       if (next.muted !== prev.muted || next.language !== prev.language) renderSound();
       if (next.shadowsEnabled !== prev.shadowsEnabled) {
         this.renderer.shadowMap.enabled = next.shadowsEnabled;
-        this.renderer.shadowMap.needsUpdate = true;
+        this.titleShadowDirty = true;
+      }
+      if (next.graphicsQuality !== prev.graphicsQuality) {
+        this.applyQualityPixelRatio();
       }
       if (this.audio) {
         this.audio.setMuted(next.muted);
@@ -1810,9 +1835,16 @@ export class TitleScreen {
     }
   };
 
+  private applyQualityPixelRatio(): void {
+    const quality = getQualityProfile();
+    const pr = effectiveMaxPixelRatio(quality, window.innerWidth, window.innerHeight, window.devicePixelRatio || 1);
+    this.renderer.setPixelRatio(pr);
+  }
+
   private readonly onResize = (): void => {
     const w = window.innerWidth;
     const h = window.innerHeight;
+    this.applyQualityPixelRatio();
     this.renderer.setSize(w, h);
     this.sceneView.setAspect(w / Math.max(1, h));
   };
@@ -1820,12 +1852,15 @@ export class TitleScreen {
   private readonly frame = (now: number): void => {
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.frame);
+    const settings = getSettings();
+    const cap = settings.graphicsQuality === 'low' ? 30 : settings.fpsCap;
+    if (cap > 0 && now - this.last < 1000 / cap - 1.5) return;
     const dt = Math.max(0, (now - this.last) / 1000);
     this.last = now;
-    this.sceneView.update(dt);
+    const shadowDirty = this.sceneView.update(dt);
     if (this.audio) {
       const cam = this.sceneView.camera;
-      const fwd = cam.getWorldDirection(new THREE.Vector3());
+      const fwd = cam.getWorldDirection(this.dirTmp);
       this.audio.updateListener(cam.position, fwd, cam.up);
       this.audio.update(dt);
     }
@@ -1833,12 +1868,21 @@ export class TitleScreen {
     const pulse = this.sceneView.flashPulse;
     const a = Math.min(0.22, Math.abs(tint) * 0.14 + pulse * 0.06);
     this.strobeEl.style.opacity = String(a);
-    this.strobeEl.style.background =
-      pulse > Math.abs(tint) * 0.5
-        ? 'radial-gradient(ellipse at 50% 55%,rgba(255,200,120,.9),rgba(255,200,120,0) 70%)'
-        : tint > 0
-          ? 'radial-gradient(ellipse at 20% 60%,rgba(255,30,30,.9),rgba(255,30,30,0) 65%)'
-          : 'radial-gradient(ellipse at 80% 60%,rgba(40,90,255,.9),rgba(40,90,255,0) 65%)';
+    const kind: 'pulse' | 'red' | 'blue' =
+      pulse > Math.abs(tint) * 0.5 ? 'pulse' : tint > 0 ? 'red' : 'blue';
+    if (kind !== this.lastStrobeKind) {
+      this.lastStrobeKind = kind;
+      this.strobeEl.style.background =
+        kind === 'pulse'
+          ? 'radial-gradient(ellipse at 50% 55%,rgba(255,200,120,.9),rgba(255,200,120,0) 70%)'
+          : kind === 'red'
+            ? 'radial-gradient(ellipse at 20% 60%,rgba(255,30,30,.9),rgba(255,30,30,0) 65%)'
+            : 'radial-gradient(ellipse at 80% 60%,rgba(40,90,255,.9),rgba(40,90,255,0) 65%)';
+    }
+    if (this.renderer.shadowMap.enabled && (this.titleShadowDirty || shadowDirty)) {
+      this.renderer.shadowMap.needsUpdate = true;
+      this.titleShadowDirty = false;
+    }
     this.renderer.render(this.sceneView.scene, this.sceneView.camera);
   };
 

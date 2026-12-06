@@ -31,6 +31,8 @@ export interface GameSettings {
   language: Locale;
   /** 画質プリセット（ライト本数・MSAA・解像度上限）。初回は端末から自動判定 */
   graphicsQuality: GraphicsQuality;
+  /** フレームレート上限（0 = 無制限, 60 = 60 FPS 上限） */
+  fpsCap: 0 | 60;
 }
 
 export const SETTINGS_STORAGE_KEY = 'cqb.settings.v1';
@@ -60,6 +62,7 @@ export function createDefaultSettings(): GameSettings {
     shadowsEnabled: profile.shadows,
     language: detectDefaultLocale(),
     graphicsQuality,
+    fpsCap: profile.fpsCap,
   };
 }
 
@@ -101,7 +104,19 @@ function sanitize(raw: unknown, fallback: GameSettings): GameSettings {
   }
   const language: Locale =
     obj.language === 'ja' || obj.language === 'en' ? obj.language : fallback.language;
-  return { mouseSensitivity, invertY, fov, masterVolume, muted, aoEnabled, shadowsEnabled, language, graphicsQuality };
+  const fpsCap: 0 | 60 = obj.fpsCap === 0 || obj.fpsCap === 60 ? obj.fpsCap : fallback.fpsCap;
+  return {
+    mouseSensitivity,
+    invertY,
+    fov,
+    masterVolume,
+    muted,
+    aoEnabled,
+    shadowsEnabled,
+    language,
+    graphicsQuality,
+    fpsCap,
+  };
 }
 
 type Listener = (settings: Readonly<GameSettings>, prev: Readonly<GameSettings>) => void;

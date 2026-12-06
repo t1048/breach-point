@@ -244,6 +244,7 @@ export class Optiwand {
   private pitch = 5 * DEG2RAD;
   private pose: WandPose | null = null;
   private time = 0;
+  private lastRenderTime = -Infinity;
   /** 停電中の暗視映像パラメータ（null = 通常映像） */
   private night: NvgGenConfig | null = null;
   private nightWhiteout = 0;
@@ -259,7 +260,7 @@ export class Optiwand {
 
   constructor(private readonly d: OptiwandDeps) {
     const [rw, rh] = d.cfg.renderSize;
-    this.camera = new THREE.PerspectiveCamera(d.cfg.fovDeg, rw / rh, 0.03, 60);
+    this.camera = new THREE.PerspectiveCamera(d.cfg.fovDeg, rw / rh, 0.03, 28);
     this.camera.rotation.order = 'YXZ';
     this.freeLook = new FreeLook(
       d.cfg.yawLimitDeg * DEG2RAD,
@@ -823,6 +824,7 @@ export class Optiwand {
     if (this.disposed) return;
     const own = this.equippedFlag && this.viewingFlag && this.pose;
     if (!own && !this.allyPose) {
+      this.lastRenderTime = -Infinity;
       if (this.frame.style.display !== 'none') this.frame.style.display = 'none';
       return;
     }
@@ -839,17 +841,20 @@ export class Optiwand {
       this.camera.updateMatrixWorld(true);
     }
     this.frame.classList.toggle('ally', !own);
-    const hide = this.d.hideDuringRender ?? [];
-    const prevVis = hide.map((o) => o.visible);
-    for (const o of hide) o.visible = false;
-
     const prevRT = renderer.getRenderTarget();
     const prevAuto = renderer.autoClear;
-    renderer.setRenderTarget(this.rt);
-    renderer.autoClear = true;
-    renderer.render(scene, this.camera);
-    renderer.setRenderTarget(prevRT);
-    hide.forEach((o, i) => (o.visible = prevVis[i]!));
+    if (this.time - this.lastRenderTime >= 1 / 30) {
+      this.lastRenderTime = this.time;
+      const hide = this.d.hideDuringRender ?? [];
+      const prevVis = hide.map((o) => o.visible);
+      for (const o of hide) o.visible = false;
+
+      renderer.setRenderTarget(this.rt);
+      renderer.autoClear = true;
+      renderer.render(scene, this.camera);
+      renderer.setRenderTarget(prevRT);
+      hide.forEach((o, i) => (o.visible = prevVis[i]!));
+    }
 
     renderer.getSize(this.sizeTmp);
     const w = Math.min(360, Math.round(this.sizeTmp.x * this.d.cfg.viewWidthRatio));

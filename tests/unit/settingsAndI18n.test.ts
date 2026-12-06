@@ -80,6 +80,7 @@ describe('GameSettings (localStorage persistence)', () => {
       shadowsEnabled: false,
       language: 'en',
       graphicsQuality: 'high',
+      fpsCap: 0,
     });
     expect(store.size).toBe(1);
   });

@@ -19,8 +19,8 @@ export interface LightSpot {
 export const ROOM_LIGHT_SLOTS = 8;
 const RESELECT_SEC = 0.5;
 const SHADOW_MAP = 512;
-/** キューブ影 6 面描画の更新周期（秒, ~18Hz）。静的シーンで毎フレーム 6 面描き直さない。 */
-const SHADOW_REFRESH_SEC = 1 / 18;
+/** キューブ影 6 面描画の更新周期（秒, ~12Hz）。静的シーンで毎フレーム 6 面描き直さない。 */
+const SHADOW_REFRESH_SEC = 1 / 12;
 const FADE_PER_SEC = 3;
 /** 切替境界での明滅を防ぐヒステリシス閾値（m）。 */
 const HYSTERESIS_METERS = 1.5;

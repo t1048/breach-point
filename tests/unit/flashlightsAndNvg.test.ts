@@ -89,10 +89,13 @@ describe('FlashlightSystem: 壁貫通防止とシャドウマップ', () => {
     const poolSpots = scene.children.filter((o): o is THREE.SpotLight => o instanceof THREE.SpotLight && o.name === 'flashlight-pool');
     const playerSpot = scene.children.find((o): o is THREE.SpotLight => o instanceof THREE.SpotLight && o.name === 'player-flashlight')!;
     expect(poolSpots.length).toBeGreaterThan(0);
-    for (const s of [...poolSpots, playerSpot]) {
-      expect(s.castShadow).toBe(true);
-      expect(s.shadow.autoUpdate).toBe(false);
+    expect(poolSpots[0]!.castShadow).toBe(true);
+    expect(poolSpots[0]!.shadow.autoUpdate).toBe(false);
+    for (const s of poolSpots.slice(1)) {
+      expect(s.castShadow).toBe(false);
     }
+    expect(playerSpot.castShadow).toBe(true);
+    expect(playerSpot.shadow.autoUpdate).toBe(false);
 
     // 消灯時は影更新フラグが false
     fl.dark = false;

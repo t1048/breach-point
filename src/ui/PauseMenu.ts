@@ -301,6 +301,9 @@ export class PauseMenu {
   private readonly aoBtn: HTMLButtonElement;
   private readonly shadowLabelEl: HTMLSpanElement;
   private readonly shadowBtn: HTMLButtonElement;
+  private readonly fpsLabelEl: HTMLSpanElement;
+  private readonly fps60Btn: HTMLButtonElement;
+  private readonly fpsUnlimBtn: HTMLButtonElement;
   private readonly langLabelEl: HTMLSpanElement;
   private readonly langJaBtn: HTMLButtonElement;
   private readonly langEnBtn: HTMLButtonElement;
@@ -469,7 +472,7 @@ export class PauseMenu {
       btn.type = 'button';
       btn.addEventListener('click', () => {
         const p = QUALITY_PROFILES[q];
-        updateSettings({ graphicsQuality: q, aoEnabled: p.ao, shadowsEnabled: p.shadows });
+        updateSettings({ graphicsQuality: q, aoEnabled: p.ao, shadowsEnabled: p.shadows, fpsCap: p.fpsCap });
       });
       this.qualityBtns.set(q, btn);
       qualitySeg.appendChild(btn);
@@ -501,8 +504,24 @@ export class PauseMenu {
     this.shadowBtn.addEventListener('click', () => {
       updateSettings({ shadowsEnabled: !getSettings().shadowsEnabled });
     });
-    shadowRow.ctrl.append(this.shadowBtn);
+    shadowRow.ctrl.appendChild(this.shadowBtn);
     sec.appendChild(shadowRow.row);
+
+    // FPS Cap
+    const fpsRow = this.makeRow();
+    this.fpsLabelEl = fpsRow.label;
+    const fpsSeg = document.createElement('div');
+    fpsSeg.className = 'cqb-seg';
+    this.fps60Btn = document.createElement('button');
+    this.fps60Btn.type = 'button';
+    this.fps60Btn.textContent = '60 FPS';
+    this.fps60Btn.addEventListener('click', () => updateSettings({ fpsCap: 60 }));
+    this.fpsUnlimBtn = document.createElement('button');
+    this.fpsUnlimBtn.type = 'button';
+    this.fpsUnlimBtn.addEventListener('click', () => updateSettings({ fpsCap: 0 }));
+    fpsSeg.append(this.fps60Btn, this.fpsUnlimBtn);
+    fpsRow.ctrl.append(fpsSeg);
+    sec.appendChild(fpsRow.row);
 
     // Language
     const langRow = this.makeRow();
@@ -713,6 +732,8 @@ export class PauseMenu {
     );
     this.aoLabelEl.textContent = t('アンビエントオクルージョン (AO)', 'Ambient Occlusion (AO)');
     this.shadowLabelEl.textContent = t('リアルタイム影', 'Shadows');
+    this.fpsLabelEl.textContent = t('フレームレート上限', 'FPS Limit');
+    this.fpsUnlimBtn.textContent = t('無制限', 'Unlimited');
     this.langLabelEl.textContent = t('言語 / Language', 'Language');
 
     this.progHeadingEl.textContent = t('進行度 / サンドボックス', 'Progression / Sandbox');
@@ -759,6 +780,9 @@ export class PauseMenu {
 
     this.shadowBtn.textContent = s.shadowsEnabled ? 'ON' : 'OFF';
     this.shadowBtn.className = `cqb-toggle-btn${s.shadowsEnabled ? ' active' : ''}`;
+
+    this.fps60Btn.className = s.fpsCap === 60 ? 'active' : '';
+    this.fpsUnlimBtn.className = s.fpsCap === 0 ? 'active' : '';
 
     this.langJaBtn.className = s.language === 'ja' ? 'active' : '';
     this.langEnBtn.className = s.language === 'en' ? 'active' : '';

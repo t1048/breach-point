@@ -28,6 +28,7 @@ export class PostFX {
   private readonly outputPass: OutputPass;
   private aoEnabled = true;
   private readonly nvgUniforms: NvgUniforms;
+  private readonly aoIntensityUniform: { value: number };
 
   constructor(
     renderer: THREE.WebGLRenderer,
@@ -52,9 +53,13 @@ export class PostFX {
     this.renderPass = new RenderPass(scene, camera);
     this.composer.addPass(this.renderPass);
 
-    this.gtao = new GTAOPass(scene, camera, effW, effH);
-    this.gtao.output = GTAOPass.OUTPUT.Default;
-    this.gtao.blendIntensity = 0.85;
+    const aoW = Math.max(1, Math.floor(effW * 0.5));
+    const aoH = Math.max(1, Math.floor(effH * 0.5));
+    this.gtao = new GTAOPass(scene, camera, aoW, aoH);
+    this.gtao.output = GTAOPass.OUTPUT.Off;
+    this.gtao.needsSwap = false;
+    this.gtao.gtaoRenderTarget.texture.type = THREE.UnsignedByteType;
+    this.gtao.pdRenderTarget.texture.type = THREE.UnsignedByteType;
     this.gtao.updateGtaoMaterial({
       radius: 0.45,
       distanceExponent: 1.4,
@@ -64,14 +69,21 @@ export class PostFX {
       distanceFallOff: 1,
       screenSpaceRadius: false,
     });
-    this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 3, samples: 8 });
+    this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, rings: 2, samples: 8 });
+    const origGtaoSetSize = this.gtao.setSize.bind(this.gtao);
+    this.gtao.setSize = (sw: number, sh: number) => {
+      origGtaoSetSize(Math.max(1, Math.floor(sw * 0.5)), Math.max(1, Math.floor(sh * 0.5)));
+    };
     this.composer.addPass(this.gtao);
 
     this.outputPass = new OutputPass();
     this.outputPass.needsSwap = false;
-    // 独立したフルスクリーン HalfFloat パスを増やさず、トーンマップ前の線形空間で周辺減光を合成する
+    // 独立したフルスクリーン HalfFloat パスを増やさず、トーンマップ前の線形空間で GTAO と周辺減光を合成する
     // 暗視装置（白色蛍光のオートゲート増幅管）: トーンマップ前の線形空間で輝度を増幅し、粒状ノイズと光源周囲の局所ハローを足す
     const u = this.outputPass.material.uniforms;
+    u.tGtao = { value: this.gtao.gtaoMap };
+    u.uAoIntensity = { value: 0.85 };
+    this.aoIntensityUniform = u.uAoIntensity as { value: number };
     u.uNvg = { value: 0 };
     u.uNvgGain = { value: 14 };
     u.uNvgBloom = { value: 0 };
@@ -87,6 +99,8 @@ export class PostFX {
       .replace(
         'varying vec2 vUv;',
         /* glsl */ `varying vec2 vUv;
+		uniform sampler2D tGtao;
+		uniform float uAoIntensity;
 		uniform float uNvg;
 		uniform float uNvgGain;
 		uniform float uNvgBloom;
@@ -102,6 +116,9 @@ export class PostFX {
       .replace(
         'gl_FragColor = texture2D( tDiffuse, vUv );',
         /* glsl */ `gl_FragColor = texture2D( tDiffuse, vUv );
+			if ( uAoIntensity > 0.0 ) {
+				gl_FragColor.rgb *= mix( 1.0, texture2D( tGtao, vUv ).r, uAoIntensity );
+			}
 			vec2 vigD = vUv - 0.5;
 			gl_FragColor.rgb *= 1.0 - 0.28 * smoothstep( 0.18, 0.62, dot( vigD, vigD ) * 1.6 );
 			if ( uNvg > 0.0 ) {
@@ -199,6 +216,7 @@ export class PostFX {
 
   /** 低解像度まで落ちた環境では AO を切って負荷を下げる。 */
   setAO(on: boolean): void {
+    this.aoIntensityUniform.value = on ? 0.85 : 0;
     if (on === this.aoEnabled) return;
     this.aoEnabled = on;
     this.gtao.enabled = on;

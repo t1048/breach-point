@@ -120,7 +120,7 @@ export interface RunResult {
   roomId: string;
 }
 
-export function runSuspectProgress(tpl: Tpl, seed: number): { result: RunResult; dispose: () => void } {
+export function runSuspectProgress(tpl: Tpl, seed: number, onReady?: () => void): { result: RunResult; dispose: () => void } {
   const raw = generateRealMap(tpl, seed);
   const entry = raw.playerSpawn;
   const setup = prepareSuspectMode(raw);
@@ -183,6 +183,7 @@ export function runSuspectProgress(tpl: Tpl, seed: number): { result: RunResult;
       }
     }
   }
+  onReady?.();
   h.team.beginAssault();
   let seeSec: number | null = null;
   let reachSec: number | null = null;
@@ -269,11 +270,13 @@ function mulberry32(a: number): () => number {
 
 /** 1 ケースぶんの検証。結果を集計用に返す（乱数は決定論的に固定。PROGRESS_RNG で変種を切り替え） */
 export function checkSuspectProgress(tpl: Tpl, seed: number, variant = Number(process.env.PROGRESS_RNG ?? 0)): RunResult {
-  const rng = mulberry32(seed * 7919 + variant * 104729 + tpl.length * 13);
-  const spy = vi.spyOn(Math, 'random').mockImplementation(rng);
+  const rngSeed = seed * 7919 + variant * 104729 + tpl.length * 13;
+  const spy = vi.spyOn(Math, 'random').mockImplementation(mulberry32(rngSeed));
   let dispose = (): void => {};
   try {
-    const run = runSuspectProgress(tpl, seed);
+    const run = runSuspectProgress(tpl, seed, () => {
+      spy.mockImplementation(mulberry32(rngSeed));
+    });
     const r = run.result;
     dispose = run.dispose;
     console.log(

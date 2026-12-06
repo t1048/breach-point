@@ -435,7 +435,7 @@ function post(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 function lamp(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   const { height: h } = def;
   const metal = mat('metal', 0xc8a860);
-  const glass = mat('glass', 0xf2e2c0, 0.9);
+  const glass = mat('glass', 0xf2e2c0);
   if (glass instanceof THREE.MeshStandardMaterial) {
     glass.emissive = new THREE.Color(0xffd98a);
     glass.emissiveIntensity = 0.6;
@@ -472,8 +472,8 @@ function booth_seat(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   box(g, chrome, tableW * 0.5, 0.03, 0.3, 0, 0.015, 0);
   // 卓上の調味料とナプキン立て
   box(g, mat('metal', 0x9aa0a6), 0.1, 0.1, 0.06, 0, h * 0.7, -d * 0.36);
-  cyl(g, mat('glass', 0xd84030, 0.85), 0.025, 0.14, 0.09, h * 0.73, -d * 0.36);
-  cyl(g, mat('glass', 0xd8b830, 0.85), 0.025, 0.14, -0.09, h * 0.73, -d * 0.36);
+  cyl(g, mat('glass', 0xd84030), 0.025, 0.14, 0.09, h * 0.73, -d * 0.36);
+  cyl(g, mat('glass', 0xd8b830), 0.025, 0.14, -0.09, h * 0.73, -d * 0.36);
 }
 
 /** 業務用ステンレス調理台。下段棚とコンロ天板、奥の跳ね返し板。 */
@@ -528,8 +528,8 @@ function server_rack(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   const body = mat('metal', 0x6c747e);
   const frame = mat('metal', 0x464c54);
   const mesh = mat('metal', 0x8a929a);
-  const cyan = mat('glass', 0x7ad8e8, 0.95);
-  const amber = mat('glass', 0xe8b860, 0.95);
+  const cyan = mat('glass', 0x7ad8e8);
+  const amber = mat('glass', 0xe8b860);
   for (const m of [cyan, amber]) {
     if (m instanceof THREE.MeshStandardMaterial) {
       m.emissive = m.color.clone();
@@ -558,7 +558,7 @@ function noc_console(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const desk = mat('metal', 0x8c949c);
   const dark = mat('metal', 0x24282e);
-  const screen = mat('glass', 0x4a7ea0, 0.92);
+  const screen = mat('glass', 0x4a7ea0);
   if (screen instanceof THREE.MeshStandardMaterial) {
     screen.emissive = new THREE.Color(0x3a6a8a);
     screen.emissiveIntensity = 0.5;
@@ -585,7 +585,7 @@ function cooling_unit(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const body = mat('metal', 0xc8ccd0);
   const dark = mat('metal', 0x4a5058);
-  const panel = mat('glass', 0x6ab0c0, 0.9);
+  const panel = mat('glass', 0x6ab0c0);
   box(g, body, w, h * 0.96, d * 0.96, 0, h * 0.48, 0);
   box(g, dark, w, h * 0.04, d, 0, h * 0.98, 0);
   const slats = Math.max(4, Math.round(h / 0.16));
@@ -633,13 +633,13 @@ function vehicle(kind: 'car' | 'suv' | 'patrol'): Builder {
     box(g, trim, 0.06, bodyH * 0.3, d * 0.94, w / 2 - 0.02, clear + bodyH * 0.2, 0);
     box(g, trim, 0.06, bodyH * 0.3, d * 0.94, -w / 2 + 0.02, clear + bodyH * 0.2, 0);
     for (const z of [-d * 0.34, d * 0.34]) {
-      box(g, mat('glass', 0xf0ecd8, 0.9), 0.03, bodyH * 0.18, d * 0.16, w / 2 - 0.005, clear + bodyH * 0.65, z);
-      box(g, mat('glass', 0xc83a30, 0.9), 0.03, bodyH * 0.18, d * 0.16, -w / 2 + 0.005, clear + bodyH * 0.65, z);
+      box(g, mat('glass', 0xf0ecd8), 0.03, bodyH * 0.18, d * 0.16, w / 2 - 0.005, clear + bodyH * 0.65, z);
+      box(g, mat('glass', 0xc83a30), 0.03, bodyH * 0.18, d * 0.16, -w / 2 + 0.005, clear + bodyH * 0.65, z);
     }
     if (kind === 'patrol') {
       box(g, trim, cabL * 0.36, 0.06, d * 0.6, cabX, h + 0.01, 0);
-      box(g, mat('glass', 0xc83a30, 0.85), cabL * 0.16, 0.07, d * 0.26, cabX, h + 0.05, -d * 0.16);
-      box(g, mat('glass', 0x3a5ac8, 0.85), cabL * 0.16, 0.07, d * 0.26, cabX, h + 0.05, d * 0.16);
+      box(g, mat('glass', 0xc83a30), cabL * 0.16, 0.07, d * 0.26, cabX, h + 0.05, -d * 0.16);
+      box(g, mat('glass', 0x3a5ac8), cabL * 0.16, 0.07, d * 0.26, cabX, h + 0.05, d * 0.16);
     }
   };
 }
@@ -808,7 +808,7 @@ function consoleBank(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const body = mat('metal', 0x5a626a);
   const dark = mat('metal', 0x24282e);
-  const screen = mat('glass', 0x4a7ea0, 0.92);
+  const screen = mat('glass', 0x4a7ea0);
   if (screen instanceof THREE.MeshStandardMaterial) {
     screen.emissive = new THREE.Color(0x3a6a8a);
     screen.emissiveIntensity = 0.45;
@@ -820,7 +820,7 @@ function consoleBank(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
     const x = -w / 2 + (w / n) * (i + 0.5);
     box(g, dark, w / n - 0.08, h * 0.26, 0.04, x, h * 0.86, -d * 0.3);
     box(g, screen, w / n - 0.12, h * 0.2, 0.01, x, h * 0.86, -d * 0.275);
-    for (let k = 0; k < 4; k++) box(g, mat('glass', k % 2 ? 0x7ad8a0 : 0xe8b860, 0.9), 0.03, 0.01, 0.03, x - 0.12 + k * 0.08, h * 0.745, d * 0.2);
+    for (let k = 0; k < 4; k++) box(g, mat('glass', k % 2 ? 0x7ad8a0 : 0xe8b860), 0.03, 0.01, 0.03, x - 0.12 + k * 0.08, h * 0.745, d * 0.2);
   }
 }
 
@@ -838,7 +838,7 @@ function execDesk(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   }
   box(g, dark, w * 0.42, (h - 0.06) * 0.6, 0.03, 0, h * 0.6, d * 0.44);
   cyl(g, brass, 0.012, 0.32, w * 0.36, h + 0.16, d * 0.25);
-  cyl(g, mat('glass', 0x3a6a4a, 0.85), 0.09, 0.08, w * 0.36, h + 0.33, d * 0.25);
+  cyl(g, mat('glass', 0x3a6a4a), 0.09, 0.08, w * 0.36, h + 0.33, d * 0.25);
   box(g, mat('plaster', 0xe8e2d4), 0.24, 0.02, 0.3, -w * 0.22, h + 0.01, 0);
 }
 
@@ -851,7 +851,7 @@ function commDesk(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   for (const x of [-1, 1]) box(g, steel, 0.05, h - 0.04, d * 0.9, x * (w / 2 - 0.03), (h - 0.04) / 2, 0);
   box(g, dark, w * 0.6, 0.3, d * 0.5, -w * 0.1, h + 0.15, -d * 0.2);
   for (let k = 0; k < 3; k++) {
-    box(g, mat('glass', 0x7ad8a0, 0.9), 0.06, 0.02, 0.01, -w * 0.3 + k * 0.12, h + 0.24, d * 0.055);
+    box(g, mat('glass', 0x7ad8a0), 0.06, 0.02, 0.01, -w * 0.3 + k * 0.12, h + 0.24, d * 0.055);
     cyl(g, steel, 0.02, 0.02, -w * 0.3 + k * 0.12, h + 0.1, d * 0.06, 'z');
   }
   box(g, dark, 0.06, 0.18, 0.05, w * 0.32, h + 0.09, d * 0.1);
@@ -882,7 +882,7 @@ function securityDesk(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   for (const x of [-1, 1]) box(g, front, 0.05, h * 0.74, d * 0.66, x * (w / 2 - 0.03), h * 0.37, -d * 0.15);
   for (const x of [-w * 0.22, w * 0.18]) {
     box(g, dark, 0.48, 0.3, 0.04, x, h * 0.74 + 0.2, -d * 0.3);
-    box(g, mat('glass', 0x4a6a80, 0.9), 0.44, 0.26, 0.01, x, h * 0.74 + 0.2, -d * 0.275);
+    box(g, mat('glass', 0x4a6a80), 0.44, 0.26, 0.01, x, h * 0.74 + 0.2, -d * 0.275);
   }
   box(g, mat('metal', 0xb8a070), w * 0.3, 0.06, 0.01, 0, h * 0.62, d / 2 + 0.003);
 }
@@ -940,7 +940,7 @@ function cubicleRow(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
       const z = side * d * 0.2;
       box(g, top, sw - 0.08, 0.035, d * 0.34, x, deskH, z);
       box(g, dark, 0.46, 0.28, 0.03, x + sw * 0.1, deskH + 0.17, side * 0.09);
-      box(g, mat('glass', 0x4a6a80, 0.9), 0.42, 0.24, 0.005, x + sw * 0.1, deskH + 0.17, side * 0.107);
+      box(g, mat('glass', 0x4a6a80), 0.42, 0.24, 0.005, x + sw * 0.1, deskH + 0.17, side * 0.107);
       box(g, dark, 0.3, 0.02, 0.12, x + sw * 0.1, deskH + 0.03, z + side * 0.04);
       // 椅子（箱の外へは出さない）
       box(g, chairC, 0.44, 0.07, 0.4, x - sw * 0.12, 0.46, side * (d / 2 - 0.22));
@@ -1022,7 +1022,7 @@ function nurseStation(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   box(g, top, w * 0.96, 0.04, d * 0.5, 0, 0.74, -d * 0.05);
   for (const x of [-w * 0.2, w * 0.2]) {
     box(g, dark, 0.46, 0.3, 0.04, x, 0.94, -d * 0.12);
-    box(g, mat('glass', 0x4a7a6a, 0.9), 0.42, 0.26, 0.01, x, 0.94, -d * 0.095);
+    box(g, mat('glass', 0x4a7a6a), 0.42, 0.26, 0.01, x, 0.94, -d * 0.095);
   }
   box(g, mat('metal', 0xb7c6ce), w * 0.28, 0.4, 0.3, w * 0.34, 0.95, -d * 0.3);
 }
@@ -1190,7 +1190,7 @@ function vendingMachine(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   box(g, pane, w * 0.6, h * 0.5, 0.02, -w * 0.12, h * 0.62, d / 2 + 0.01);
   for (let r = 0; r < 4; r++) box(g, dark, w * 0.58, 0.012, 0.03, -w * 0.12, h * (0.42 + r * 0.12), d / 2 + 0.022);
   box(g, dark, w * 0.2, h * 0.36, 0.02, w * 0.33, h * 0.62, d / 2 + 0.01);
-  for (let k = 0; k < 5; k++) box(g, mat('glass', 0xe8c860, 0.95), 0.04, 0.03, 0.01, w * 0.33, h * (0.5 + k * 0.06), d / 2 + 0.024);
+  for (let k = 0; k < 5; k++) box(g, mat('glass', 0xe8c860), 0.04, 0.03, 0.01, w * 0.33, h * (0.5 + k * 0.06), d / 2 + 0.024);
   box(g, dark, w * 0.6, h * 0.08, 0.04, -w * 0.12, h * 0.16, d / 2 + 0.01);
 }
 
@@ -1311,7 +1311,7 @@ function checkoutLane(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   box(g, dark, 0.3, 0.12, 0.3, w * 0.2, counterH + 0.06, d * 0.12);
   box(g, dark, 0.26, 0.18, 0.03, w * 0.2, counterH + 0.2, d * 0.02);
   cyl(g, dark, 0.02, h - counterH - 0.1, -w * 0.45, counterH + (h - counterH - 0.1) / 2, -d * 0.4);
-  box(g, mat('glass', 0xe8c040, 0.9), 0.18, 0.12, 0.06, -w * 0.45, h - 0.06, -d * 0.4);
+  box(g, mat('glass', 0xe8c040), 0.18, 0.12, 0.06, -w * 0.45, h - 0.06, -d * 0.4);
   // 店員側の足元パネル
   box(g, mat('fabric', 0x3a7a48), w * 0.98, 0.12, 0.02, 0, counterH * 0.7, d * 0.2 + 0.01);
 }
@@ -1352,7 +1352,7 @@ function helmConsole(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const body = mat('metal', 0x5a6670);
   const dark = mat('metal', 0x24282e);
-  const screen = mat('glass', 0x5ac08a, 0.92);
+  const screen = mat('glass', 0x5ac08a);
   if (screen instanceof THREE.MeshStandardMaterial) {
     screen.emissive = new THREE.Color(0x3a8a5a);
     screen.emissiveIntensity = 0.5;
@@ -1364,7 +1364,7 @@ function helmConsole(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   panel.rotation.x = -0.35;
   g.add(panel);
   for (const x of [-0.3, 0.3]) box(g, screen, w * 0.22, h - deskH - 0.06, 0.02, x * w, deskH + (h - deskH) / 2, -d * 0.32);
-  for (let k = 0; k < 6; k++) box(g, mat('glass', k % 2 ? 0xe8c040 : 0xd84030, 0.95), 0.03, 0.02, 0.03, -w * 0.4 + k * w * 0.16, deskH + 0.11, d * 0.05);
+  for (let k = 0; k < 6; k++) box(g, mat('glass', k % 2 ? 0xe8c040 : 0xd84030), 0.03, 0.02, 0.03, -w * 0.4 + k * w * 0.16, deskH + 0.11, d * 0.05);
   cyl(g, mat('wood', 0x8a5a34), Math.min(0.22, w * 0.12), 0.04, 0, deskH + 0.1, d * 0.38, 'z');
   cyl(g, dark, 0.03, 0.12, 0, deskH + 0.1, d * 0.32, 'z');
 }
@@ -1418,7 +1418,7 @@ function atmKiosk(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const body = mat('metal', 0x485464);
   const trim = mat('metal', 0x7c8692);
-  const screen = mat('glass', 0x5a7a92, 0.9);
+  const screen = mat('glass', 0x5a7a92);
   const dark = mat('metal', 0x2c323a);
   box(g, body, w * 0.94, h * 0.96, d * 0.88, 0, h * 0.48, -d * 0.04);
   box(g, trim, w * 0.98, h * 0.14, d * 0.96, 0, h * 0.93, 0);
