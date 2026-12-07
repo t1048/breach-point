@@ -63,7 +63,7 @@ import { hasLineOfSight } from '../../weapons/Flashbang';
 import type { Door } from '../../world/Door';
 import type { BarricadeHooks, BarricadeInfo } from './Fortify';
 import { SwatCoverage } from './swat/swatCoverage';
-import { SwatEntryCoordinator } from './swat/swatEntryCoordinator';
+import { SwatEntryCoordinator, type PredictedSwatEntry } from './swat/swatEntryCoordinator';
 import {
   assignSwatStackSlots,
   cellSizes,
@@ -105,7 +105,28 @@ import {
   type TrapHooks,
 } from './swat/swatTypes';
 
-export type { BarricadeHooks, BarricadeInfo };
+export interface SwatGearSummary {
+  /** 生存隊員の総数 */
+  officers: number;
+  /** 編成班の数 */
+  cellCount: number;
+  /** 各班の名称と人数（例: [{ name: 'Red', count: 2 }, { name: 'Blue', count: 3 }]） */
+  cells: { name: string; count: number }[];
+  /** 突入方針（'stealth' | 'dynamic'） */
+  entryStyle: EntryMode;
+  /** 防弾盾を携行している生存隊員数 */
+  shields: number;
+  /** 残り閃光弾数 */
+  flashbangs: number;
+  /** 残り CS 催涙ガス弾数（tearGas 未接続時は 0） */
+  tearGas: number;
+  /** C2 爆破チャージの携行有無 */
+  hasC2: boolean;
+  /** 非致死ペッパーボールの携行有無 */
+  hasPepper: boolean;
+}
+
+export type { BarricadeHooks, BarricadeInfo, PredictedSwatEntry };
 export {
   C2_BLAST_RADIUS,
   C2_MIN_LOCKED_DOORS,
@@ -641,6 +662,10 @@ export class SwatTeam implements SwatTeamHost {
     return this.started;
   }
 
+  get entryPhase(): 'idle' | 'stacking' | 'countdown' | 'entered' {
+    return this.entry.phase;
+  }
+
   get currentPressure(): number {
     return this.tactics.currentPressure;
   }
@@ -694,6 +719,7 @@ export class SwatTeam implements SwatTeamHost {
 
   setScouted(on: boolean): void {
     this.scouted = on;
+    if (!on) this.intelRooms.length = 0;
   }
 
   seedIntelRooms(roomIds: readonly string[]): void {
@@ -708,6 +734,26 @@ export class SwatTeam implements SwatTeamHost {
       if (!room) continue;
       this.hotSpots.memory.record({ x: room.x, y: room.floorY ?? 0, z: room.z }, null, this.clock, false, true);
     }
+  }
+
+  private resolveScoutedBreachIntel(): BreachIntel | null {
+    if (this._breachIntel) return this._breachIntel;
+    if (!this.scouted) return null;
+    const leakedId = this.intelRooms[0];
+    const leakedRoom = leakedId ? (this.rooms.find((r) => r.id === leakedId) ?? null) : null;
+    if (leakedRoom) {
+      return {
+        roomId: leakedRoom.id,
+        x: leakedRoom.x,
+        y: leakedRoom.floorY ?? 0,
+        z: leakedRoom.z,
+        name: leakedRoom.name,
+      };
+    }
+    const p = this.d.player.position;
+    const room = this.coverage.indoorRoomAt(p.x, p.z, p.y);
+    if (!room) return null;
+    return { roomId: room.id, x: room.x, y: room.floorY ?? p.y, z: room.z, name: room.name };
   }
 
   get leakedIntelRooms(): readonly string[] {
@@ -726,16 +772,15 @@ export class SwatTeam implements SwatTeamHost {
     if (this.started) return;
     this.started = true;
     if (this.scouted) {
-      const p = this.d.player.position;
-      const room = this.coverage.indoorRoomAt(p.x, p.z, p.y);
-      if (room) {
-        this._breachIntel = { roomId: room.id, x: room.x, y: room.floorY ?? p.y, z: room.z, name: room.name };
-        this.intel.reportThreat({ x: room.x, y: room.floorY ?? p.y, z: room.z }, 'seen', room.id);
+      const bi = this.resolveScoutedBreachIntel();
+      if (bi) {
+        this._breachIntel = bi;
+        this.intel.reportThreat({ x: bi.x, y: bi.y, z: bi.z }, 'seen', bi.roomId);
         const speaker = this.hunters.find((h) => h.alive);
         this.radio(
           speaker,
-          `差し入れのカメラで確認した。犯人は${room.name}だ`,
-          `The supply-drop camera confirms it. Suspect is in ${tRoomName(room.name)}.`,
+          `差し入れのカメラで確認した。犯人は${bi.name}だ`,
+          `The supply-drop camera confirms it. Suspect is in ${tRoomName(bi.name)}.`,
           true,
         );
       }
@@ -750,6 +795,88 @@ export class SwatTeam implements SwatTeamHost {
 
   setEntryStyleOverride(mode: EntryMode | null): void {
     this.entry.setEntryStyleOverride(mode);
+  }
+
+  /** 現在の生存隊員と装備残数から、交渉の「探りを入れる」用の編成・装備サマリを返す */
+  getGearSummary(): SwatGearSummary {
+    const living = this.hunters.filter((h) => h.alive);
+    const cellMap = new Map<number, SwatHunter[]>();
+    for (const h of living) {
+      let list = cellMap.get(h.cellIndex);
+      if (!list) {
+        list = [];
+        cellMap.set(h.cellIndex, list);
+      }
+      list.push(h);
+    }
+    const cells = [...cellMap.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([, members]) => ({ name: members[0]!.cellName, count: members.length }));
+    const util = this.tactics.utilityLeft;
+    return {
+      officers: living.length,
+      cellCount: cells.length,
+      cells,
+      entryStyle: this.getEntryStyle(),
+      shields: living.filter((h) => h.shielded).length,
+      flashbangs: util.flash,
+      tearGas: this.d.tearGas ? util.gas : 0,
+      hasC2: true,
+      hasPepper: true,
+    };
+  }
+
+  /** beginAssault() と同一ロジックで、各班が狙っている外周突入口の一覧を返す（純粋参照） */
+  predictEntryPortals(): PredictedSwatEntry[] {
+    return this.entry.predictEntryPortals(this.resolveScoutedBreachIntel());
+  }
+
+  /** 探り 1 段階目: 人数・班編成・突入方針（日英） */
+  describeProbeStage1(): string {
+    const g = this.getGearSummary();
+    const sizeText =
+      g.cellCount >= 2
+        ? t(`${g.officers} 名（${g.cellCount} 班編成）`, `${g.officers} officers (${g.cellCount} elements)`)
+        : t(`${g.officers} 名`, `${g.officers} officers`);
+    const postureText =
+      g.entryStyle === 'stealth'
+        ? t('静音進入の構え（無施錠扉はミラー・パイ切り、施錠扉はブリーチ）', 'quiet entry posture (mirror & pie unlocked doors, breach locked)')
+        : t('強襲突入の構え（閃光弾で一気に踏み込む）', 'dynamic assault posture (fast breach with flashbangs)');
+    return `${sizeText} / ${postureText}`;
+  }
+
+  /** 探り 2 段階目: 防弾盾・閃光弾・CS ガス・C2 携行構成（日英） */
+  describeProbeStage2(): string {
+    const g = this.getGearSummary();
+    const shieldText =
+      g.shields > 0
+        ? t(`防弾盾 ${g.shields} 名`, `${g.shields} ballistic ${g.shields === 1 ? 'shield' : 'shields'}`)
+        : t('防弾盾なし', 'no shield');
+    const utilText = t(
+      `閃光弾 ${g.flashbangs}・CS ガス ${g.tearGas}`,
+      `${g.flashbangs} flash, ${g.tearGas} CS gas`,
+    );
+    const c2Text = g.hasC2 ? t('C2 爆薬携行', 'C2 charges') : '';
+    return [shieldText, utilText, c2Text].filter(Boolean).join(' / ');
+  }
+
+  /** 探り 3 段階目: 狙っている突入口の方角・部屋名（compact=true は準備 HUD 用短縮表記） */
+  describeProbeStage3(compact = false): string {
+    const entries = this.predictEntryPortals();
+    if (entries.length === 0) {
+      return t('外周の突入口を特定できず', 'Could not pinpoint exterior entries');
+    }
+    const items = entries.map((e) => {
+      const roomLabel = e.roomName ? tRoomName(e.roomName) : null;
+      const roomPart = roomLabel ? t(`（${roomLabel}）`, ` (${roomLabel})`) : '';
+      const dirPart = t(e.dirJa, e.dirEn);
+      if (compact) return `${dirPart}${roomPart}`;
+      return t(
+        `${e.cells.join('・')}班 → ${e.dirJa}${roomPart}`,
+        `${e.cells.join('/')} → ${e.dirEn}${roomPart}`,
+      );
+    });
+    return items.join(compact ? t('・', ', ') : ' / ');
   }
 
   abortStacking(): void {

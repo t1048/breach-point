@@ -20,6 +20,8 @@ export interface NegotiationWorld {
   giveSuspectMedkits(n: number): void;
   /** 犯人側の補強枠の追加（ドアのブービートラップ） */
   addFortifySlots(n: number): void;
+  /** 交渉で経過した容疑者側の準備秒数（SWAT モードの施錠・待ち伏せ強化用） */
+  addPrepBonus?(sec: number): void;
   /** SWAT が突入と同時に電気を止めるか */
   setBreachBlackout(v: boolean): void;
 }
@@ -42,7 +44,7 @@ export interface AppliedNegotiation {
  * - 消耗: 突入開始時の値
  * - Intel: 差し入れ・聞き出し・盗聴で漏れた部屋
  * - 人質: 解放済みを確実に退避させる
- * - 装備・要塞化: 容疑者側の救急キット・補強枠
+ * - 装備・要塞化: 容疑者側の救急キット・補強枠・準備時間
  */
 export function applyNegotiationOutcome(outcome: NegotiationOutcome, world: NegotiationWorld): AppliedNegotiation {
   const p = world.power;
@@ -56,6 +58,7 @@ export function applyNegotiationOutcome(outcome: NegotiationOutcome, world: Nego
   if (rooms.length > 0) world.leakIntel(rooms);
   if (outcome.suspectMedkits > 0) world.giveSuspectMedkits(outcome.suspectMedkits);
   if (outcome.fortifyBonusSlots > 0) world.addFortifySlots(outcome.fortifyBonusSlots);
+  if (outcome.prepBonusSec > 0) world.addPrepBonus?.(outcome.prepBonusSec);
   const breachBlackout = outcome.breachBlackout && outcome.powerLockSec <= 0 && p.utility;
   world.setBreachBlackout(breachBlackout);
   return {

@@ -193,6 +193,8 @@ export class SuspectMission {
   private shotsFired = 0;
   private hitsTaken = 0;
   private lastHud = '';
+  /** 突入準備中の上部 HUD バナーに表示する予測突入口ヒント（交渉で特定済みなら非 null） */
+  entryHintProvider: (() => string | null) | null = null;
 
   constructor(
     private readonly team: SwatTeam,
@@ -206,7 +208,9 @@ export class SuspectMission {
     private readonly onEnd: (report: ResultReport, failed: boolean) => void,
     /** 突入開始の直後に 1 回呼ばれる（消耗による士気ペナルティなど） */
     private readonly onAssaultBegin: () => void = () => {},
+    entryHintProvider?: () => string | null,
   ) {
+    if (entryHintProvider) this.entryHintProvider = entryHintProvider;
     this.el.style.cssText = HUD_STYLE;
     this.el.style.display = 'none';
     this.gaugeEl.style.cssText = GAUGE_STYLE;
@@ -312,6 +316,10 @@ export class SuspectMission {
     this.onRally = cb;
   }
 
+  attachEntryHint(provider: () => string | null): void {
+    this.entryHintProvider = provider;
+  }
+
   /** ミッション開始からの経過秒数 */
   get elapsedSec(): number {
     return this.elapsed;
@@ -410,10 +418,16 @@ export class SuspectMission {
       };
       text = labels[this.outcome ?? 'killed'];
     } else if (!this.team.hasStarted) {
-      text = t(
-        `SWAT 突入まで ${fmt(this.assaultAt - this.elapsed)}　|　F 長押しでドア施錠 / Space で準備完了`,
-        `SWAT Breach in ${fmt(this.assaultAt - this.elapsed)}  |  Hold F: Lock Door / Space: Ready`,
-      );
+      const hint = this.entryHintProvider?.() ?? null;
+      text = hint
+        ? t(
+            `SWAT 突入まで ${fmt(this.assaultAt - this.elapsed)}　|　🎯 突入口: ${hint} [M:地図]　|　F 長押しでドア施錠 / Space で準備完了`,
+            `SWAT Breach in ${fmt(this.assaultAt - this.elapsed)}  |  🎯 Entry: ${hint} [M:Map]  |  Hold F: Lock Door / Space: Ready`,
+          )
+        : t(
+            `SWAT 突入まで ${fmt(this.assaultAt - this.elapsed)}　|　F 長押しでドア施錠 / Space で準備完了`,
+            `SWAT Breach in ${fmt(this.assaultAt - this.elapsed)}  |  Hold F: Lock Door / Space: Ready`,
+          );
     } else {
       let surrendered = 0;
       let arrested = 0;

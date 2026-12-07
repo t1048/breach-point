@@ -1,12 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { NegotiationOutcome, NegotiationStat, SiegeNegotiationConfig } from '../../src/core/types';
+import * as THREE from 'three';
+import { createGameEventBus } from '../../src/core/events';
+import type { DoorConfig, NegotiationOutcome, NegotiationStat, RoomDef, SiegeNegotiationConfig } from '../../src/core/types';
 import { applyNegotiationOutcome, type NegotiationWorld } from '../../src/modes/NegotiationOutcome';
 import { powerGateMet } from '../../src/modes/PreAssaultNegotiation';
+import { SwatTeam, type SwatTeamDeps } from '../../src/modes/suspect_mode/SwatTeam';
 import { PowerGrid } from '../../src/rules/Power';
 import { SuspectSelfAid } from '../../src/modes/swat_mode/SuspectSelfAid';
 import { validateSiege } from '../../src/core/DataLoader';
 import { getSuspectUnlocks, getSwatUnlocks, unlockLevel } from '../../src/rules/Progression';
-import type { NegotiationScenario } from '../../src/ui/NegotiationPhase';
+import { pickAutoOption, type NegotiationScenario } from '../../src/ui/NegotiationPhase';
+import type { Flashbang } from '../../src/weapons/Flashbang';
+import type { WeaponSystem } from '../../src/weapons/WeaponSystem';
+import { Door, type DoorSystem } from '../../src/world/Door';
+import type { Collider } from '../../src/world/WorldBuilder';
+import type { Subtitle } from '../../src/ui/Subtitle';
 import { NEG_CFG, fakeSuspect, suspectFixture, swatFixture } from './helpers/negotiationFixtures';
 
 afterEach(() => vi.restoreAllMocks());
@@ -33,13 +41,23 @@ function advanceSuspect(f: ReturnType<typeof suspectFixture>, n: number): void {
 describe('siege.json: negotiation', () => {
   it('既定値で読め、欠けたキーは補われ、不正値は拒否される', () => {
     const cfg = validateSiege({}).negotiation;
-    expect(cfg.fatiguePerTurn).toBe(6);
+    expect(cfg.fatiguePerTurn).toBe(0);
     expect(cfg.fatiguePerTurnBlackout).toBe(12);
+    expect(cfg.supplyFatigueRecover).toBe(30);
     expect(cfg.powerGate).toEqual({ minTurn: 3, minFatigue: 65, minHostages: 1, penaltyMul: 0.25, patiencePenalty: 15 });
     expect(cfg.powerLockSec).toBe(90);
+    expect(cfg.suspectPrepPerTurn).toBe(15);
+    expect(cfg.prepSecPerTrap).toBe(30);
+    expect(cfg.prepSecPerLock).toBe(30);
+    expect(cfg.prepAmbushPerSec).toBe(0.005);
+    expect(cfg.prepAmbushMaxAdd).toBe(0.5);
     expect(validateSiege({ negotiation: { powerLockSec: 30 } }).negotiation.powerLockSec).toBe(30);
     expect(() => validateSiege({ negotiation: { fatiguePerTurn: 10, fatiguePerTurnBlackout: 5 } })).toThrow();
     expect(() => validateSiege({ negotiation: { powerGate: { minTurn: 2.5 } } })).toThrow();
+    expect(() => validateSiege({ negotiation: { supplyFatigueRecover: 120 } })).toThrow();
+    expect(() => validateSiege({ negotiation: { prepSecPerLock: 0 } })).toThrow();
+    expect(() => validateSiege({ negotiation: { prepAmbushPerSec: 0.5 } })).toThrow();
+    expect(() => validateSiege({ negotiation: { prepAmbushMaxAdd: -1 } })).toThrow();
   });
 });
 
@@ -54,12 +72,17 @@ describe('弾薬・防弾ベストの交換は無い', () => {
   });
 });
 
-describe('初手の電源要求は通らない（憔悴ゲート）', () => {
-  it('条件は 3 ターン目以降・消耗 65 以上・人質 1 名以上', () => {
+describe('初手の電源要求は通らない（電源ゲート分離）', () => {
+  it('power_back は 3T・消耗65+・人質1+、keep_power は消耗条件なし（3T・人質1+のみ）', () => {
     expect(powerGateMet(NEG_CFG, { turn: 2, fatigue: 90, hostages: 3 })).toBe(false);
     expect(powerGateMet(NEG_CFG, { turn: 3, fatigue: 64, hostages: 3 })).toBe(false);
     expect(powerGateMet(NEG_CFG, { turn: 3, fatigue: 65, hostages: 0 })).toBe(false);
     expect(powerGateMet(NEG_CFG, { turn: 3, fatigue: 65, hostages: 1 })).toBe(true);
+
+    // requireFatigue = false（sus_keep_power）
+    expect(powerGateMet(NEG_CFG, { turn: 2, fatigue: 90, hostages: 3 }, false)).toBe(false);
+    expect(powerGateMet(NEG_CFG, { turn: 3, fatigue: 20, hostages: 1 }, false)).toBe(true);
+    expect(powerGateMet(NEG_CFG, { turn: 3, fatigue: 90, hostages: 0 }, false)).toBe(false);
   });
 
   it('1〜2 ターン目は消耗が高くても成功率 ×0.25、忍耐を余分に削る', () => {
@@ -81,22 +104,27 @@ describe('初手の電源要求は通らない（憔悴ゲート）', () => {
     expect(g.requires!()!.met).toBe(false);
   });
 
-  it('3 ターン目以降で消耗が 65 以上なら成功率が解放される', () => {
-    const f = suspectFixture({ fatigue: 55 });
+  it('sus_keep_power は通電中で消耗が増えなくても 3 ターン目・人質ありで解放される', () => {
+    const f = suspectFixture({ fatigue: 30 });
     const keep = f.opt('sus_keep_power');
     const early = keep.chance!()!;
     advanceSuspect(f, 2);
     expect(f.scenario.turn!()).toBe(3);
-    // 55 → +6 → +6 = 67
-    expect(f.st.fatigue).toBe(55 + 2 * NEG_CFG.fatiguePerTurn);
+    expect(f.st.fatigue).toBe(30);
     expect(keep.requires!()!.met).toBe(true);
     expect(keep.chance!()!).toBeGreaterThan(early * 2);
   });
 
-  it('消耗が足りなければ 3 ターン目以降でも閉じたまま', () => {
-    const f = suspectFixture({ fatigue: 30 });
+  it('sus_power_back は停電中でも消耗が 65 未満なら 3 ターン目では閉じたまま、65 到達で開く', () => {
+    const f = suspectFixture({ cutAtStart: true, fatigue: 30 });
     advanceSuspect(f, 2);
-    expect(f.opt('sus_keep_power').requires!()!.met).toBe(false);
+    // 30 + 12 + 12 = 54 < 65
+    expect(f.st.fatigue).toBe(30 + 2 * NEG_CFG.fatiguePerTurnBlackout);
+    expect(f.opt('sus_power_back').requires!()!.met).toBe(false);
+    advanceSuspect(f, 1);
+    // 54 + 12 = 66 >= 65
+    expect(f.st.fatigue).toBe(30 + 3 * NEG_CFG.fatiguePerTurnBlackout);
+    expect(f.opt('sus_power_back').requires!()!.met).toBe(true);
   });
 
   it('電源の約束を取ると、忍耐が半分を切っても SWAT は電気を止めない', () => {
@@ -116,17 +144,32 @@ describe('初手の電源要求は通らない（憔悴ゲート）', () => {
 });
 
 describe('水・食料のジレンマ', () => {
-  it('容疑者モード: 差し入れで消耗が回復すると電源要求のゲートが再び閉じ、居場所が漏れる', () => {
+  it('容疑者モード: 差し入れで一定量（-30・下限15）回復し、電源要求の説得力が下がり居場所が漏れる', () => {
     const f = suspectFixture({ fatigue: 60 });
     advanceSuspect(f, 2);
     expect(f.opt('sus_keep_power').requires!()!.met).toBe(true);
+    const beforeKeepChance = f.opt('sus_keep_power').chance!()!;
     f.opt('sus_supplies').run();
-    expect(f.st.fatigue).toBe(15 + NEG_CFG.fatiguePerTurn);
-    expect(f.st.fatigue).toBeLessThan(NEG_CFG.powerGate.minFatigue);
-    expect(f.opt('sus_keep_power').requires!()!.met).toBe(false);
+    expect(f.st.fatigue).toBe(60 - NEG_CFG.supplyFatigueRecover + NEG_CFG.fatiguePerTurn);
+    // keep_power のゲート自体は開いたままだが、消耗回復により成功率は低下する
+    expect(f.opt('sus_keep_power').requires!()!.met).toBe(true);
+    expect(f.opt('sus_keep_power').chance!()!).toBeLessThan(beforeKeepChance);
     expect(f.st.scouted).toBe(true);
     expect(f.scenario.outcome().leakedIntelRoomIds).toEqual(['living']);
     expect(f.scenario.lastResult()).toBe('compromised');
+
+    // 停電中の sus_power_back は消耗 65 未満に落ちるとゲート自体が再び閉じる
+    const fb = suspectFixture({ cutAtStart: true, fatigue: 45 });
+    advanceSuspect(fb, 2); // 45 + 24 = 69 >= 65
+    expect(fb.opt('sus_power_back').requires!()!.met).toBe(true);
+    fb.opt('sus_supplies').run(); // 69 - 30 + 12 = 51 < 65
+    expect(fb.st.fatigue).toBe(51);
+    expect(fb.opt('sus_power_back').requires!()!.met).toBe(false);
+
+    // 下限 supplyFatigue(15) 未満には下がらない
+    const low = suspectFixture({ fatigue: 30 });
+    low.opt('sus_supplies').run();
+    expect(low.st.fatigue).toBe(15);
   });
 
   it('容疑者モード: 盗聴器を見つけて壊すと漏洩は無効になる', () => {
@@ -141,14 +184,18 @@ describe('水・食料のジレンマ', () => {
     expect(f.st.scouted).toBe(false);
   });
 
-  it('SWAT モード: 差し入れで犯人は回復するが、受け取りで 1 部屋の位置情報を得る', () => {
+  it('SWAT モード: 差し入れで犯人は一定量回復するが、受け取りで 1 部屋の位置情報を得る', () => {
     const f = swatFixture({ fatigue: 70, cutAtStart: true });
+    // 先に Stage 1（共感）へ上げて同段階内で比較する
+    const spy = succeed();
+    f.opt('swat_listen').run(); // fatigue: 70 + 12 = 82, trust: 24
+    spy.mockRestore();
     const before = f.opt('swat_power_trade').chance!()!;
     f.opt('swat_supplies').run();
-    expect(f.st.fatigue).toBe(15 + NEG_CFG.fatiguePerTurnBlackout);
+    expect(f.st.fatigue).toBe(82 - NEG_CFG.supplyFatigueRecover + NEG_CFG.fatiguePerTurnBlackout);
     expect(f.scenario.outcome().leakedIntelRoomIds).toEqual(['living']);
-    // 消耗が下がったので電気と人質の取引は通りにくくなる（信頼は上がっているのに）
-    expect(f.opt('swat_power_trade').chance!()!).toBeLessThan(before + 0.2);
+    // 信頼 +20・緊張 -15 の上昇分が、消耗回復（82 → 64）でほぼ相殺される
+    expect(f.opt('swat_power_trade').chance!()!).toBeLessThan(before + 0.05);
   });
 });
 
@@ -203,10 +250,10 @@ describe('予測（previewAction）と実際の変化は完全に一致する', 
     }
   }
 
-  it('プレビューには自然上昇（通電 +6 / 停電 +12）が合算されている', () => {
+  it('プレビューには自然上昇（通電 0＝非表示 / 停電 +12）が反映される', () => {
     const on = suspectFixture({ fatigue: 40 }).scenario.previewAction!('sus_probe')!;
     const off = suspectFixture({ fatigue: 40, cutAtStart: true }).scenario.previewAction!('sus_probe')!;
-    expect(on.stats.find((x) => x.stat === 'fatigue')!.onSuccessDelta).toBe(NEG_CFG.fatiguePerTurn);
+    expect(on.stats.find((x) => x.stat === 'fatigue')).toBeUndefined();
     expect(off.stats.find((x) => x.stat === 'fatigue')!.onSuccessDelta).toBe(NEG_CFG.fatiguePerTurnBlackout);
   });
 
@@ -215,7 +262,7 @@ describe('予測（previewAction）と実際の変化は完全に一致する', 
     const swat = swatFixture().scenario.previewAction!('swat_cut_power')!;
     expect(swat.stats.find((x) => x.stat === 'fatigue')!.polarity).toBe('good');
     expect(swat.stats.find((x) => x.stat === 'tension')!.polarity).toBe('bad');
-    const sus = suspectFixture().scenario.previewAction!('sus_probe')!;
+    const sus = suspectFixture({ cutAtStart: true }).scenario.previewAction!('sus_probe')!;
     expect(sus.stats.find((x) => x.stat === 'fatigue')!.polarity).toBe('bad');
     // 人質との交換は容疑者にとってトレードオフ
     const trade = suspectFixture().scenario.previewAction!('sus_trade_time')!;
@@ -236,6 +283,7 @@ describe('両モードのパリティ（NegotiationOutcome → ワールド）',
       intel: [] as string[],
       medkits: 0,
       traps: 0,
+      prepBonus: 0,
       breachBlackout: false,
     };
     // SWAT モード: Intel はミニマップ、救急キットは犯人 AI。容疑者モード: Intel は敵 SWAT、救急キットはプレイヤー
@@ -261,6 +309,9 @@ describe('両モードのパリティ（NegotiationOutcome → ワールド）',
       addFortifySlots: (n) => {
         state.traps += n;
       },
+      addPrepBonus: (sec) => {
+        state.prepBonus += sec;
+      },
       setBreachBlackout: (v) => {
         state.breachBlackout = v;
       },
@@ -273,6 +324,7 @@ describe('両モードのパリティ（NegotiationOutcome → ワールド）',
       intel: mode === 'swat' ? minimap : swatHotSpots,
       medkits: mode === 'swat' ? selfAid.count : playerKits,
       traps: state.traps,
+      prepBonus: state.prepBonus,
       breachBlackout: state.breachBlackout,
     });
     return { world, snapshot, power };
@@ -297,7 +349,7 @@ describe('両モードのパリティ（NegotiationOutcome → ワールド）',
     swatWithdrawn: 0,
   });
 
-  it('同じ outcome は両モードで同じワールド状態（停電ロック・疲労・Intel・人質）を作る', () => {
+  it('同じ outcome は両モードで同じワールド状態（停電ロック・疲労・Intel・人質・準備時間）を作る', () => {
     const a = fakeWorld('swat');
     const b = fakeWorld('suspect');
     const ra = applyNegotiationOutcome(sample('swat'), a.world);
@@ -312,6 +364,7 @@ describe('両モードのパリティ（NegotiationOutcome → ワールド）',
       intel: ['living', 'kitchen', 'office'],
       medkits: 1,
       traps: 1,
+      prepBonus: 30,
       // 約束がある間は突入と同時の停電は起きない
       breachBlackout: false,
     });
@@ -376,10 +429,12 @@ describe('両モードのパリティ（NegotiationOutcome → ワールド）',
     expect(b.suspectMedkits).toBe(1);
   });
 
-  it('SWAT モード: 交渉が長引くほど犯人の補強（ドアの罠）が増える', () => {
+  it('SWAT モード: 交渉が長引くほど犯人の補強（ドアの罠・準備秒数）が増える', () => {
     const f = swatFixture();
     const listen = f.opt('swat_listen');
+    const spy = succeed();
     for (let i = 0; i < 4; i++) listen.run();
+    spy.mockRestore();
     const o = f.scenario.outcome();
     expect(o.prepBonusSec).toBe(4 * NEG_CFG.suspectPrepPerTurn);
     expect(o.fortifyBonusSlots).toBe(Math.floor((4 * NEG_CFG.suspectPrepPerTurn) / NEG_CFG.prepSecPerTrap));
@@ -449,5 +504,409 @@ describe('進行度: 鏡合わせのカードは同じレベルで解放され�
     const open = run({});
     expect(open.leakedIntelRoomIds).toEqual(['living']);
     expect(open.breachBlackout).toBe(true);
+  });
+});
+
+describe('SWAT 交渉リワーク: 傾聴減衰・限定情報開示・医療品再試行・説得上限', () => {
+  it('swat_listen: 回数上限なしで繰り返すほど成功率が落ち、失敗時の緊張上昇・信頼低下が重くなる', () => {
+    const f = swatFixture();
+    const listen = f.opt('swat_listen');
+    expect(f.scenario.maxTurns).toBe(7);
+
+    const chances: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      chances.push(listen.chance!()!);
+      const pv = f.scenario.previewAction!('swat_listen')!;
+      const expectedFailT = 14 + i * 4;
+      expect(pv.stats.find((x) => x.stat === 'tension')!.onFailureDelta).toBe(expectedFailT);
+      const before = statsOf(f.scenario);
+      const spy = fail();
+      listen.run();
+      spy.mockRestore();
+      const after = statsOf(f.scenario);
+      expect(after.get('tension')! - before.get('tension')!).toBe(expectedFailT);
+      // trust: 初期 10 → -6 で 4 → -9 で下限 0 クランプ
+      expect(after.get('trust')!).toBe(Math.max(0, before.get('trust')! - (6 + i * 3)));
+      expect(listen.disabledReason()).toBeNull();
+    }
+    expect(chances[1]!).toBeLessThan(chances[0]!);
+    expect(chances[2]!).toBeLessThan(chances[1]!);
+  });
+
+  it('swat_intel: 3部屋以上でも最大 2 部屋のみ開示し、previewAction で乱数を消費しない', () => {
+    const s1 = fakeSuspect('s1');
+    const s2 = fakeSuspect('s2');
+    const s3 = fakeSuspect('s3');
+    const s4 = fakeSuspect('s4');
+    const roomMap: Record<string, string> = { s1: 'r1', s2: 'r2', s3: 'r3', s4: 'r4' };
+    const f = swatFixture({
+      suspects: [s1, s2, s3, s4],
+      roomIdOf: (s) => roomMap[s.id] ?? null,
+      roomName: (s) => roomMap[s.id] ?? 'Unknown',
+    });
+
+    const randSpy = vi.spyOn(Math, 'random').mockReturnValue(0);
+    f.scenario.previewAction!('swat_intel');
+    expect(randSpy).not.toHaveBeenCalled();
+
+    f.opt('swat_intel').run();
+    randSpy.mockRestore();
+    expect(f.scenario.outcome().leakedIntelRoomIds).toHaveLength(2);
+    expect(f.opt('swat_intel').disabledReason()).not.toBeNull();
+
+    // 2 部屋しか無い場合は 1 部屋のみ（既漏洩部屋を避けて未確認部屋を優先）
+    const f2 = swatFixture({
+      suspects: [s1, s2],
+      roomIdOf: (s) => roomMap[s.id] ?? null,
+      roomName: (s) => roomMap[s.id] ?? 'Unknown',
+    });
+    f2.opt('swat_supplies').run(); // active()[0] = s1 ('r1') が漏洩済みになる
+    const spy2 = succeed();
+    f2.opt('swat_intel').run(); // 未漏洩の 'r2' が 1 部屋だけ選ばれる
+    spy2.mockRestore();
+    expect(f2.scenario.outcome().leakedIntelRoomIds.sort()).toEqual(['r1', 'r2']);
+  });
+
+  it('swat_medical_trade: 失敗しても再試行でき、Stage 1 かつ低緊張なら確定（chance=null）になる', () => {
+    const f = swatFixture();
+    const med = f.opt('swat_medical_trade');
+    // 初期 trust=10（Stage 0）では高確率だが確定ではない
+    expect(med.chance!()).not.toBeNull();
+
+    const spyFail = fail();
+    med.run();
+    spyFail.mockRestore();
+    expect(f.scenario.outcome().suspectMedkits).toBe(0);
+    expect(f.hostages).toHaveLength(2);
+    // 失敗しても封印されない
+    expect(med.disabledReason()).toBeNull();
+
+    // 傾聴成功で trust=24 >= 15（Stage 1）かつ tension=45 < 65 にすると確定（null）になる
+    const spyOk = succeed();
+    f.opt('swat_listen').run();
+    spyOk.mockRestore();
+    expect(med.chance!()).toBeNull();
+
+    med.run();
+    expect(f.scenario.outcome().suspectMedkits).toBe(1);
+    expect(f.hostages).toHaveLength(1);
+    expect(med.disabledReason()).not.toBeNull();
+  });
+
+  it('swat_persuade & swat_ultimatum: 説得は失敗時 +25/-15 の重罰かつ成功 2 名上限、最後通告は autoSkip', () => {
+    const s1 = fakeSuspect('s1', 30);
+    const s2 = fakeSuspect('s2', 35);
+    const s3 = fakeSuspect('s3', 40);
+    let surrenderedState: Record<string, boolean> = {};
+    for (const s of [s1, s2, s3]) {
+      s.forceSurrender = () => {
+        surrenderedState[s.id] = true;
+        (s as { state: string }).state = 'SURRENDER';
+        return true;
+      };
+    }
+    const f = swatFixture({ suspects: [s1, s2, s3] });
+    // Stage 3 まで上げる（差し入れ +20、傾聴 +14+11 = 55）
+    f.opt('swat_supplies').run();
+    const spyOk = succeed();
+    f.opt('swat_listen').run();
+    f.opt('swat_listen').run();
+    spyOk.mockRestore();
+
+    // 失敗すると tension +25, trust -15（Stage 3 → Stage 2 へ転落）
+    const beforeFail = statsOf(f.scenario);
+    const spyFail = fail();
+    f.opt('swat_persuade').run();
+    spyFail.mockRestore();
+    const afterFail = statsOf(f.scenario);
+    expect(afterFail.get('tension')! - beforeFail.get('tension')!).toBe(25);
+    expect(afterFail.get('trust')! - beforeFail.get('trust')!).toBe(-15);
+
+    // 2 名投降させると 3 名目が残っていても上限で無効化される
+    const spyOk2 = succeed();
+    f.opt('swat_persuade').run();
+    f.opt('swat_persuade').run();
+    spyOk2.mockRestore();
+    expect(f.scenario.outcome().surrenderedSuspectIds).toEqual(['s1', 's2']);
+    expect(f.opt('swat_persuade').disabledReason()).not.toBeNull();
+
+    // swat_ultimatum は autoSkip=true のため pickAutoOption に選ばれない
+    expect(f.opt('swat_ultimatum').autoSkip?.()).toBe(true);
+    const fAuto = swatFixture();
+    const ultIdx = fAuto.scenario.options.findIndex((o) => o.id === 'swat_ultimatum');
+    for (let r = 0; r < 20; r++) {
+      expect(pickAutoOption(fAuto.scenario, new Set(), () => r / 20)).not.toBe(ultIdx);
+    }
+  });
+});
+
+describe('容疑者交渉リワーク: 3段階プローブ・盗聴再調査・脅迫2回上限', () => {
+  it('sus_probe: 最大 3 段階で深掘りし、失敗時は段階が進まず再試行可、3/3 達成で無効化される', () => {
+    const stages: number[] = [];
+    const f = suspectFixture({
+      swatIntel: {
+        stage1: () => '5名（2班） / 静音進入',
+        stage2: () => '防弾盾 1 / 閃光 4・ガス 3 / C2',
+        stage3: () => 'Red班 → 南ドア / Blue班 → 北ドア',
+      },
+      onProbeStage: (st) => stages.push(st),
+    });
+    expect(f.scenario.maxTurns).toBe(7);
+    const probe = f.opt('sus_probe');
+    expect(probe.label).toContain('1/3');
+
+    // 1回目失敗: patience -12、段階は進まない
+    const p0 = statsOf(f.scenario).get('patience')!;
+    const spyFail = fail();
+    probe.run();
+    spyFail.mockRestore();
+    expect(statsOf(f.scenario).get('patience')).toBe(p0 - 12);
+    expect(stages).toEqual([]);
+    expect(probe.label).toContain('1/3');
+    expect(probe.disabledReason()).toBeNull();
+
+    // 1→2→3 段階連続成功: 忍耐コストは -5, -6, -7
+    const spyOk = succeed();
+    probe.run();
+    expect(stages).toEqual([1]);
+    expect(probe.label).toContain('2/3');
+    const p1 = statsOf(f.scenario).get('patience')!;
+
+    probe.run();
+    expect(stages).toEqual([1, 2]);
+    expect(statsOf(f.scenario).get('patience')).toBe(p1 - 6);
+    expect(probe.label).toContain('3/3');
+    const p2 = statsOf(f.scenario).get('patience')!;
+
+    probe.run();
+    spyOk.mockRestore();
+    expect(stages).toEqual([1, 2, 3]);
+    expect(statsOf(f.scenario).get('patience')).toBe(p2 - 7);
+    expect(probe.disabledReason()).not.toBeNull();
+
+    const planValues = f.scenario.plan!.items().map((it) => it.value);
+    expect(planValues).toContain('5名（2班） / 静音進入');
+    expect(planValues).toContain('防弾盾 1 / 閃光 4・ガス 3 / C2');
+    expect(planValues).toContain('Red班 → 南ドア / Blue班 → 北ドア');
+  });
+
+  it('sus_sweep: 未受取および 40% スローフォン非投下時は無効、見落とし時は再調査でき、発見時は忍耐ペナ 0・士気 +8', () => {
+    // 1. 初期状態では調べる対象がないため無効
+    const fNoPhone = suspectFixture({ allies: [fakeSuspect('a1', 50)] });
+    expect(fNoPhone.opt('sus_sweep').disabledReason()).not.toBeNull();
+
+    // T1(成功率0.90)・T2(成功率0.65)は成功しつつ、T2 後のスローフォン抽選（0.60 未満で投下）だけ外す（0.62）
+    const spyNoDeliver = vi.spyOn(Math, 'random').mockReturnValue(0.62);
+    fNoPhone.opt('sus_stall').run();
+    fNoPhone.opt('sus_stall').run();
+    spyNoDeliver.mockRestore();
+    // 非投下なので scouted にならず、sus_sweep も誤って有効化されない
+    expect(fNoPhone.st.scouted).toBe(false);
+    expect(fNoPhone.opt('sus_sweep').disabledReason()).not.toBeNull();
+
+    // 2. スローフォンが投下された場合（差し入れ未受取でも有効化＋即時 markScouted）
+    const ally = fakeSuspect('a1', 50);
+    const fPhone = suspectFixture({ allies: [ally] });
+    const spyDeliver = succeed();
+    fPhone.opt('sus_stall').run();
+    fPhone.opt('sus_stall').run(); // T2 終了時にスローフォン着弾
+    spyDeliver.mockRestore();
+    expect(fPhone.st.scouted).toBe(true);
+    expect(fPhone.opt('sus_sweep').disabledReason()).toBeNull();
+
+    // 見落とし（失敗）: patience -6、無効化されず次ターンも再調査可能
+    const patBeforeMiss = statsOf(fPhone.scenario).get('patience')!;
+    const moraleBeforeMiss = ally.morale.value;
+    const spyMiss = fail();
+    fPhone.opt('sus_sweep').run();
+    spyMiss.mockRestore();
+    expect(statsOf(fPhone.scenario).get('patience')).toBe(patBeforeMiss - 6);
+    expect(ally.morale.value).toBe(moraleBeforeMiss);
+    expect(fPhone.st.scouted).toBe(true);
+    expect(fPhone.opt('sus_sweep').disabledReason()).toBeNull();
+
+    // 再調査で発見（成功）: 忍耐ペナルティ 0、仲間士気 +8、偵察クリア、調査済みで無効化
+    const patBeforeFind = statsOf(fPhone.scenario).get('patience')!;
+    const spyFind = succeed();
+    fPhone.opt('sus_sweep').run();
+    spyFind.mockRestore();
+    expect(statsOf(fPhone.scenario).get('patience')).toBe(patBeforeFind);
+    expect(ally.morale.value).toBe(moraleBeforeMiss + 8);
+    expect(fPhone.st.scouted).toBe(false);
+    expect(fPhone.scenario.outcome().leakedIntelRoomIds).toEqual([]);
+    expect(fPhone.opt('sus_sweep').disabledReason()).not.toBeNull();
+  });
+
+  it('sus_threaten: 成功率が底上げされ、SWAT 人数に余裕があっても最大 2 回で打ち止めになる', () => {
+    const f = suspectFixture({ swatCount: 6, hostages: 4 });
+    const threaten = f.opt('sus_threaten');
+    // 1回目: 0.42 + 4 * 0.06 = 0.66
+    expect(threaten.chance!()!).toBeCloseTo(0.66, 5);
+    const spy = succeed();
+    threaten.run();
+    // 2回目: 0.66 - 0.08 = 0.58
+    expect(threaten.disabledReason()).toBeNull();
+    expect(threaten.chance!()!).toBeCloseTo(0.58, 5);
+    threaten.run();
+    spy.mockRestore();
+
+    // SWAT は 6 → 4 名（> 3 名）だが、試行回数上限 2 回により無効化される
+    expect(f.st.withdrawn).toBe(2);
+    expect(threaten.disabledReason()).not.toBeNull();
+  });
+});
+
+describe('SwatTeam: predictEntryPortals・getGearSummary・人質退避後の突入方針', () => {
+  const TEST_DOOR_CFG: DoorConfig = {
+    peekAngle: 25,
+    thickness: 0.05,
+    height: 2.18,
+    frameThickness: 0.055,
+    frameDepth: 0.3,
+    casingWidth: 0.075,
+    casingDepth: 0.018,
+    handleHeight: 0.98,
+    segmentLength: 0.1,
+    swingSpeed: 90,
+    knobSpeedMultiplier: 2.5,
+    knobZone: 0.35,
+    interactRange: 1.8,
+    wheelStepThreshold: 100,
+    noise: { slowRadius: 4, fastRadius: 9 },
+    breach: { speedMultiplier: 6, noiseRadius: 18, effectRadius: 5 },
+  };
+
+  function makeTwoDoorSwatHarness(count: number, hostages: { alive: boolean; evacuated?: boolean }[]) {
+    const bus = createGameEventBus();
+    const doorSouth = new Door({ id: 'door_south', x: 0, z: 5, yaw: 0, width: 1.2, maxAngle: 90, locked: false }, TEST_DOOR_CFG, 2.8, bus);
+    const doorNorth = new Door({ id: 'door_north', x: 0, z: -5, yaw: 0, width: 1.2, maxAngle: 90, locked: false }, TEST_DOOR_CFG, 2.8, bus);
+    const wall = (minX: number, maxX: number, minZ: number, maxZ: number): Collider => ({
+      kind: 'wall',
+      aabb: { min: { x: minX, y: 0, z: minZ }, max: { x: maxX, y: 3, z: maxZ } },
+    });
+    const colliders: Collider[] = [
+      wall(-5.2, -0.65, 4.9, 5.1),
+      wall(0.65, 5.2, 4.9, 5.1),
+      wall(-5.2, -0.65, -5.1, -4.9),
+      wall(0.65, 5.2, -5.1, -4.9),
+      wall(-5.1, -4.9, -5.1, 5.1),
+      wall(4.9, 5.1, -5.1, 5.1),
+      ...doorSouth.colliders,
+      ...doorNorth.colliders,
+    ];
+    const rooms: RoomDef[] = [
+      { id: 'foyer', name: '玄関', x: 0, z: 2.5, width: 10, depth: 5, floorY: 0 },
+      { id: 'back_hall', name: '勝手口', x: 0, z: -2.5, width: 10, depth: 5, floorY: 0 },
+    ];
+    const playerPos = new THREE.Vector3(0, 0, 2.5);
+    const player = {
+      position: playerPos,
+      alive: true,
+      isCrouching: false,
+      yawRad: 0,
+      hp: 100,
+      getEyePosition: (out = new THREE.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
+      getBodyBounds: () => ({
+        min: { x: playerPos.x - 0.3, y: playerPos.y, z: playerPos.z - 0.3 },
+        max: { x: playerPos.x + 0.3, y: playerPos.y + 1.75, z: playerPos.z + 0.3 },
+      }),
+      takeDamage: vi.fn(() => 100),
+    };
+    const spawns = [
+      { x: -1.2, y: 0, z: 7.5 },
+      { x: 1.2, y: 0, z: 7.5 },
+      { x: -1.2, y: 0, z: 8.6 },
+      { x: 1.2, y: 0, z: 8.6 },
+    ].slice(0, count);
+    const civBodies = hostages.map((h) => ({
+      alive: h.alive,
+      evacuated: h.evacuated,
+      body: { chestPos: () => ({ x: 0, y: 1.2, z: 0 }), px: 0, pz: 0, footY: 0 } as never,
+    }));
+    const deps: SwatTeamDeps = {
+      spawns,
+      count,
+      player,
+      colliders,
+      bus,
+      weapons: { addTarget: vi.fn(), removeTarget: vi.fn() } as unknown as WeaponSystem,
+      doors: { doors: [doorSouth, doorNorth] } as unknown as DoorSystem,
+      bounds: { width: 28, depth: 28 },
+      stairs: [],
+      rooms,
+      windows: [],
+      flashbang: { gravity: 9.8, throwFrom: vi.fn() } as unknown as Flashbang,
+      tearGas: { gravity: 9.8, throwFrom: vi.fn() },
+      gear: { flashbang: 4, gas: 3 },
+      subtitle: { show: vi.fn() } as unknown as Subtitle,
+      civilians: () => civBodies,
+    };
+    const team = new SwatTeam(deps);
+    const cleanup = () => {
+      team.dispose();
+      doorSouth.dispose();
+      doorNorth.dispose();
+    };
+    return { team, playerPos, civBodies, cleanup };
+  }
+
+  it('predictEntryPortals は状態を汚さず、beginAssault の実際の割当ドア・方角と完全一致する', () => {
+    const hostages = [{ alive: true, evacuated: false }];
+    const { team, civBodies, cleanup } = makeTwoDoorSwatHarness(4, hostages);
+    try {
+      const gear = team.getGearSummary();
+      expect(gear).toMatchObject({
+        officers: 4,
+        cellCount: 2,
+        entryStyle: 'stealth',
+        shields: 1,
+        flashbangs: 4,
+        tearGas: 3,
+        hasC2: true,
+      });
+
+      // 人質が全員解放（evacuated=true）されると突入方針が dynamic に切り替わる
+      civBodies[0]!.evacuated = true;
+      expect(team.getEntryStyle()).toBe('dynamic');
+
+      const predicted = team.predictEntryPortals();
+      expect(team.hasStarted).toBe(false);
+      expect(team.entryPhase).toBe('idle');
+      expect(team.hunters.every((h) => h.state === 'staging')).toBe(true);
+      expect(predicted.map((p) => p.doorId)).toEqual(['door_south', 'door_north']);
+      expect(predicted[0]!.cells).toEqual(['Red']);
+      expect(predicted[0]!.dirJa).toBe('南ドア');
+      expect(predicted[1]!.cells).toEqual(['Blue']);
+      expect(predicted[1]!.dirJa).toBe('北ドア');
+
+      team.beginAssault();
+      const actualByCell = new Map<string, string>();
+      for (const h of team.hunters) {
+        actualByCell.set(h.cellName, h.assignedPortal!.id);
+      }
+      expect(actualByCell.get('Red')).toBe(predicted[0]!.doorId);
+      expect(actualByCell.get('Blue')).toBe(predicted[1]!.doorId);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('seedIntelRooms 設定時は準備中にプレイヤーが別室へ移動しても予測突入口と実突入口が一致する', () => {
+    const { team, playerPos, cleanup } = makeTwoDoorSwatHarness(3, [{ alive: true, evacuated: false }]);
+    try {
+      // 3名（1班 Red）は通常スポーンに近い南ドアを選ぶが、北側の勝手口が漏洩すると北ドアを狙う
+      team.seedIntelRooms(['back_hall']);
+      const beforeMove = team.predictEntryPortals();
+      expect(beforeMove).toHaveLength(1);
+      expect(beforeMove[0]!.doorId).toBe('door_north');
+
+      // 準備中にプレイヤーが南の玄関へ移動しても、予測・実突入ともに漏洩部屋（勝手口→北ドア）で一致する
+      playerPos.set(0, 0, 4.0);
+      expect(team.predictEntryPortals()[0]!.doorId).toBe('door_north');
+      team.beginAssault();
+      expect(team.hunters[0]!.assignedPortal!.id).toBe('door_north');
+    } finally {
+      cleanup();
+    }
   });
 });

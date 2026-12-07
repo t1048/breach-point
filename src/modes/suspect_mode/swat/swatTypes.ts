@@ -249,6 +249,7 @@ export interface ShieldBody {
   readonly alive: boolean;
   readonly body: HumanoidBody;
   readonly shieldedBy?: string | null;
+  readonly evacuated?: boolean;
 }
 
 export interface SwatSpawn {

@@ -65,6 +65,28 @@ export interface SwatEntryHost {
   throwEntryUtility(by: SwatHunter, target: Vec3, fuse: number): EntryUtility;
 }
 
+export interface PredictedSwatEntry {
+  /** 外周ドア ID（Door.id） */
+  doorId: string;
+  /** ドア中心座標（ミニマップ・ウェイポイント表示用。ドア未検出時は outside） */
+  doorX: number;
+  doorZ: number;
+  /** 屋外側スタック基準座標 */
+  outside: Vec3;
+  /** 屋内側進入座標 */
+  inside: Vec3;
+  /** 敷居高さ（ミニマップ階層フィルタ用） */
+  sillY: number;
+  /** 方角ラベル（日本語: '北ドア' / '南ドア' / '東ドア' / '西ドア'） */
+  dirJa: string;
+  /** 方角ラベル（英語: 'north door' / 'south door' / 'east door' / 'west door'） */
+  dirEn: string;
+  /** 突入先の室内部屋名（RoomDef.name 原文。未特定時は null） */
+  roomName: string | null;
+  /** この突入口に割り当てられる班名一覧（例: ['Red'], ['Red', 'Blue']） */
+  cells: string[];
+}
+
 export class SwatEntryCoordinator {
   private entryCache: EntryPortal[] | null = null;
   private routeClock = 0;
@@ -81,6 +103,20 @@ export class SwatEntryCoordinator {
 
   get clock(): number {
     return this.routeClock;
+  }
+
+  get phase(): 'idle' | 'stacking' | 'countdown' | 'entered' {
+    return this.entryPhase;
+  }
+
+  private computeMapCenter(): Vec3 {
+    return this.host.rooms.length > 0
+      ? {
+          x: this.host.rooms.reduce((s, r) => s + r.x, 0) / this.host.rooms.length,
+          y: 0,
+          z: this.host.rooms.reduce((s, r) => s + r.z, 0) / this.host.rooms.length,
+        }
+      : { x: 0, y: 0, z: 0 };
   }
 
   tickClock(dt: number): void {
@@ -148,6 +184,88 @@ export class SwatEntryCoordinator {
       this.entryCache = listExteriorEntries(this.host.d.rooms, this.host.d.doors.doors);
     }
     return this.entryCache;
+  }
+
+  /**
+   * beginAssault() と同一の到達判定・班割り当てロジックで、各班が狙う外周突入口を予測する（状態を変更しない純粋メソッド）。
+   */
+  predictEntryPortals(intelOverride?: BreachIntel | null): PredictedSwatEntry[] {
+    const mapCenter = this.computeMapCenter();
+    const toEntry = (portal: EntryPortal, members: readonly SwatHunter[]): PredictedSwatEntry => {
+      const door = this.host.doorById(portal.id);
+      const dir = describePortalDirection(portal.outside, mapCenter);
+      const room = this.host.indoorRoomAt(portal.inside.x, portal.inside.z, portal.sillY);
+      const cells: string[] = [];
+      const sorted = [...members].sort((a, b) => a.cellIndex - b.cellIndex);
+      for (const m of sorted) {
+        if (!cells.includes(m.cellName)) cells.push(m.cellName);
+      }
+      return {
+        doorId: portal.id,
+        doorX: door ? door.centerX : portal.outside.x,
+        doorZ: door ? door.centerZ : portal.outside.z,
+        outside: { ...portal.outside },
+        inside: { ...portal.inside },
+        sillY: portal.sillY,
+        dirJa: dir.ja,
+        dirEn: dir.en,
+        roomName: room ? room.name : null,
+        cells,
+      };
+    };
+
+    if (this.entryGroups.length > 0) {
+      return this.entryGroups.map((g) => toEntry(g.portal, g.members));
+    }
+
+    const living = this.host.hunters.filter((h) => h.alive);
+    const anchor = living[0];
+    if (!anchor || isIndoorPoint(this.host.d.rooms, anchor.body.px, anchor.body.pz, anchor.body.footY)) {
+      return [];
+    }
+
+    let reachable = filterReachableExteriorEntries(
+      this.portals(),
+      { x: anchor.body.px, y: anchor.body.footY, z: anchor.body.pz },
+      this.host.d.colliders,
+      this.host.d.bounds,
+    );
+    const intel = intelOverride !== undefined ? intelOverride : this.host.breachIntel;
+    if (intel) {
+      const dist = (p: EntryPortal): number =>
+        Math.hypot(p.inside.x - intel.x, p.inside.z - intel.z) + 3 * Math.abs(p.sillY - intel.y);
+      reachable = reachable
+        .map((p, i) => ({ p, i, d: dist(p) }))
+        .sort((a, b) => a.d - b.d || a.i - b.i)
+        .map((e) => e.p);
+    }
+    if (reachable.length === 0) return [];
+
+    const cellGroups = new Map<number, SwatHunter[]>();
+    for (const h of living) {
+      let grp = cellGroups.get(h.cellIndex);
+      if (!grp) {
+        grp = [];
+        cellGroups.set(h.cellIndex, grp);
+      }
+      grp.push(h);
+    }
+    const orderedCells = [...cellGroups.entries()].sort((a, b) => a[0] - b[0]);
+    const assignedPortals = assignCellPortals(orderedCells.length, reachable);
+
+    const byPortal = new Map<string, { portal: EntryPortal; members: SwatHunter[] }>();
+    orderedCells.forEach(([, members], idx) => {
+      const portal = assignedPortals[idx];
+      if (!portal) return;
+      let bucket = byPortal.get(portal.id);
+      if (!bucket) {
+        bucket = { portal, members: [] };
+        byPortal.set(portal.id, bucket);
+      }
+      for (const m of members) bucket.members.push(m);
+    });
+
+    return [...byPortal.values()].map(({ portal, members }) => toEntry(portal, members));
   }
 
   beginAssault(): void {
@@ -303,7 +421,7 @@ export class SwatEntryCoordinator {
 
   private hasLivingCivilians(): boolean {
     for (const c of this.host.d.civilians()) {
-      if (c.alive) return true;
+      if (c.alive && !c.evacuated) return true;
     }
     return false;
   }
@@ -333,13 +451,7 @@ export class SwatEntryCoordinator {
         }
         list.push(h);
       }
-      const mapCenter: Vec3 = this.host.rooms.length > 0
-        ? {
-            x: this.host.rooms.reduce((s, r) => s + r.x, 0) / this.host.rooms.length,
-            y: 0,
-            z: this.host.rooms.reduce((s, r) => s + r.z, 0) / this.host.rooms.length,
-          }
-        : { x: 0, y: 0, z: 0 };
+      const mapCenter = this.computeMapCenter();
       for (const [cellIdx, members] of cellMap) {
         if (this.reportedStackCells.has(cellIdx)) continue;
         if (members.every((m) => m.stackReady)) {

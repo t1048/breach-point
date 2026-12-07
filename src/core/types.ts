@@ -1963,6 +1963,8 @@ export interface SiegeNegotiationConfig {
   fatiguePerTurn: number;
   /** 1 ターンごとの消耗の自然上昇（停電中: 空調が止まって急速に悪化） */
   fatiguePerTurnBlackout: number;
+  /** 水・食料の差し入れによる消耗の回復量（下限は siege.supplyFatigue を維持） */
+  supplyFatigueRecover: number;
   /** 電源の要求（電源落とすな / 電気を戻せ）の説得力の条件 */
   powerGate: {
     /** この交渉ターン以降（1 始まり） */
@@ -1992,6 +1994,12 @@ export interface SiegeNegotiationConfig {
   suspectPrepPerTurn: number;
   /** SWAT モード: 犯人側の準備この秒数ごとにドアのブービートラップが 1 つ増える */
   prepSecPerTrap: number;
+  /** SWAT モード: 犯人側の準備この秒数ごとに追加のドア施錠が 1 つ増える */
+  prepSecPerLock: number;
+  /** SWAT モード: 犯人側の準備 1 秒あたりの待ち伏せ倍率加算 */
+  prepAmbushPerSec: number;
+  /** SWAT モード: 交渉準備による待ち伏せ倍率加算の上限 */
+  prepAmbushMaxAdd: number;
 }
 
 // ======================================================================

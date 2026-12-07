@@ -23,7 +23,7 @@ import { PlayerDoorWork } from './player/PlayerDoorWork';
 import { WarningCall } from './player/WarningCall';
 import { SwatModeEntities } from './modes/swat_mode/SwatModeEntities';
 import { Hud } from './ui/Hud';
-import { Minimap, type FloorPlanAllyState } from './ui/Minimap';
+import { Minimap, type FloorPlanAllyState, type FloorPlanWaypoint } from './ui/Minimap';
 import { BriefingScreen } from './ui/BriefingScreen';
 import { NegotiationPhase } from './ui/NegotiationPhase';
 import { SquadTour } from './ui/SquadTour';
@@ -55,6 +55,7 @@ import { HostageThreat } from './modes/swat_mode/HostageThreat';
 import { stageThreatOf } from './core/DataLoader';
 import { DoorTrapSystem, rigCount, type BlastVictim } from './world/DoorTraps';
 import { SquadSystem, scaleInventory, type Cell } from './modes/swat_mode/Squad';
+import { listExteriorEntries } from './modes/swat_mode/SwatSquadTactics';
 import { SwatTeam } from './modes/suspect_mode/SwatTeam';
 import { applyMissionRoster, indoorFloorArea } from './rules/MissionRoster';
 import {
@@ -214,8 +215,12 @@ export class App {
   /** 交渉の結果（どちらのモードでも同じ形。startMission で applyNegotiationOutcome がワールドへ反映） */
   private negotiationOutcome: (() => NegotiationOutcome) | null = null;
   private negotiationApplied = false;
-  /** SWAT モード: 交渉が長引いて犯人が追加で仕掛けたドアの罠 */
+  /** SWAT モード: 交渉が長引いて犯人が追加で仕掛けたドアの罠と施錠・準備秒数 */
   private extraDoorTraps = 0;
+  private extraDoorLocks = 0;
+  private prepBonusSec = 0;
+  /** 容疑者モード: 交渉の「探りを入れる」で到達した段階（0..3） */
+  private swatProbeStage: 0 | 1 | 2 | 3 = 0;
   /** ステージ規模による脅威（待ち伏せ・不意の接敵・罠の数） */
   private readonly stageThreat: StageThreat;
   /** SWAT モード: 交渉で犯人に渡った救急キット */
@@ -703,6 +708,7 @@ export class App {
         (report, failed) => this.endMission(failed, report),
         // 突入開始の瞬間に、仲間の容疑者へ消耗による士気ペナルティを 1 回だけ適用する
         () => this.applySiegeMorale(),
+        () => (this.swatTeam && !this.swatTeam.hasStarted && this.swatProbeStage >= 3 ? this.swatTeam.describeProbeStage3(true) : null),
       );
       const sm = this.suspectMission;
       this.allyDirector = new SuspectAllyDirector({
@@ -808,6 +814,14 @@ export class App {
             team.getEntryStyle() === 'stealth'
               ? t('静かに忍び込む構え', 'planning a quiet entry')
               : t('一気に突入する構え', 'planning a dynamic entry'),
+          swatIntel: {
+            stage1: () => team.describeProbeStage1(),
+            stage2: () => team.describeProbeStage2(),
+            stage3: () => team.describeProbeStage3(false),
+          },
+          onProbeStage: (stage) => {
+            this.swatProbeStage = stage;
+          },
           powerCutFatigue: () => this.siegeCfg.powerCutFatigue,
           unlockedCards: getSuspectUnlocks().negotiationCards,
           power: this.negotiationPower(),
@@ -930,7 +944,11 @@ export class App {
         : this.squad
           ? () => this.squad!.getMinimapAllies()
           : undefined,
-      suspect || !this.squad ? undefined : () => this.squad!.getMinimapWaypoints(),
+      suspect
+        ? () => this.suspectMinimapEntryWaypoints()
+        : this.squad
+          ? () => this.squad!.getMinimapWaypoints()
+          : undefined,
       suspect ? undefined : () => this.minimapContacts(),
       suspect ? undefined : () => this.minimapPulses(),
       suspect ? () => this.suspectMinimapHostages() : () => this.minimapVisibleEnemies(),
@@ -1584,6 +1602,9 @@ export class App {
     this.negotiationApplied = true;
     const outcome = this.negotiationOutcome();
     applyOutcomeToWorld(outcome, this.negotiationWorld());
+    if (this.mode === 'suspect' && outcome.broken) {
+      this.swatTeam?.setEntryStyleOverride('dynamic');
+    }
   }
 
   private negotiationWorld(): NegotiationWorld {
@@ -1635,6 +1656,11 @@ export class App {
       },
       addFortifySlots: (n) => {
         if (!suspect) this.extraDoorTraps += n;
+      },
+      addPrepBonus: (sec) => {
+        if (suspect) return;
+        this.prepBonusSec += sec;
+        this.extraDoorLocks = Math.floor(this.prepBonusSec / this.siegeCfg.negotiation.prepSecPerLock);
       },
       setBreachBlackout: (v) => {
         this.breachBlackout = v;
@@ -1929,11 +1955,35 @@ export class App {
       this.power.setUtility(false, 'breach');
       this.suspectAlert.add('breach', 0.8);
     }
+    if (this.swatEntities) {
+      const nCfg = this.siegeCfg.negotiation;
+      const prepMul = 1 + Math.min(nCfg.prepAmbushMaxAdd, this.prepBonusSec * nCfg.prepAmbushPerSec);
+      this.swatEntities.ambushChanceMul = this.stageThreat.ambushChanceMul * prepMul;
+    }
+    const p = this.player.position;
+    if (this.extraDoorLocks > 0) {
+      this.lockExtraDoors(this.extraDoorLocks, p);
+    }
     // 交渉が長引いた分、犯人は罠を増やしている
     // 大きい建物ほど仕掛ける扉の候補が多い（規模の追加枠も警戒度・基礎確率で抽選）
     const n = rigCount(this.squadCfg.doorTrap, this.negotiationBaseline, Math.random, this.stageThreat.trapBonus) + this.extraDoorTraps;
-    const p = this.player.position;
     this.doorTraps.rig(n, { x: p.x, y: p.y, z: p.z });
+  }
+
+  /** 交渉が長引いた分、外周ドアとプレイヤー開始位置近傍を除く室内ドアを追加施錠する。 */
+  private lockExtraDoors(count: number, start: Vec3): void {
+    const exteriorIds = new Set(listExteriorEntries(this.rooms, this.doors.doors).map((e) => e.id));
+    const minDist = this.squadCfg.doorTrap.minStartDist;
+    const cand = this.doors.doors.filter((d) => {
+      if (d.locked || d.angle > 1 || d.targetAngle > 1) return false;
+      if (exteriorIds.has(d.id)) return false;
+      return Math.hypot(d.centerX - start.x, d.centerZ - start.z) >= minDist || Math.abs(d.sillY - start.y) > 1.2;
+    });
+    for (let i = 0; i < count && cand.length > 0; i++) {
+      const idx = Math.min(cand.length - 1, Math.floor(Math.random() * cand.length));
+      const door = cand.splice(idx, 1)[0]!;
+      door.locked = true;
+    }
   }
 
   /** SWAT 側（プレイヤー + 生存隊員）の位置。ドアトラップの起爆判定・人質救出の到達判定に使う。 */
@@ -2106,6 +2156,19 @@ export class App {
       out.push({ x: h.body.px, y: h.body.footY, z: h.body.pz, kind: 'civilian' });
     }
     return out;
+  }
+
+  /** 容疑者モード: 「探りを入れる」3 段階目達成後、SWAT の予測突入口をミニマップに表示する（突入完了前まで） */
+  private suspectMinimapEntryWaypoints(): FloorPlanWaypoint[] {
+    const team = this.swatTeam;
+    if (!team || this.swatProbeStage < 3 || team.entryPhase === 'entered') return [];
+    return team.predictEntryPortals().map((e) => ({
+      x: e.doorX,
+      z: e.doorZ,
+      y: e.sillY,
+      color: '#ff6b6b',
+      label: t(`突入口 (${e.cells.join('/')})`, `Entry (${e.cells.join('/')})`),
+    }));
   }
 
   private minimapVisibleEnemies(): { x: number; y: number; z: number; alpha: number; kind: 'threat' | 'civilian' | 'unarmed' }[] {

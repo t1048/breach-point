@@ -1986,8 +1986,9 @@ export const DEFAULT_SIEGE: SiegeConfig = {
   },
   ai: { spreadMulPerNorm: 0.3, reactionAddSecAt100: 0.27, moralePenaltyAt100: 20 },
   negotiation: {
-    fatiguePerTurn: 6,
+    fatiguePerTurn: 0,
     fatiguePerTurnBlackout: 12,
+    supplyFatigueRecover: 30,
     powerGate: { minTurn: 3, minFatigue: 65, minHostages: 1, penaltyMul: 0.25, patiencePenalty: 15 },
     powerLockSec: 90,
     swatBreachCutChance: 0.5,
@@ -1995,8 +1996,11 @@ export const DEFAULT_SIEGE: SiegeConfig = {
     swatThrowPhoneChance: 0.6,
     painkillerFatigue: 8,
     suspectSelfAid: { belowHp: 50, quietSec: 4 },
-    suspectPrepPerTurn: 10,
-    prepSecPerTrap: 40,
+    suspectPrepPerTurn: 15,
+    prepSecPerTrap: 30,
+    prepSecPerLock: 30,
+    prepAmbushPerSec: 0.005,
+    prepAmbushMaxAdd: 0.5,
   },
   standoff: { enabled: true, shyRetreatM: 2.5, shyHoldSec: 6 },
 };
@@ -2059,6 +2063,7 @@ export function validateSiege(raw: unknown, source = 'siege'): SiegeConfig {
   const negotiation: SiegeNegotiationConfig = {
     fatiguePerTurn: r.numOr(no, 'fatiguePerTurn', 'negotiation', dn.fatiguePerTurn, 0, 50),
     fatiguePerTurnBlackout: r.numOr(no, 'fatiguePerTurnBlackout', 'negotiation', dn.fatiguePerTurnBlackout, 0, 50),
+    supplyFatigueRecover: r.numOr(no, 'supplyFatigueRecover', 'negotiation', dn.supplyFatigueRecover, 0, 100),
     powerGate: {
       minTurn,
       minFatigue: r.numOr(go, 'minFatigue', 'negotiation.powerGate', dn.powerGate.minFatigue, 0, 100),
@@ -2080,6 +2085,9 @@ export function validateSiege(raw: unknown, source = 'siege'): SiegeConfig {
     })(),
     suspectPrepPerTurn: r.numOr(no, 'suspectPrepPerTurn', 'negotiation', dn.suspectPrepPerTurn, 0, 120),
     prepSecPerTrap: r.numOr(no, 'prepSecPerTrap', 'negotiation', dn.prepSecPerTrap, 1, 600),
+    prepSecPerLock: r.numOr(no, 'prepSecPerLock', 'negotiation', dn.prepSecPerLock, 1, 600),
+    prepAmbushPerSec: r.numOr(no, 'prepAmbushPerSec', 'negotiation', dn.prepAmbushPerSec, 0, 0.1),
+    prepAmbushMaxAdd: r.numOr(no, 'prepAmbushMaxAdd', 'negotiation', dn.prepAmbushMaxAdd, 0, 5),
   };
   if (negotiation.fatiguePerTurnBlackout < negotiation.fatiguePerTurn) {
     r.fail('negotiation.fatiguePerTurnBlackout', 'fatiguePerTurnBlackout は fatiguePerTurn 以上である必要があります');

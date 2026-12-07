@@ -1,10 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PowerGrid } from '../../src/rules/Power';
 import { BCSM_SKIP_MUL, BCSM_STEPS, bcsmStage } from '../../src/modes/PreAssaultNegotiation';
 import { findPanelPlacement } from '../../src/world/BreakerPanel';
 import type { Collider } from '../../src/world/WorldBuilder';
 import type { RoomDef } from '../../src/core/types';
 import { NEG_CFG, suspectFixture, swatFixture } from './helpers/negotiationFixtures';
+
+afterEach(() => vi.restoreAllMocks());
 
 describe('PowerGrid: 外部の供給 × 配電盤', () => {
   it('両方が入っているときだけ通電し、変化したときだけ通知する', () => {
@@ -56,7 +58,9 @@ describe('SWAT 交渉: 行動変化の階段（BCSM）', () => {
     const release = opt('swat_release');
     expect(release.requires?.()?.met).toBe(false);
     const skipped = release.chance!()!;
+    const spy = vi.spyOn(Math, 'random').mockReturnValue(0);
     for (let i = 0; i < 3; i++) opt('swat_listen').run();
+    spy.mockRestore();
     expect(scenario.ladder!().index).toBeGreaterThanOrEqual(2);
     expect(release.requires?.()?.met).toBe(true);
     expect(release.chance!()!).toBeGreaterThan(skipped / BCSM_SKIP_MUL - 0.3);
@@ -67,8 +71,10 @@ describe('SWAT 交渉: 行動変化の階段（BCSM）', () => {
     const { scenario } = swatFixture();
     const gain = () => scenario.previewAction!('swat_listen')!.stats.find((x) => x.stat === 'trust')!.onSuccessDelta;
     const first = gain();
+    const spy = vi.spyOn(Math, 'random').mockReturnValue(0);
     scenario.options.find((o) => o.id === 'swat_listen')!.run();
     scenario.options.find((o) => o.id === 'swat_listen')!.run();
+    spy.mockRestore();
     expect(gain()).toBeLessThan(first);
   });
 });

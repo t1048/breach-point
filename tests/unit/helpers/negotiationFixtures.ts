@@ -59,6 +59,13 @@ export interface SuspectFixtureOpts {
   allies?: EnemySuspect[];
   cfg?: SiegeNegotiationConfig;
   prep?: number;
+  swatCount?: number;
+  swatIntel?: {
+    stage1(): string;
+    stage2(): string;
+    stage3(): string;
+  };
+  onProbeStage?: (stage: 1 | 2 | 3) => void;
   unlocked?: Partial<Record<SuspectNegotiationCardId, boolean>>;
 }
 
@@ -66,6 +73,7 @@ export function suspectFixture(o: SuspectFixtureOpts = {}) {
   const power = powerCtl();
   if (o.cutAtStart) power.cutUtility();
   const hostages = fakeHostages(o.hostages ?? 2);
+  const initialSwat = o.swatCount ?? 5;
   const st = { fatigue: o.fatigue ?? 55, prep: o.prep ?? 60, medkits: 0, scouted: false, broken: false, withdrawn: 0 };
   const scenario = buildSuspectNegotiation({
     cfg: o.cfg ?? NEG_CFG,
@@ -86,7 +94,7 @@ export function suspectFixture(o: SuspectFixtureOpts = {}) {
       st.withdrawn++;
       return true;
     },
-    swatCount: () => 5 - st.withdrawn,
+    swatCount: () => initialSwat - st.withdrawn,
     allies: () => o.allies ?? [],
     fatigue: () => st.fatigue,
     setFatigue: (v) => {
@@ -103,6 +111,8 @@ export function suspectFixture(o: SuspectFixtureOpts = {}) {
       st.scouted = false;
     },
     leakRoomIds: () => ['living'],
+    swatIntel: o.swatIntel,
+    onProbeStage: o.onProbeStage,
     unlockedCards: o.unlocked,
     power,
   });
@@ -118,6 +128,8 @@ export interface SwatFixtureOpts {
   cfg?: SiegeNegotiationConfig;
   unlocked?: Partial<Record<SwatNegotiationCardId, boolean>>;
   autoCutPower?: boolean;
+  roomName?: (s: EnemySuspect) => string;
+  roomIdOf?: (s: EnemySuspect) => string | null;
 }
 
 export function swatFixture(o: SwatFixtureOpts = {}) {
@@ -137,8 +149,8 @@ export function swatFixture(o: SwatFixtureOpts = {}) {
       st.executed.push(c.id);
       hostages.splice(hostages.indexOf(c), 1);
     },
-    roomName: () => 'Living',
-    roomIdOf: () => 'living',
+    roomName: (s) => (o.roomName ? o.roomName(s as EnemySuspect) : 'Living'),
+    roomIdOf: (s) => (o.roomIdOf ? o.roomIdOf(s as EnemySuspect) : 'living'),
     fatigue: () => st.fatigue,
     setFatigue: (v) => {
       st.fatigue = Math.max(0, Math.min(100, v));
