@@ -20,6 +20,7 @@ import {
 import type { RoomDef, SquadOrder, Vec3 } from '../../../core/types';
 import { hasThrowLineOfSight } from '../../../weapons/Flashbang';
 import type { Door } from '../../../world/Door';
+import { isOnTrapSide } from '../../../world/DoorTraps';
 import type { Collider } from '../../../world/WorldBuilder';
 import { blockedAt, pathSegmentClear, type XZ } from '../../../ai/shared/SquadRoute';
 import { hasFloorSupport, legacyZeroFallbackOf } from '../../../world/Walk';
@@ -810,10 +811,11 @@ export function updateStackingPhase(ctx: SquadContext, ally: AllyUnit, dt: numbe
   }
   // ミラー確認中の隊員はスタック位置で静止してドア下を確認する（終わるまで他の動作をしない）
   if (ally.mirrorLeft > 0 && tickMirror(ctx, ally, dt)) return;
-  // ドアチェック（施錠・トラップ）/ 確認済みトラップの解除 / キーピック解錠: 先頭の隊員がドア際でしゃがんで作業する
+  // ドアチェック（施錠・トラップ）/ キーピック解錠 / 確認済みトラップの解除: 先頭の隊員がドア際でしゃがんで作業する
+  // 施錠ドアの反対側からトラップ解除する場合は、先にキーピック解錠を終えてからワイヤーを切断する
   if (ally.checkLeft > 0 && tickCheck(ctx, ally, dt)) return;
-  if ((ally.disarmLeft > 0 || ally.disarmStarted) && tickDisarm(ctx, ally, dt)) return;
   if ((ally.lockpickLeft > 0 || ally.lockpickStarted) && runLockpick(ctx, ally, dt)) return;
+  if ((ally.disarmLeft > 0 || ally.disarmStarted) && tickDisarm(ctx, ally, dt)) return;
   // door_prep への遷移はグループ単位（updatePortalGroups）。個人のタイムアウトで先走らない
   const g = ctx.portalGroups.get(portal.id);
   ally.stackWaitTimer = g?.waitT ?? 0;
@@ -824,7 +826,7 @@ export function updateStackingPhase(ctx: SquadContext, ally: AllyUnit, dt: numbe
 function runLockpick(ctx: SquadContext, ally: AllyUnit, dt: number): boolean {
   const door = ally.door ?? ally.entryPortal?.door ?? null;
   if (door && door.locked && !ally.lockpickStarted && door.reinforced) {
-    ally.lockpickLeft = (ally.lockpickLeft > 0 ? ally.lockpickLeft : 3.0) * 1.8;
+    ally.lockpickLeft = Math.max(ally.lockpickLeft, 3.0 * 1.8);
   }
   const wasLocked = door?.locked ?? false;
   const busy = tickLockpick(ctx, ally, dt);
@@ -880,6 +882,7 @@ export function updateDoorPrepPhase(ctx: SquadContext, ally: AllyUnit, dt: numbe
     }
 
     // ブービートラップ: 確認済み（またはその場で気付いた）なら解除してから開ける。未発見のまま開けると起爆する
+    // 施錠ドアの反対側からは扉を開けられないため、先にキーピック解錠してからワイヤーを切断する
     const usesC2 = ctx.c2Allowed && (ally.order === 'c2Clear' || (ally.order === 'breachClear' && (door.locked || door.reinforced)));
     if (
       isDoorLead &&
@@ -889,9 +892,18 @@ export function updateDoorPrepPhase(ctx: SquadContext, ally: AllyUnit, dt: numbe
       door.angle < ctx.cfg.doorOpenAngle
     ) {
       if (!ctx.traps.isDiscovered(door.id)) rollTrapSpot(ctx, ally, door);
-      if (ctx.traps.isDiscovered(door.id) && tickDisarm(ctx, ally, dt)) return;
-    } else if (!isDoorLead && ctx.traps?.isRigged(door.id) && ctx.traps.isDiscovered(door.id) && door.angle < ctx.cfg.doorOpenAngle) {
-      ally.progress = t('トラップ解除を援護中', 'Covering Disarm');
+      if (ctx.traps.isDiscovered(door.id)) {
+        const sameSide = isOnTrapSide(ctx.traps, door, body.px, body.pz);
+        if (door.locked && !sameSide && runLockpick(ctx, ally, dt)) return;
+        if (tickDisarm(ctx, ally, dt)) return;
+      }
+    } else if (!isDoorLead && !usesC2 && ctx.traps?.isRigged(door.id) && ctx.traps.isDiscovered(door.id) && door.angle < ctx.cfg.doorOpenAngle) {
+      const sameSide = isOnTrapSide(ctx.traps, door, body.px, body.pz);
+      ally.progress =
+        door.locked && !sameSide
+          ? t('キーピック解錠を援護中', 'Covering Lockpick')
+          : t('トラップ解除を援護中', 'Covering Disarm');
+      return;
     }
 
     // C2 爆破ブリーチ（C2 解放済みかつ c2Clear 指示、または施錠・補強ドアへの breachClear）

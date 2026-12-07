@@ -753,10 +753,24 @@ export class CommandMenu {
       );
       add('prep', 'check', t('ドアチェック（施錠・トラップ確認）', 'Check Door (Lock & Trap)'), true);
       if (ctx.door.locked) {
-        add('prep', 'lockpick', t('キーピック解錠（静かに解錠・約3秒）', 'Lockpick Door (Quiet, ~3s)'), true);
+        add(
+          'prep',
+          'lockpick',
+          ctx.door.reinforced
+            ? t('キーピック解錠（補強ドア・静かに解錠・約5秒）', 'Lockpick Door (Reinforced, Quiet, ~5s)')
+            : t('キーピック解錠（静かに解錠・約3秒）', 'Lockpick Door (Quiet, ~3s)'),
+          true,
+        );
       }
       if (this.gearProvider?.trapKnown(ctx.door.id)) {
-        add('prep', 'disarm', t('トラップ解除（扉を少し開いてワイヤー切断）', 'Disarm Trap (Crack Door & Cut Wire)'), true);
+        add(
+          'prep',
+          'disarm',
+          ctx.door.locked
+            ? t('トラップ解除（解錠後に扉を少し開いてワイヤー切断）', 'Disarm Trap (Lockpick, then Cut Wire)')
+            : t('トラップ解除（扉を少し開いてワイヤー切断）', 'Disarm Trap (Crack Door & Cut Wire)'),
+          true,
+        );
       }
       add(
         'prep',

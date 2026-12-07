@@ -4,7 +4,7 @@ import { PlayerDoorWork } from '../../src/player/PlayerDoorWork';
 import type { InteractProvider } from '../../src/player/Interaction';
 
 const CHECK = { durationSec: 1.7, detectChance: 0.9, spotChance: 0.35 };
-const TRAP = { disarmSec: 5, failChance: 0.12 } as never;
+const TRAP = { disarmSec: 5, failChance: 0 } as never;
 
 function setup(opts: { rigged?: boolean; rolls?: number[]; aimed?: () => unknown } = {}) {
   const el = () => ({ style: {} as Record<string, string>, append: vi.fn(), appendChild: vi.fn(), remove: vi.fn(), textContent: '' });
@@ -111,15 +111,30 @@ describe('PlayerDoorWork（プレイヤー自身のドアチェック・罠解�
     expect(s.traps.discover).not.toHaveBeenCalled();
   });
 
-  it('発見済みの罠は F 長押しで解除でき、失敗すると起爆する', () => {
-    const ok = setup({ rolls: [0.9] });
+  it('発見済みの罠は F 長押しで 100% 解除できる（failChance=0 なら rand=0 でも起爆しない）', () => {
+    const ok = setup({ rolls: [0] });
     ok.traps.discover();
     ok.hold(0.25 + 5 + 0.01);
     expect(ok.traps.disarm).toHaveBeenCalledWith('d1');
-    const bad = setup({ rolls: [0.01] });
-    bad.traps.discover();
-    bad.hold(0.25 + 5 + 0.01);
-    expect(bad.traps.detonate).toHaveBeenCalledWith('d1');
+    expect(ok.traps.detonate).not.toHaveBeenCalled();
+  });
+
+  it('施錠（補強）ドア＋発見済みの罠（反対側）: 魔法で解錠せず、先にキーピック解錠してから罠を解除する', () => {
+    const s = setup({ rolls: [0] });
+    s.door.locked = true;
+    (s.door as { reinforced?: boolean; setReinforced?: (v: boolean) => void }).reinforced = true;
+    (s.door as { setReinforced?: (v: boolean) => void }).setReinforced = vi.fn();
+    s.traps.discover();
+    // 1 回目の F 長押し: 補強ドアのキーピック（3 * 1.8 = 5.4s）。途中でドアは開かない
+    s.hold(0.25 + 5.4 + 0.01);
+    expect(s.door.locked).toBe(false);
+    expect((s.door as { reinforced?: boolean }).reinforced).toBe(false);
+    expect(s.door.angle).toBe(0);
+    expect(s.traps.disarm).not.toHaveBeenCalled();
+    // 2 回目の F 長押し: 解錠済みなので扉を 12° 開いてワイヤー切断
+    s.hold(0.25 + 5 + 0.01);
+    expect(s.door.angle).toBe(12);
+    expect(s.traps.disarm).toHaveBeenCalledWith('d1');
   });
 
   it('罠の解除を途中で離しても何も起きない', () => {

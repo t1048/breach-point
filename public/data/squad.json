@@ -34,7 +34,7 @@
   "gasWaitSec": 4.5,
   "entryContact": { "unscoutedReactionSec": 0.55, "unscoutedSpreadMul": 2.2, "unscoutedShots": 3, "scoutedSpreadMul": 0.6, "scoutedShots": 3, "intelPosToleranceM": 2.5, "playerSightRangeM": 30 },
   "doorCheck": { "durationSec": 1.7, "spotChance": 0.35 },
-  "doorTrap": { "maxCount": 2, "baseChance": 0.55, "alertBonusAt": 40, "alertBonus": 1, "minStartDist": 7, "disarmSec": 5, "failChance": 0.12, "blastRadius": 4.2, "blastDamage": 85, "triggerDist": 3 },
+  "doorTrap": { "maxCount": 2, "baseChance": 0.55, "alertBonusAt": 40, "alertBonus": 1, "minStartDist": 7, "disarmSec": 5, "failChance": 0, "blastRadius": 4.2, "blastDamage": 85, "triggerDist": 3 },
   "hint": "右クリック: 部隊指揮 / Z: 段階コマンド(スタック→チェック→オープン&クリア) / 4: オプティワンド / X: 集合 / T: チーム切替 / Tab: 突入モード切替",
   "orderLabels": {
     "follow": "追従",

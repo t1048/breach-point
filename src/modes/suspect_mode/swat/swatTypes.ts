@@ -142,7 +142,7 @@ export const TRAP_SPOT_CHANCE = 0.35;
 export const TRAP_SPOT_CHANCE_WARY = 0.65;
 export const DISARM_SEC_MIN = 7;
 export const DISARM_SEC_MAX = 12;
-export const DISARM_FAIL_CHANCE = 0.15;
+export const DISARM_FAIL_CHANCE = 0;
 
 export const HOSTAGE_COVER_DEG = 65;
 

@@ -109,14 +109,13 @@ describe('Z の段階（実機）', () => {
 
   it('チェックなしでも先頭が気付くことがある（spotChance）。気付けば解除してから開ける', () => {
     const { h, door, aim } = setup({ trapped: true });
-    h.squad.rand = () => 0.1; // 気付く → 解除の失敗判定 0.1 < failChance(0.12) は起爆するので、解除用に後で切り替える
+    h.squad.rand = () => 0.1; // spotChance 内で気付く（解除は 100% 成功）
     let blasts = 0;
     h.bus.on('doorTrapDetonated', () => blasts++);
     aim();
     h.issueOrder('clear', { door });
     h.step(1.5);
     expect(h.traps!.isDiscovered(door.id)).toBe(true);
-    h.squad.rand = () => 0.99;
     h.step(14);
     expect(blasts).toBe(0);
     expect(h.traps!.disarmed).toBe(1);
@@ -130,6 +129,29 @@ describe('Z の段階（実機）', () => {
     expect(h.squad.doorChecks.get(door.id)).toMatchObject({ trapFound: false, locked: true, trapUnknown: true });
     expect(h.squad.quickOrderHint(1)).toContain('強行突入');
     expect(h.squad.quickOrderHint(1)).toContain('罠未確認');
+  });
+
+  it('施錠（補強）ドア＋発見済みの罠: 隊員は魔法で解錠せず、先にキーピック解錠してから罠を解除する', () => {
+    const { h, door, aim } = setup({ trapped: true, locked: true });
+    door.setReinforced(true);
+    h.traps!.discover(door.id);
+    let blasts = 0;
+    h.bus.on('doorTrapDetonated', () => blasts++);
+    aim();
+    expect(h.issueOrder('disarm', { door })).toBe(true);
+    // 2 秒後: まだ補強ドアをキーピック中なので施錠・補強のまま＆扉も閉じたまま
+    h.step(2);
+    expect(door.locked).toBe(true);
+    expect(door.reinforced).toBe(true);
+    expect(door.angle).toBe(0);
+    expect(h.traps!.isRigged(door.id)).toBe(true);
+    // さらに進めると解錠→ワイヤー切断が完了し、起爆せずに 100% 解除される
+    h.step(16);
+    expect(door.locked).toBe(false);
+    expect(door.reinforced).toBe(false);
+    expect(h.traps!.isRigged(door.id)).toBe(false);
+    expect(h.traps!.disarmed).toBe(1);
+    expect(blasts).toBe(0);
   });
 
   it('C2 爆破突入は未発見の罠に関係なく、罠ごと吹き飛ばして起爆させない', () => {

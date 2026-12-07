@@ -13,7 +13,7 @@ import type { DoorTrapConfig, Vec3 } from '../core/types';
 import type { InputManager } from '../core/InputManager';
 import type { Subtitle } from '../ui/Subtitle';
 import type { Door, DoorSystem } from '../world/Door';
-import { SAFE_DISARM_PEEK_DEG, trapSlackDeg, type DoorTrapSystem } from '../world/DoorTraps';
+import { SAFE_DISARM_PEEK_DEG, isOnTrapSide, trapSlackDeg, type DoorTrapSystem } from '../world/DoorTraps';
 import type { Interaction } from './Interaction';
 import type { PlayerController } from './PlayerController';
 
@@ -76,6 +76,7 @@ export class PlayerDoorWork {
   private done = false;
   /** 現在ワイヤー切断解除中のドア（安全ピーク角度まで開いている間も解決を維持する） */
   private disarmingDoor: Door | null = null;
+  private disarmOpenedDoor = false;
   private planting: { door: Door; side: number; sec: number } | null = null;
   private readonly planted: PlantedC2[] = [];
   private readonly blasts: { mesh: THREE.Mesh; t: number }[] = [];
@@ -106,7 +107,14 @@ export class PlayerDoorWork {
         }
         if (!this.done && sec < TAP_SEC) {
           if (this.d.traps.isDiscovered(door.id)) {
-            this.d.subtitle.show(t('罠あり！ F 長押しで解除してください', 'Trap! Hold F to disarm'), 1.8);
+            if (door.locked && !this.onTrapSide(door)) {
+              this.d.subtitle.show(
+                t('施錠中＋罠あり！ 先に F 長押しでキーピック解錠してください', 'Locked & trapped! Hold F to lockpick first'),
+                1.8,
+              );
+            } else {
+              this.d.subtitle.show(t('罠あり！ F 長押しで解除してください', 'Trap! Hold F to disarm'), 1.8);
+            }
           } else if (!door.locked) {
             door.toggle(true, this.d.player.position.x, this.d.player.position.z);
           }
@@ -133,11 +141,17 @@ export class PlayerDoorWork {
     return this.d.allowC2 !== false;
   }
 
+  private onTrapSide(door: Door): boolean {
+    return isOnTrapSide(this.d.traps, door, this.d.player.position.x, this.d.player.position.z);
+  }
+
   private cancelDisarm(door: Door): void {
+    const opened = this.disarmOpenedDoor;
     this.disarmingDoor = null;
+    this.disarmOpenedDoor = false;
     if (this.d.traps.isDisarming?.(door.id)) {
       this.d.traps.endDisarm?.(door.id);
-      if (door.angle > 0.5 || door.targetAngle > 0.5) {
+      if (opened && (door.angle > 0.5 || door.targetAngle > 0.5)) {
         door.command?.(0, false, this.d.player.position.x, this.d.player.position.z);
       }
     }
@@ -169,6 +183,29 @@ export class PlayerDoorWork {
     const c2Hint = this.c2Allowed ? t(' / B C2', ' / B C2') : '';
     const reinforcedTag = door.reinforced ? t(' [補強済]', ' [Reinforced]') : '';
     if (this.d.traps.isDiscovered(door.id)) {
+      const sameSide = this.onTrapSide(door);
+      if (door.locked && !sameSide) {
+        return this.c2Allowed
+          ? t(
+              `罠あり・施錠！${reinforcedTag} F 長押し: 先にキーピック解錠（その後ワイヤー切断） / B: C2 で吹き飛ばす`,
+              `Trap & Locked!${reinforcedTag} Hold F: Lockpick first (then cut wire) / B: Blow with C2`,
+            )
+          : t(
+              `罠あり・施錠！${reinforcedTag} F 長押し: 先にキーピック解錠（その後ワイヤー切断）`,
+              `Trap & Locked!${reinforcedTag} Hold F: Lockpick first (then cut wire)`,
+            );
+      }
+      if (sameSide) {
+        return this.c2Allowed
+          ? t(
+              `罠あり！${reinforcedTag} F 長押し: ワイヤーを切断 / B: C2 で吹き飛ばす`,
+              `Trap!${reinforcedTag} Hold F: Cut tripwire / B: Blow with C2`,
+            )
+          : t(
+              `罠あり！${reinforcedTag} F 長押し: ワイヤーを切断`,
+              `Trap!${reinforcedTag} Hold F: Cut tripwire`,
+            );
+      }
       return this.c2Allowed
         ? t(
             `罠あり！${reinforcedTag} F 長押し: 扉を少し開いてワイヤー切断 / B: C2 で吹き飛ばす`,
@@ -194,20 +231,31 @@ export class PlayerDoorWork {
   private hold(door: Door, sec: number): void {
     if (sec < TAP_SEC || this.done) return;
     const work = sec - TAP_SEC;
-    if (this.d.traps.isDiscovered(door.id)) {
+    const trapFound = this.d.traps.isDiscovered(door.id);
+    const sameSide = trapFound && this.onTrapSide(door);
+    // 発見済みの罠: 未施錠または罠と同じ面ならそのまま解除。施錠された反対側からは先にキーピック解錠が必要
+    if (trapFound && (!door.locked || sameSide)) {
       if (this.disarmingDoor !== door) {
         this.disarmingDoor = door;
+        this.disarmOpenedDoor = false;
         this.d.traps.beginDisarm?.(door.id);
-        if (door.locked) door.locked = false;
-        door.command?.(SAFE_DISARM_PEEK_DEG, false, this.d.player.position.x, this.d.player.position.z);
+        if (!sameSide && door.angle < SAFE_DISARM_PEEK_DEG - 1 && door.targetAngle < SAFE_DISARM_PEEK_DEG - 1) {
+          this.disarmOpenedDoor = door.command?.(SAFE_DISARM_PEEK_DEG, false, this.d.player.position.x, this.d.player.position.z) !== false;
+        }
       }
       const need = this.d.trap.disarmSec;
       this.workKind = 'disarm';
-      this.showGauge(t('扉を少し開いてワイヤーを切断中...', 'Cracking door & cutting tripwire...'), work / need);
+      this.showGauge(
+        sameSide
+          ? t('ワイヤーを切断中...', 'Cutting tripwire...')
+          : t('扉を少し開いてワイヤーを切断中...', 'Cracking door & cutting tripwire...'),
+        work / need,
+      );
       if (work < need) return;
       this.done = true;
       this.disarmingDoor = null;
-      if (this.rand() < this.d.trap.failChance) {
+      this.disarmOpenedDoor = false;
+      if (this.d.trap.failChance > 0 && this.rand() < this.d.trap.failChance) {
         this.d.traps.endDisarm?.(door.id);
         this.d.subtitle.show(t('しまった、起爆した！', 'Damn, it blew!'), 1.6);
         this.d.traps.detonate(door.id);
@@ -217,7 +265,7 @@ export class PlayerDoorWork {
       }
       return;
     }
-    // 施錠ドア（罠は未発見）: キーピックで静かに解錠（補強ドアは ×1.8）
+    // 施錠ドア（罠は未発見、または反対側から罠解除前の解錠）: キーピックで静かに解錠（補強ドアは ×1.8）
     if (door.locked) {
       const need = (this.d.lockpickSec ?? 3.0) * (door.reinforced ? 1.8 : 1);
       this.workKind = 'lockpick';
@@ -234,7 +282,12 @@ export class PlayerDoorWork {
         door.setReinforced?.(false);
         door.reinforced = false;
       }
-      this.d.subtitle.show(t('キーピックで解錠した', 'Door lockpicked'), 2.0);
+      this.d.subtitle.show(
+        trapFound
+          ? t('キーピックで解錠した — 続けて F 長押しで罠を解除', 'Door lockpicked — Hold F to disarm trap')
+          : t('キーピックで解錠した', 'Door lockpicked'),
+        2.0,
+      );
     }
   }
 

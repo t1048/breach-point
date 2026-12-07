@@ -5,7 +5,7 @@ import { DEFAULT_ENTRY_CONTACT } from '../../../core/DataLoader';
 import type { MirrorConfig, RoomDef, Vec3 } from '../../../core/types';
 import { hasLineOfSight } from '../../../weapons/Flashbang';
 import type { Door } from '../../../world/Door';
-import { SAFE_DISARM_PEEK_DEG } from '../../../world/DoorTraps';
+import { SAFE_DISARM_PEEK_DEG, isOnTrapSide } from '../../../world/DoorTraps';
 import type { Collider } from '../../../world/WorldBuilder';
 import { contactCallout } from '../../../player/optiwandGeometry';
 import {
@@ -374,13 +374,20 @@ export function tickLockpick(ctx: SquadContext, ally: AllyUnit, dt: number): boo
 }
 
 /**
- * トラップ解除の進行（先頭の隊員が扉をわずかに開いて隙間のワイヤーを切断する）。作業中は true。
- * 終了時に failChance で失敗（起爆）。成功ならトラップは除去される。
+ * トラップ解除の進行（先頭の隊員がワイヤーを切断する。反対側なら扉をわずかに開いて行う）。作業中は true。
+ * 施錠ドアの反対側からは扉を開けられないため、先にキーピック解錠を済ませている必要がある。
  * 未発見の仕掛けに「気付いた」ときの処理もここ（door_prep から）で共有する。
  */
 export function tickDisarm(ctx: SquadContext, ally: AllyUnit, dt: number): boolean {
   const door = ally.door ?? ally.entryPortal?.door ?? null;
   if (!door || !ctx.traps?.isRigged(door.id)) {
+    ally.disarmLeft = 0;
+    ally.disarmStarted = false;
+    return false;
+  }
+  const sameSide = isOnTrapSide(ctx.traps, door, ally.body.px, ally.body.pz);
+  if (door.locked && !sameSide) {
+    // 施錠されたまま反対側のワイヤーには届かない（魔法で解錠しない）
     ally.disarmLeft = 0;
     ally.disarmStarted = false;
     return false;
@@ -393,19 +400,20 @@ export function tickDisarm(ctx: SquadContext, ally: AllyUnit, dt: number): boole
   }
   if (!ctx.traps.isDisarming?.(door.id)) {
     ctx.traps.beginDisarm?.(door.id);
-    if (door.locked) door.locked = false;
-    if (door.angle < SAFE_DISARM_PEEK_DEG - 1 && door.targetAngle < SAFE_DISARM_PEEK_DEG - 1) {
+    if (!sameSide && door.angle < SAFE_DISARM_PEEK_DEG - 1 && door.targetAngle < SAFE_DISARM_PEEK_DEG - 1) {
       door.command?.(SAFE_DISARM_PEEK_DEG, false, ally.body.px, ally.body.pz);
     }
   }
   ally.disarmLeft = Math.max(0, ally.disarmLeft - dt);
   ally.body.setPose('crouch');
   ally.body.aimAt(door.centerX + door.axisX * door.width * 0.35, door.sillY + 0.95, door.centerZ + door.axisZ * door.width * 0.35, dt, Math.PI * 2 * dt);
-  ally.progress = t('扉を少し開いてワイヤー切断中', 'Cracking Door & Cutting Wire');
+  ally.progress = sameSide
+    ? t('ワイヤー切断中', 'Cutting Wire')
+    : t('扉を少し開いてワイヤー切断中', 'Cracking Door & Cutting Wire');
   if (ally.disarmLeft > 0) return true;
   ally.disarmStarted = false;
   ally.body.setPose('stand');
-  if (roll(ctx) < ctx.cfg.doorTrap.failChance) {
+  if (ctx.cfg.doorTrap.failChance > 0 && roll(ctx) < ctx.cfg.doorTrap.failChance) {
     ctx.traps.endDisarm?.(door.id);
     const [ja, en] = pickRadio(TRAP_FAIL);
     ctx.emitRadio(ally, ja, en);

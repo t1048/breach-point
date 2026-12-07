@@ -44,6 +44,17 @@ export function trapSlackDeg(door: Pick<Door, 'peekAngle'>): number {
   return Math.max(door.peekAngle ?? 0, SAFE_DISARM_MAX_DEG) + 0.5;
 }
 
+/** 指定位置が、このドアに仕掛けられたトラップと同じ面にあるか（同じ面なら扉を開けずに直接解除できる）。 */
+export function isOnTrapSide(
+  traps: Pick<DoorTrapSystem, 'sideOf'> | null | undefined,
+  door: Pick<Door, 'id' | 'centerX' | 'centerZ' | 'normalX' | 'normalZ'>,
+  x: number,
+  z: number,
+): boolean {
+  const side = traps?.sideOf?.(door.id) ?? 0;
+  return side !== 0 && doorSideOf(door, x, z) === side;
+}
+
 /** 爆風: LOS が通る犠牲者に距離減衰ダメージ。返り値は被害を受けた数。 */
 export function applyTrapBlast(
   colliders: readonly Collider[],
@@ -206,6 +217,7 @@ export class DoorTrapSystem {
     const cfg = this.d.cfg;
     const cand = this.d.doors.doors.filter((door) => {
       if (door.angle > 1 || door.targetAngle > 1) return false;
+      if (door.reinforced) return false;
       if (this.traps.has(door.id)) return false;
       return Math.hypot(door.centerX - start.x, door.centerZ - start.z) >= cfg.minStartDist || Math.abs(door.sillY - start.y) > 1.2;
     });

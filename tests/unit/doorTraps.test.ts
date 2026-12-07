@@ -66,11 +66,10 @@ function makeSystem(doors: Door[], opts: { swat?: { x: number; z: number; footY:
 }
 
 describe('squad.json: doorTrap 設定', () => {
-  it('0〜2 個・チェックの確率などが data 駆動', () => {
+  it('0〜2 個・チェックの確率などが data 駆動（解除失敗確率は 0 = 100% 解除）', () => {
     expect(cfg.maxCount).toBe(2);
     expect(cfg.disarmSec).toBeGreaterThanOrEqual(3);
-    expect(cfg.failChance).toBeGreaterThan(0);
-    expect(cfg.failChance).toBeLessThan(0.5);
+    expect(cfg.failChance).toBe(0);
   });
 });
 
@@ -91,13 +90,16 @@ describe('rigCount: 交渉結果に応じた設置数', () => {
 });
 
 describe('DoorTrapSystem', () => {
-  it('rig: 開始位置に近いドアには仕掛けない / 数を超えて仕掛けない', () => {
+  it('rig: 開始位置に近いドアや補強ドアには仕掛けない / 数を超えて仕掛けない', () => {
     const near = mockDoor('near', 1, 0);
     const far1 = mockDoor('far1', 20, 0);
     const far2 = mockDoor('far2', 0, 20);
-    const { sys } = makeSystem([near, far1, far2]);
+    const reinforced = mockDoor('reinf', 15, 15);
+    (reinforced as { reinforced?: boolean }).reinforced = true;
+    const { sys } = makeSystem([near, far1, far2, reinforced]);
     const ids = sys.rig(5, { x: 0, y: 0, z: 0 }, () => 0);
     expect(ids.sort()).toEqual(['far1', 'far2']);
+    expect(sys.isRigged('reinf')).toBe(false);
     expect(sys.isRigged('near')).toBe(false);
     expect(sys.count).toBe(2);
     sys.dispose();

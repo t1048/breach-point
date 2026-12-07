@@ -59,7 +59,7 @@ const FALLBACK_TRAP_CFG: DoorTrapConfig = {
   alertBonus: 1,
   minStartDist: 7,
   disarmSec: 5,
-  failChance: 0.12,
+  failChance: 0,
   blastRadius: 4.2,
   blastDamage: 85,
   triggerDist: 3,

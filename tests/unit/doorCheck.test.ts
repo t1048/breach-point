@@ -251,9 +251,9 @@ describe('ドアチェック（Z #2）: 突入モードと解放状況で確認�
   });
 });
 
-describe('トラップ解除: 数秒かかり、小さな失敗確率で起爆する', () => {
-  it('成功: disarmSec 秒後にトラップが消え、起爆しない', () => {
-    const { ctx, ally, door, traps, detonations } = setup({ trapped: true, rand: 0.99 });
+describe('トラップ解除: 数秒かかり、100% 成功する（施錠ドアの魔法解除は不可）', () => {
+  it('成功: disarmSec 秒後にトラップが消え、rand=0 でも起爆しない（100% 解除）', () => {
+    const { ctx, ally, door, traps, detonations } = setup({ trapped: true, rand: 0 });
     traps.discover(door.id);
     ally.disarmLeft = cfg.doorTrap.disarmSec;
     const sec = runTick((dt) => tickDisarm(ctx, ally, dt));
@@ -264,13 +264,27 @@ describe('トラップ解除: 数秒かかり、小さな失敗確率で起爆�
     expect(ctx.ack).toContain('解除');
   });
 
-  it('失敗（failChance 内の乱数）: 起爆する', () => {
-    const { ctx, ally, door, traps, detonations } = setup({ trapped: true, rand: 0 });
+  it('施錠ドアの反対側: tickDisarm 単体では魔法で解錠せず解除できない', () => {
+    const { ctx, ally, door, traps, commands } = setup({ trapped: true, locked: true, rand: 0 });
+    traps.discover(door.id);
+    ally.disarmLeft = cfg.doorTrap.disarmSec;
+    expect(tickDisarm(ctx, ally, 0.1)).toBe(false);
+    expect(door.locked).toBe(true);
+    expect(commands).toEqual([]);
+    expect(traps.isRigged(door.id)).toBe(true);
+  });
+
+  it('施錠ドアでも罠と同じ面からなら扉を開けずに直接解除できる', () => {
+    const { ctx, ally, door, traps, commands } = setup({ trapped: true, locked: true, rand: 0 });
+    // setup の trap は normalZ=1 側（side=+1）に仕掛けられる想定、ally を仕掛け側に移動
+    const trapSide = traps.sideOf(door.id);
+    ally.body.pz = door.centerZ + door.normalZ * trapSide * 0.8;
     traps.discover(door.id);
     ally.disarmLeft = cfg.doorTrap.disarmSec;
     runTick((dt) => tickDisarm(ctx, ally, dt));
-    expect(detonations).toEqual([door.id]);
     expect(traps.isRigged(door.id)).toBe(false);
+    expect(door.locked).toBe(true);
+    expect(commands).toEqual([]);
   });
 
   it('トラップが無ければ何もしない', () => {

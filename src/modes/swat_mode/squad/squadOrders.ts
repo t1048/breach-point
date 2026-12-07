@@ -31,7 +31,7 @@ import { assignPortalGroup, findRoomAcrossDoor } from './squadEntry';
 import { applyScoutPreAim, doorKnowledge, startCheck, startDisarm, startLockpick, startMirror } from './squadScout';
 import { findNearestActionableId } from './squadClearing';
 import { beginStairOp, stairOpBusy } from './squadStairs';
-import { SAFE_DISARM_PEEK_DEG } from '../../../world/DoorTraps';
+import { SAFE_DISARM_PEEK_DEG, isOnTrapSide } from '../../../world/DoorTraps';
 
 const ORDER_I18N_KEY: Record<SquadOrder, string> = {
   follow: 'follow',
@@ -504,11 +504,16 @@ export function executeOrder(ctx: SquadContext, requested: SquadOrder, orderCtx:
       startCheck(ctx, lead);
       if (alreadyAtDoor) lead.checkStarted = true;
     } else if (order === 'lockpick') {
-      startLockpick(lead);
+      startLockpick(lead, orderCtx.door.reinforced ? 3.0 * 1.8 : 3.0);
       if (alreadyAtDoor) lead.lockpickStarted = true;
     } else {
+      const sameSide = isOnTrapSide(ctx.traps, orderCtx.door, lead.body.px, lead.body.pz);
+      if (orderCtx.door.locked && !sameSide) {
+        startLockpick(lead, orderCtx.door.reinforced ? 3.0 * 1.8 : 3.0);
+        if (alreadyAtDoor) lead.lockpickStarted = true;
+      }
       startDisarm(ctx, lead);
-      if (alreadyAtDoor) lead.disarmStarted = true;
+      if (alreadyAtDoor && (!orderCtx.door.locked || sameSide)) lead.disarmStarted = true;
     }
     const [jaText, enText] = pickRadio(doorAck(order, false));
     ctx.emitRadio(lead, jaText, enText);
