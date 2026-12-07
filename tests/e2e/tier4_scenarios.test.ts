@@ -9,6 +9,7 @@ import { SuspectMission, prepareSuspectMode, type ResultReport } from '../../src
 import { Interaction } from '../../src/player/Interaction';
 import { PepperEffect } from '../../src/player/PepperEffect';
 import { AudioBridge, type AudioBridgeSink } from '../../src/core/AudioBridge';
+import { getSettings, updateSettings } from '../../src/core/Settings';
 import * as ColliderIndex from '../../src/world/ColliderIndex';
 import type { SuspectModeEntities } from '../../src/modes/suspect_mode/SuspectModeEntities';
 import type { PlayerController } from '../../src/player/PlayerController';
@@ -376,51 +377,57 @@ describe('Tier 4 — Real-World Suspect Mode Application Scenarios (8 Scenarios)
     expect(effMod, 'src/player/TearGasEffect.ts must exist in M3').toBeDefined();
     const GasEffCtor = (effMod!.TearGasEffect ?? effMod!.default)!;
 
-    const h = track(
-      createSwatHarness({
-        map: makeSingleRoomMap(),
-        spawns: [{ x: 0, y: 0, z: 3.0 }],
-        count: 1,
-        playerPos: { x: 0, y: 0, z: -1.5 },
-        startAssault: true,
-      }),
-    );
-    const pepper = new PepperEffect(
-      h.player as unknown as PlayerController,
-      h.weapons as unknown as WeaponSystem,
-      h.subtitle,
-      h.dom.canvas,
-    );
-    let exposure = 1.0;
-    const gasEffect = new GasEffCtor(h.player, h.weapons, { exposureAt: () => exposure }, h.subtitle, h.bus);
+    const prevQuality = getSettings().graphicsQuality;
+    updateSettings({ graphicsQuality: 'high' });
+    try {
+      const h = track(
+        createSwatHarness({
+          map: makeSingleRoomMap(),
+          spawns: [{ x: 0, y: 0, z: 3.0 }],
+          count: 1,
+          playerPos: { x: 0, y: 0, z: -1.5 },
+          startAssault: true,
+        }),
+      );
+      const pepper = new PepperEffect(
+        h.player as unknown as PlayerController,
+        h.weapons as unknown as WeaponSystem,
+        h.subtitle,
+        h.dom.canvas,
+      );
+      let exposure = 1.0;
+      const gasEffect = new GasEffCtor(h.player, h.weapons, { exposureAt: () => exposure }, h.subtitle, h.bus);
 
-    // Apply both pepper hit and CS gas exposure simultaneously
-    pepper.hit();
-    pepper.hit();
-    for (let i = 0; i < 40; i++) {
-      h.player.speedMultiplier = 1;
-      h.weapons.extraSpread = 0;
-      pepper.update(0.05);
-      gasEffect.update(0.05);
+      // Apply both pepper hit and CS gas exposure simultaneously
+      pepper.hit();
+      pepper.hit();
+      for (let i = 0; i < 40; i++) {
+        h.player.speedMultiplier = 1;
+        h.weapons.extraSpread = 0;
+        pepper.update(0.05);
+        gasEffect.update(0.05);
+      }
+      expect(h.player.speedMultiplier).toBeLessThan(0.75);
+      expect(h.weapons.extraSpread).toBeGreaterThan(2.0);
+      expect(h.dom.canvas.style.filter).toContain('blur');
+
+      // Leave gas cloud & wait for both pepper and gas to decay cleanly
+      exposure = 0;
+      for (let i = 0; i < 400; i++) {
+        h.player.speedMultiplier = 1;
+        h.weapons.extraSpread = 0;
+        pepper.update(0.05);
+        gasEffect.update(0.05);
+      }
+      expect(h.player.speedMultiplier).toBeCloseTo(1.0, 2);
+      expect(h.weapons.extraSpread).toBeCloseTo(0, 2);
+      expect(SWAT_COMBAT.flinchSec).toBeGreaterThan(0);
+      expect(PRESSURE_RAMP_SEC).toBe(180);
+
+      gasEffect.dispose();
+      pepper.dispose();
+    } finally {
+      updateSettings({ graphicsQuality: prevQuality });
     }
-    expect(h.player.speedMultiplier).toBeLessThan(0.75);
-    expect(h.weapons.extraSpread).toBeGreaterThan(2.0);
-    expect(h.dom.canvas.style.filter).toContain('blur');
-
-    // Leave gas cloud & wait for both pepper and gas to decay cleanly
-    exposure = 0;
-    for (let i = 0; i < 400; i++) {
-      h.player.speedMultiplier = 1;
-      h.weapons.extraSpread = 0;
-      pepper.update(0.05);
-      gasEffect.update(0.05);
-    }
-    expect(h.player.speedMultiplier).toBeCloseTo(1.0, 2);
-    expect(h.weapons.extraSpread).toBeCloseTo(0, 2);
-    expect(SWAT_COMBAT.flinchSec).toBeGreaterThan(0);
-    expect(PRESSURE_RAMP_SEC).toBe(180);
-
-    gasEffect.dispose();
-    pepper.dispose();
   });
 });
