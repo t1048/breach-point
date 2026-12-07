@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { GameEventBus } from '../../core/events';
 import { SuspectState } from '../../core/events';
-import { getLocale, isEn, t } from '../../core/i18n';
+import { getLocale, t } from '../../core/i18n';
 import type { DoorTrapConfig, RoomDef, Vec3, WindowDef } from '../../core/types';
 import type { InputManager } from '../../core/InputManager';
 import type { Interaction } from '../../player/Interaction';
@@ -33,12 +33,20 @@ const UNBOARD_SEC = 1.2;
 const TRAP_SEC = 2.0;
 const WINDOW_REACH = 1.7;
 const ARCH_REACH = 2.0;
-/** 仲間 1 人あたりの準備作業量（/秒）。武器改造 = 16、トラップ 1 個 = 9 */
-const ALLY_WORK_RATE = 1;
-const COST_UPGRADE = 16;
-const COST_TRAP = 9;
+/** 板張り所要時間の補強段階別倍率（Tier 0..3） */
+const BOARD_TIME_MULS = [1.0, 0.85, 0.75, 0.7] as const;
+const COST_UPGRADE = 22;
+const COST_INITIAL_TRAP = 18;
+const COST_RR_AMMO = 20;
+const COST_RR_BARRICADE = 22;
+const COST_RR_TRAP = 20;
+const COST_RR_CHEMLIGHT = 16;
+const RR_COST_STEP = 4;
+const MAX_AMMO_SUPPLIES = 4;
+const MAX_REINFORCE_TIER = 3;
+const MAX_CHEM_SUPPLIES = 2;
 const BASE_TRAPS = 2;
-/** 仲間が準備中に製作するトラップ数の既定値 */
+/** 仲間が準備中に製作するトラップ数の基準値（継続ループ製作上限 = craftedTraps + 2） */
 const BASE_CRAFTED_TRAPS = 2;
 /**
  * trapCfg 未指定時（単体テスト等）の既定値。実ゲームでは App が squad.json の doorTrap を渡し、
@@ -147,7 +155,14 @@ export interface BlastReceiver {
   trapTriggerPositions?(): Iterable<{ x: number; z: number; footY: number }>;
 }
 
-type PrepTask = { kind: 'upgrade' } | { kind: 'trap' };
+export type PrepTaskKind = 'upgrade' | 'ammo' | 'barricade' | 'trap' | 'chemlight';
+
+interface PrepTask {
+  kind: PrepTaskKind;
+  cost: number;
+}
+
+const RR_ORDER: readonly PrepTaskKind[] = ['ammo', 'barricade', 'trap', 'chemlight'];
 
 export interface FortifyDeps {
   windows: readonly WindowDef[];
@@ -172,7 +187,7 @@ export interface FortifyDeps {
   /** 民間人が爆発で死亡した（減点用） */
   onCivilianKilled: (c: SuspectModeHostage) => void;
   /** 建物の規模に応じた持ち込み装備（未指定 = 小さな民家相当の従来値） */
-  loadout?: Pick<SuspectLoadout, 'trapKits' | 'craftedTraps' | 'barricadeHpMul'>;
+  loadout?: Pick<SuspectLoadout, 'trapKits' | 'craftedTraps' | 'barricadeHpMul' | 'allyWorkRateMul'>;
   /** 進行度による補強アンロック（未指定 = 全機能有効で既存テストと完全互換） */
   unlocks?: Partial<FortifyUnlocks>;
   /** 部屋定義（ドアなしアーチ開口の自動検出に使用） */
@@ -181,6 +196,12 @@ export interface FortifyDeps {
   arches?: readonly ArchDef[];
   /** ドアトラップの威力・起爆距離（squad.json の doorTrap。SWAT モードと共通） */
   trapCfg?: DoorTrapConfig;
+  /** 仲間の準備作業速度倍率（ブリーフィング方針変更の追従用。未指定時は loadout.allyWorkRateMul ?? 1） */
+  allyWorkRateMul?: () => number;
+  /** 非常用ケミカルライトを追加するコールバック（未指定時はケミカルライト回収をスキップ） */
+  addChemlights?: (count: number) => void;
+  /** 現在停電中か（true 時は 1 周目からケミカルライト回収が候補に入る。未指定時は 2 周目以降に発動） */
+  isPowerOut?: () => boolean;
 }
 
 /**
@@ -190,7 +211,7 @@ export interface FortifyDeps {
  * - ドアなし開口（アーチ）のバリケード:
  *   - fortify:arch_plank: 板張りバリケード（全員の視線・移動を遮断。SWAT は射撃または蹴りで破壊可能）
  *   - fortify:arch_oneway: 一方通行バリケード（容疑者プレイヤー＆味方は自由に通過可、SWAT は阻止され破壊/ブリーチが必要）
- * - 時間を稼ぐと仲間が武器を改造（全員の武器が強化）し、トラップの部材も増える
+ * - 時間を稼ぐと仲間が武器改造・予備弾装填・補強資材増強・トラップ製作・非常用ライト回収を継続する
  */
 export class Fortify {
   readonly root = new THREE.Group();
@@ -203,16 +224,28 @@ export class Fortify {
   /** ドアトラップ本体（SWAT モードと同じ DoorTrapSystem。見た目・起爆・爆風を共有） */
   private readonly trapSys: DoorTrapSystem;
   private trapKits: number;
-  /** 窓バリケード 1 枚の最大耐久（BARRICADE_HP × 補強材倍率） */
-  private readonly barricadeHp: number;
-  private readonly archFullHp: number;
-  private readonly archOneWayHp: number;
+  /** 窓・アーチバリケードの基本最大耐久（BARRICADE_HP 等 × 持ち込み補強材倍率） */
+  private readonly baseBarricadeHp: number;
+  private readonly baseArchFullHp: number;
+  private readonly baseArchOneWayHp: number;
+  /** 補強段階を反映した現在の最大耐久 */
+  private barricadeHp: number;
+  private archFullHp: number;
+  private archOneWayHp: number;
   private readonly canWindowBarricade: boolean;
   private readonly canDoorTrap: boolean;
   private readonly canArchPlank: boolean;
   private readonly canArchOneWay: boolean;
   private selectedArchMode: ArchBarricadeMode = 'full';
   private readonly tasks: PrepTask[] = [];
+  private readonly maxCraftedTraps: number;
+  private craftedTrapCount = 0;
+  private reinforceTier = 0;
+  private ammoSupplies = 0;
+  private chemSupplies = 0;
+  private chemAddedCount = 0;
+  private rrRound = 0;
+  private rrIndex = 0;
   private work = 0;
   private upgraded = false;
   private receiver: BlastReceiver | null = null;
@@ -259,9 +292,12 @@ export class Fortify {
     });
     this.root.add(this.trapSys.root);
     const hpMul = d.loadout?.barricadeHpMul ?? 1;
-    this.barricadeHp = Math.round(BARRICADE_HP * hpMul);
-    this.archFullHp = Math.round(ARCH_FULL_HP * hpMul);
-    this.archOneWayHp = Math.round(ARCH_ONE_WAY_HP * hpMul);
+    this.baseBarricadeHp = Math.round(BARRICADE_HP * hpMul);
+    this.baseArchFullHp = Math.round(ARCH_FULL_HP * hpMul);
+    this.baseArchOneWayHp = Math.round(ARCH_ONE_WAY_HP * hpMul);
+    this.barricadeHp = this.baseBarricadeHp;
+    this.archFullHp = this.baseArchFullHp;
+    this.archOneWayHp = this.baseArchOneWayHp;
 
     // アーチ開口検出は自身のコライダを colliders へ追加する前に行う
     const archDefs: ArchDef[] = d.arches
@@ -272,11 +308,13 @@ export class Fortify {
     for (let i = 0; i < d.windows.length; i++) this.barricades.push(this.makeBarricade(d.windows[i]!, i));
     for (let i = 0; i < archDefs.length; i++) this.arches.push(this.makeArchBarricade(archDefs[i]!, i));
 
-    // 仲間の準備: 武器改造 → トラップ部材（トラップ解放時のみ製作）
-    this.tasks.push({ kind: 'upgrade' });
-    if (this.canDoorTrap) {
-      const crafted = d.loadout?.craftedTraps ?? BASE_CRAFTED_TRAPS;
-      for (let i = 0; i < crafted; i++) this.tasks.push({ kind: 'trap' });
+    // 初期準備フェーズ: 武器改造(22) → トラップ#1(18、未解放時は予備弾#1へ自動置換)、完了後は継続ラウンドロビンへ移行
+    this.maxCraftedTraps = Math.max(0, (d.loadout?.craftedTraps ?? BASE_CRAFTED_TRAPS) + 2);
+    this.tasks.push({ kind: 'upgrade', cost: COST_UPGRADE });
+    if (this.canDoorTrap && this.maxCraftedTraps > 0) {
+      this.tasks.push({ kind: 'trap', cost: COST_INITIAL_TRAP });
+    } else {
+      this.tasks.push({ kind: 'ammo', cost: COST_INITIAL_TRAP });
     }
 
     this.el.style.cssText =
@@ -305,7 +343,7 @@ export class Fortify {
         },
         onHold: (b, _dt, sec) => {
           if (this.holdDone) return;
-          const need = b.boarded ? UNBOARD_SEC : BOARD_SEC;
+          const need = b.boarded ? UNBOARD_SEC : BOARD_SEC * this.boardTimeMul();
           this.d.showGauge(b.boarded ? t('板を外している...', 'Removing boards...') : t('板を打ち付けている...', 'Boarding up...'), sec / need);
           if (sec >= need) {
             this.holdDone = true;
@@ -379,7 +417,7 @@ export class Fortify {
             if (this.holdDone) return;
             const removing = a.mode !== null;
             const targetMode = this.effectiveArchMode();
-            const need = removing ? UNBOARD_SEC : ARCH_BOARD_SEC;
+            const need = removing ? UNBOARD_SEC : ARCH_BOARD_SEC * this.boardTimeMul();
             const label = removing
               ? t('バリケードを撤去している...', 'Removing barricade...')
               : targetMode === 'one_way'
@@ -414,12 +452,21 @@ export class Fortify {
     }
   }
 
+  private boardTimeMul(): number {
+    return BOARD_TIME_MULS[Math.min(this.reinforceTier, BOARD_TIME_MULS.length - 1)] ?? 0.7;
+  }
+
   attachReceiver(r: BlastReceiver): void {
     this.receiver = r;
   }
 
   get trapsLeft(): number {
     return this.trapKits;
+  }
+
+  /** 現在設置済みのドアトラップ数（旧 API 互換） */
+  get trapCount(): number {
+    return this.trapSys.count;
   }
 
   get boardedCount(): number {
@@ -440,6 +487,31 @@ export class Fortify {
 
   get weaponUpgraded(): boolean {
     return this.upgraded;
+  }
+
+  /** 武器改造完了フラグ（旧 API 互換） */
+  get isUpgraded(): boolean {
+    return this.upgraded;
+  }
+
+  /** バリケード補強資材の到達段階（0..3、1 段階ごとに耐久 +25%・設置時間短縮） */
+  get reinforceLevel(): number {
+    return this.reinforceTier;
+  }
+
+  /** 準備中に装填した追加予備マガジン数（0..4） */
+  get extraAmmoMagazines(): number {
+    return this.ammoSupplies;
+  }
+
+  /** 準備中に回収した追加ケミカルライト本数（0..4） */
+  get extraChemlights(): number {
+    return this.chemAddedCount;
+  }
+
+  /** 現在の窓バリケード最大耐久 */
+  get windowMaxHp(): number {
+    return this.barricadeHp;
   }
 
   isTrapped(doorId: string): boolean {
@@ -1047,33 +1119,186 @@ export class Fortify {
 
   private updatePrep(dt: number): void {
     const allyCount = this.countActiveAllies();
-    if (allyCount === 0) return;
-    const task = this.tasks[0];
-    if (!task) return;
-    this.work += allyCount * ALLY_WORK_RATE * dt;
-    const cost = task.kind === 'upgrade' ? COST_UPGRADE : COST_TRAP;
-    if (this.work < cost) return;
-    this.work -= cost;
-    this.tasks.shift();
-    if (task.kind === 'upgrade') {
-      this.applyUpgrade(this.activeAllies());
-    } else {
-      this.trapKits++;
-      this.d.subtitle.show(
-        t(
-          `仲間「トラップをもう 1 個こしらえた」（部材 ${this.trapKits}）`,
-          `Ally: "Rigged up another trap kit!" (${this.trapKits} kits)`,
-        ),
-        1.6,
-      );
+    const rawMul = this.d.allyWorkRateMul?.() ?? this.d.loadout?.allyWorkRateMul ?? 1;
+    const effectiveRate = allyCount > 0 ? (1 + (allyCount - 1) * 0.55) * Math.max(0.25, rawMul) : 0;
+    if (effectiveRate <= 0) return;
+    if (this.tasks.length === 0) this.enqueueNextRoundRobinTask();
+    if (this.tasks.length === 0) return;
+
+    this.work += effectiveRate * dt;
+    while (this.tasks.length > 0 && this.work >= this.tasks[0]!.cost) {
+      const done = this.tasks.shift()!;
+      this.work -= done.cost;
+      this.completePrepTask(done.kind);
+      if (this.tasks.length === 0) this.enqueueNextRoundRobinTask();
     }
+    if (this.tasks.length === 0) {
+      this.work = 0;
+    }
+  }
+
+  private baseCostForRoundRobin(kind: PrepTaskKind): number {
+    switch (kind) {
+      case 'ammo':
+        return COST_RR_AMMO;
+      case 'barricade':
+        return COST_RR_BARRICADE;
+      case 'trap':
+        return COST_RR_TRAP;
+      case 'chemlight':
+        return COST_RR_CHEMLIGHT;
+      case 'upgrade':
+        return COST_UPGRADE;
+    }
+  }
+
+  private isRoundRobinExhausted(): boolean {
+    const ammoDone = this.ammoSupplies >= MAX_AMMO_SUPPLIES;
+    const canReinforceAny = this.canWindowBarricade || this.canArchPlank || this.canArchOneWay;
+    const barricadeDone = !canReinforceAny || this.reinforceTier >= MAX_REINFORCE_TIER;
+    const trapDone = !this.canDoorTrap || this.craftedTrapCount >= this.maxCraftedTraps;
+    const chemDone = !this.d.addChemlights || this.chemSupplies >= MAX_CHEM_SUPPLIES;
+    return ammoDone && barricadeDone && trapDone && chemDone;
+  }
+
+  private canEnqueueRoundRobinKind(kind: PrepTaskKind, round: number): boolean {
+    switch (kind) {
+      case 'ammo':
+        return this.ammoSupplies < MAX_AMMO_SUPPLIES;
+      case 'barricade':
+        return (
+          (this.canWindowBarricade || this.canArchPlank || this.canArchOneWay) &&
+          this.reinforceTier < MAX_REINFORCE_TIER
+        );
+      case 'trap':
+        return this.canDoorTrap && this.craftedTrapCount < this.maxCraftedTraps;
+      case 'chemlight':
+        if (!this.d.addChemlights || this.chemSupplies >= MAX_CHEM_SUPPLIES) return false;
+        return round >= 1 || (this.d.isPowerOut?.() ?? false);
+      case 'upgrade':
+        return !this.upgraded;
+    }
+  }
+
+  private enqueueNextRoundRobinTask(): void {
+    if (this.tasks.length > 0 || this.isRoundRobinExhausted()) return;
+    for (let guard = 0; guard < 16; guard++) {
+      const kind = RR_ORDER[this.rrIndex]!;
+      const round = this.rrRound;
+      this.rrIndex++;
+      if (this.rrIndex >= RR_ORDER.length) {
+        this.rrIndex = 0;
+        this.rrRound++;
+      }
+      if (this.canEnqueueRoundRobinKind(kind, round)) {
+        const cost = this.baseCostForRoundRobin(kind) + round * RR_COST_STEP;
+        this.tasks.push({ kind, cost });
+        return;
+      }
+      if (this.isRoundRobinExhausted()) return;
+    }
+  }
+
+  private completePrepTask(kind: PrepTaskKind): void {
+    switch (kind) {
+      case 'upgrade':
+        this.applyUpgrade(this.activeAllies());
+        break;
+      case 'ammo':
+        this.applyAmmoSupply(this.activeAllies());
+        break;
+      case 'barricade':
+        this.applyBarricadeReinforce();
+        break;
+      case 'trap':
+        this.craftedTrapCount++;
+        this.trapKits++;
+        this.d.subtitle.show(
+          t(
+            `仲間「トラップをもう 1 個こしらえた」（部材 ${this.trapKits}）`,
+            `Ally: "Rigged up another trap kit!" (${this.trapKits} kits)`,
+          ),
+          1.6,
+        );
+        break;
+      case 'chemlight':
+        this.chemSupplies++;
+        this.chemAddedCount += 2;
+        this.d.addChemlights?.(2);
+        this.d.subtitle.show(
+          t(
+            '仲間「非常用のケミカルライトを回収したぞ」（+2 本）',
+            'Ally: "Found spare emergency chemlights!" (+2 sticks)',
+          ),
+          1.8,
+        );
+        break;
+    }
+  }
+
+  private applyAmmoSupply(allies: readonly Accomplice[]): void {
+    if (this.ammoSupplies >= MAX_AMMO_SUPPLIES) return;
+    this.ammoSupplies++;
+    this.d.weapons.addReserveMagazines?.(1);
+    for (const s of allies) s.supplyAmmo?.();
+    this.d.subtitle.show(
+      t(
+        `仲間「予備の弾倉に弾を詰めておいたぞ！」— 予備マガジン +1（累計 +${this.ammoSupplies}）`,
+        `Ally: "Loaded up extra magazines!" — Spare Magazine +1 (Total +${this.ammoSupplies})`,
+      ),
+      2.0,
+    );
+  }
+
+  private applyBarricadeReinforce(): void {
+    if (this.reinforceTier >= MAX_REINFORCE_TIER) return;
+    this.reinforceTier++;
+    const tierMul = 1 + 0.25 * this.reinforceTier;
+    const prevWinMax = this.barricadeHp;
+    const prevArchFullMax = this.archFullHp;
+    const prevArchOneWayMax = this.archOneWayHp;
+    this.barricadeHp = Math.round(this.baseBarricadeHp * tierMul);
+    this.archFullHp = Math.round(this.baseArchFullHp * tierMul);
+    this.archOneWayHp = Math.round(this.baseArchOneWayHp * tierMul);
+
+    const winDelta = this.barricadeHp - prevWinMax;
+    for (const b of this.barricades) {
+      if (!b.boarded) continue;
+      b.hp = Math.min(this.barricadeHp, b.hp + winDelta);
+      this.boardedDirty = true;
+    }
+
+    const archFullDelta = this.archFullHp - prevArchFullMax;
+    const archOneWayDelta = this.archOneWayHp - prevArchOneWayMax;
+    for (const a of this.arches) {
+      if (a.mode === 'full') {
+        a.maxHp = this.archFullHp;
+        a.hp = Math.min(a.maxHp, a.hp + archFullDelta);
+        this.boardedDirty = true;
+      } else if (a.mode === 'one_way') {
+        a.maxHp = this.archOneWayHp;
+        a.hp = Math.min(a.maxHp, a.hp + archOneWayDelta);
+        this.boardedDirty = true;
+      } else {
+        a.maxHp = this.archFullHp;
+      }
+    }
+
+    const bonusPct = this.reinforceTier * 25;
+    this.d.subtitle.show(
+      t(
+        `仲間「補強用の当て木と工具を揃えたぞ！」— バリケード耐久 +${bonusPct}%・設置高速化`,
+        `Ally: "Gathered heavy bracing and tools!" — Barricade HP +${bonusPct}% & Faster Boarding`,
+      ),
+      2.2,
+    );
   }
 
   private applyUpgrade(allies: readonly Accomplice[]): void {
     if (this.upgraded) return;
     this.upgraded = true;
-    for (const s of allies) s.upgradeWeapon(1.3, 0.7);
-    this.d.weapons.upgradeWeapons((w) =>
+    for (const s of allies) s.upgradeWeapon?.(1.3, 0.7);
+    this.d.weapons.upgradeWeapons?.((w) =>
       w.faction === 'suspect'
         ? {
             name: `${w.name}${t('（改）', ' (Mod)')}`,
@@ -1096,69 +1321,89 @@ export class Fortify {
     );
   }
 
+  private describePrepTask(kind: PrepTaskKind, allies: number, pct: number): string {
+    const allyWord = allies === 1 ? 'Ally' : 'Allies';
+    switch (kind) {
+      case 'upgrade':
+        return t(`仲間 ${allies} 名が武器を改造中 ${pct}%`, `${allies} ${allyWord} modding weapons (${pct}%)`);
+      case 'ammo':
+        return t(`仲間 ${allies} 名が予備弾薬を装填中 ${pct}%`, `${allies} ${allyWord} loading spare ammo (${pct}%)`);
+      case 'barricade':
+        return t(`仲間 ${allies} 名が補強資材を増強中 ${pct}%`, `${allies} ${allyWord} reinforcing materials (${pct}%)`);
+      case 'trap':
+        return t(`仲間 ${allies} 名がトラップを製作中 ${pct}%`, `${allies} ${allyWord} crafting trap kit (${pct}%)`);
+      case 'chemlight':
+        return t(`仲間 ${allies} 名が非常用ライトを回収中 ${pct}%`, `${allies} ${allyWord} gathering chemlights (${pct}%)`);
+    }
+  }
+
   private renderStatus(): void {
     const prep = this.d.isPrep();
+    if (prep && this.tasks.length === 0) this.enqueueNextRoundRobinTask();
     const allies = prep ? this.countActiveAllies() : 0;
     const task = prep ? this.tasks[0] : undefined;
     const pct =
       prep && allies > 0 && task
-        ? Math.round((this.work / (task.kind === 'upgrade' ? COST_UPGRADE : COST_TRAP)) * 100)
+        ? Math.min(99, Math.max(0, Math.round((this.work / Math.max(1, task.cost)) * 100)))
         : -1;
-    const sig = `${getLocale()}|${prep ? 1 : 0}|${this.boardedCountNum}|${this.archBoardedCountNum}|${this.trapKits}|${this.trapSys.count}|${this.upgraded ? 1 : 0}|${allies}|${task?.kind ?? ''}|${pct}`;
+    const sig = `${getLocale()}|${prep ? 1 : 0}|${this.boardedCountNum}|${this.archBoardedCountNum}|${this.reinforceTier}|${this.trapKits}|${this.trapSys.count}|${this.ammoSupplies}|${this.chemAddedCount}|${this.upgraded ? 1 : 0}|${allies}|${task?.kind ?? ''}|${pct}`;
     if (sig === this.lastStatusSig) return;
     this.lastStatusSig = sig;
 
-    const en = isEn();
+    const sep = t('　｜　', '  |  ');
     const parts: string[] = [];
     if (this.canWindowBarricade) {
       parts.push(
-        en
-          ? `Windows Boarded: ${this.boardedCountNum}/${this.barricades.length}`
-          : `窓の封鎖 ${this.boardedCountNum}/${this.barricades.length}`,
+        t(
+          `窓の封鎖 ${this.boardedCountNum}/${this.barricades.length}`,
+          `Windows Boarded: ${this.boardedCountNum}/${this.barricades.length}`,
+        ),
       );
     }
     if ((this.canArchPlank || this.canArchOneWay) && this.arches.length > 0) {
       parts.push(
-        en
-          ? `Archways: ${this.archBoardedCountNum}/${this.arches.length}`
-          : `開口封鎖 ${this.archBoardedCountNum}/${this.arches.length}`,
+        t(
+          `開口封鎖 ${this.archBoardedCountNum}/${this.arches.length}`,
+          `Archways: ${this.archBoardedCountNum}/${this.arches.length}`,
+        ),
       );
+    }
+    if (this.reinforceTier > 0) {
+      const bonusPct = this.reinforceTier * 25;
+      parts.push(t(`補強材 Lv.${this.reinforceTier}(+${bonusPct}%)`, `Reinforce Lv.${this.reinforceTier} (+${bonusPct}%)`));
     }
     if (this.canDoorTrap) {
       parts.push(
-        en
-          ? `Trap Kits: ${this.trapKits} (Set: ${this.trapSys.count})`
-          : `トラップ部材 ${this.trapKits}（設置 ${this.trapSys.count}）`,
+        t(
+          `トラップ部材 ${this.trapKits}（設置 ${this.trapSys.count}）`,
+          `Trap Kits: ${this.trapKits} (Set: ${this.trapSys.count})`,
+        ),
       );
     }
-    parts.push(en ? `Weapon Mod: ${this.upgraded ? 'Done' : 'Pending'}` : `武器改造 ${this.upgraded ? '済' : '未'}`);
-    let text = parts.join(en ? '  |  ' : '　｜　');
+    if (this.ammoSupplies > 0) {
+      parts.push(t(`予備弾 +${this.ammoSupplies}`, `Spare Mags +${this.ammoSupplies}`));
+    }
+    if (this.chemAddedCount > 0) {
+      parts.push(t(`ライト +${this.chemAddedCount}`, `Chemlights +${this.chemAddedCount}`));
+    }
+    parts.push(t(`武器改造 ${this.upgraded ? '済' : '未'}`, `Weapon Mod: ${this.upgraded ? 'Done' : 'Pending'}`));
+    let text = parts.join(sep);
     if (prep) {
       if (allies > 0 && task) {
-        if (en) {
-          const whatEn = task.kind === 'upgrade' ? 'modding weapons' : 'crafting trap kit';
-          text = `${allies} ${allies === 1 ? 'Ally' : 'Allies'} ${whatEn} (${pct}%)  |  ${text}`;
-        } else {
-          const whatJa = task.kind === 'upgrade' ? '武器を改造中' : 'トラップを製作中';
-          text = `仲間 ${allies} 名が${whatJa} ${pct}%　｜　${text}`;
-        }
+        text = `${this.describePrepTask(task.kind, allies, pct)}${sep}${text}`;
       }
       const hints: string[] = [];
-      if (this.canWindowBarricade) hints.push(en ? 'Hold F at Window: Board' : '窓の前で F 長押し: 板');
-      if (this.canDoorTrap) hints.push(en ? 'Crouch (C) + Hold F at Door: Trap' : 'しゃがみ+F 長押し（ドア）: トラップ');
+      if (this.canWindowBarricade) hints.push(t('窓の前で F 長押し: 板', 'Hold F at Window: Board'));
+      if (this.canDoorTrap) hints.push(t('しゃがみ+F 長押し（ドア）: トラップ', 'Crouch (C) + Hold F at Door: Trap'));
       if ((this.canArchPlank || this.canArchOneWay) && this.arches.length > 0) {
         hints.push(
           this.canArchOneWay
-            ? en
-              ? 'Hold F at Arch: Barricade (Wheel: One-Way)'
-              : '開口部で F 長押し: バリケード（ホイールで一方通行）'
-            : en
-              ? 'Hold F at Arch: Plank Barricade'
-              : '開口部で F 長押し: 板張り',
+            ? t('開口部で F 長押し: バリケード（ホイールで一方通行）', 'Hold F at Arch: Barricade (Wheel: One-Way)')
+            : t('開口部で F 長押し: 板張り', 'Hold F at Arch: Plank Barricade'),
         );
       }
       if (hints.length > 0) {
-        text += (en ? '  |  ' : '　｜　') + hints.join(' / ');
+        text += sep + hints.join(' / ');
       }
     }
     if (text !== this.lastText) {

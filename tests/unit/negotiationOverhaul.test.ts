@@ -49,13 +49,40 @@ describe('siege.json: negotiation', () => {
     expect(cfg.suspectPrepPerTurn).toBe(15);
     expect(cfg.prepSecPerTrap).toBe(30);
     expect(cfg.prepSecPerLock).toBe(30);
+    expect(cfg.prepSecPerWindow).toBe(35);
+    expect(cfg.prepSecPerReinforce).toBe(45);
+    expect(cfg.prepAmmoAtSec).toBe(45);
+    expect(cfg.prepWeaponModAtSec).toBe(75);
+    expect(cfg.prepSupplyAtSec).toBe(90);
     expect(cfg.prepAmbushPerSec).toBe(0.005);
     expect(cfg.prepAmbushMaxAdd).toBe(0.5);
     expect(validateSiege({ negotiation: { powerLockSec: 30 } }).negotiation.powerLockSec).toBe(30);
+    expect(
+      validateSiege({
+        negotiation: {
+          prepSecPerWindow: 40,
+          prepSecPerReinforce: 50,
+          prepAmmoAtSec: 60,
+          prepWeaponModAtSec: 80,
+          prepSupplyAtSec: 100,
+        },
+      }).negotiation,
+    ).toMatchObject({
+      prepSecPerWindow: 40,
+      prepSecPerReinforce: 50,
+      prepAmmoAtSec: 60,
+      prepWeaponModAtSec: 80,
+      prepSupplyAtSec: 100,
+    });
     expect(() => validateSiege({ negotiation: { fatiguePerTurn: 10, fatiguePerTurnBlackout: 5 } })).toThrow();
     expect(() => validateSiege({ negotiation: { powerGate: { minTurn: 2.5 } } })).toThrow();
     expect(() => validateSiege({ negotiation: { supplyFatigueRecover: 120 } })).toThrow();
     expect(() => validateSiege({ negotiation: { prepSecPerLock: 0 } })).toThrow();
+    expect(() => validateSiege({ negotiation: { prepSecPerWindow: 0 } })).toThrow();
+    expect(() => validateSiege({ negotiation: { prepSecPerReinforce: 601 } })).toThrow();
+    expect(() => validateSiege({ negotiation: { prepAmmoAtSec: 0 } })).toThrow();
+    expect(() => validateSiege({ negotiation: { prepWeaponModAtSec: -5 } })).toThrow();
+    expect(() => validateSiege({ negotiation: { prepSupplyAtSec: 700 } })).toThrow();
     expect(() => validateSiege({ negotiation: { prepAmbushPerSec: 0.5 } })).toThrow();
     expect(() => validateSiege({ negotiation: { prepAmbushMaxAdd: -1 } })).toThrow();
   });
@@ -285,6 +312,10 @@ describe('両モードのパリティ（NegotiationOutcome → ワールド）',
       traps: 0,
       prepBonus: 0,
       breachBlackout: false,
+      mediaCordon: false,
+      mediaAppeal: false,
+      hostageRooms: [] as string[],
+      hostageThreatDelaySec: 0,
     };
     // SWAT モード: Intel はミニマップ、救急キットは犯人 AI。容疑者モード: Intel は敵 SWAT、救急キットはプレイヤー
     const minimap: string[] = [];
@@ -315,6 +346,18 @@ describe('両モードのパリティ（NegotiationOutcome → ワールド）',
       setBreachBlackout: (v) => {
         state.breachBlackout = v;
       },
+      applyMediaCordon: () => {
+        state.mediaCordon = true;
+      },
+      applyMediaAppeal: () => {
+        state.mediaAppeal = true;
+      },
+      revealHostageRooms: (ids) => {
+        state.hostageRooms.push(...ids);
+      },
+      delayHostageThreat: (sec) => {
+        state.hostageThreatDelaySec = sec;
+      },
     };
     const snapshot = () => ({
       utility: power.utility,
@@ -326,6 +369,10 @@ describe('両モードのパリティ（NegotiationOutcome → ワールド）',
       traps: state.traps,
       prepBonus: state.prepBonus,
       breachBlackout: state.breachBlackout,
+      mediaCordon: state.mediaCordon,
+      mediaAppeal: state.mediaAppeal,
+      hostageRooms: [...state.hostageRooms],
+      hostageThreatDelaySec: state.hostageThreatDelaySec,
     });
     return { world, snapshot, power };
   }
@@ -347,9 +394,13 @@ describe('両モードのパリティ（NegotiationOutcome → ワールド）',
     prepBonusSec: 30,
     fortifyBonusSlots: 1,
     swatWithdrawn: 0,
+    mediaCordon: true,
+    mediaAppeal: true,
+    hostageIntelRoomIds: ['bedroom', 'bedroom', 'study'],
+    hostageThreatDelaySec: 35,
   });
 
-  it('同じ outcome は両モードで同じワールド状態（停電ロック・疲労・Intel・人質・準備時間）を作る', () => {
+  it('同じ outcome は両モードで同じワールド状態（停電ロック・疲労・Intel・人質・準備時間・メディア・人質部屋）を作る', () => {
     const a = fakeWorld('swat');
     const b = fakeWorld('suspect');
     const ra = applyNegotiationOutcome(sample('swat'), a.world);
@@ -367,6 +418,10 @@ describe('両モードのパリティ（NegotiationOutcome → ワールド）',
       prepBonus: 30,
       // 約束がある間は突入と同時の停電は起きない
       breachBlackout: false,
+      mediaCordon: true,
+      mediaAppeal: true,
+      hostageRooms: ['bedroom', 'study'],
+      hostageThreatDelaySec: 35,
     });
     // 約束の時計は突入開始で動き、SWAT 側だけを縛る
     for (const w of [a, b]) {
@@ -463,9 +518,10 @@ describe('SuspectSelfAid: 犯人 AI の救急キット', () => {
 
 describe('進行度: 鏡合わせのカードは同じレベルで解放される', () => {
   it('対になるカードの解放レベルがそろっている', () => {
-    // 情報戦（聞き出す・スローフォン ⇔ 探り・盗聴器を調べる）と強い圧力（最後通告 ⇔ 脅迫）
+    // 情報戦（聞き出す・スローフォン ⇔ 探り・盗聴器を調べる）・強い圧力（最後通告 ⇔ 脅迫）・メディア戦（報道協定 ⇔ SNS配信）
     expect(unlockLevel('swat', 'neg:intel')).toBe(unlockLevel('suspect', 'neg:probe'));
     expect(unlockLevel('swat', 'neg:ultimatum')).toBe(unlockLevel('suspect', 'neg:threaten'));
+    expect(unlockLevel('swat', 'neg:media')).toBe(unlockLevel('suspect', 'neg:media'));
   });
 
   it('Lv.1 ではどちらも電源・水食料・医療・時間・軽い圧力の基本カードだけが使える', () => {

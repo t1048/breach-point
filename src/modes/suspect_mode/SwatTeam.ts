@@ -199,6 +199,7 @@ export class SwatTeam implements SwatTeamHost {
   private surrenderSpottedCd = 0;
   private arrestRadioSent = false;
   private scouted = false;
+  private mediaScrutiny = false;
   private readonly intelRooms: string[] = [];
   private _breachIntel: BreachIntel | null = null;
   private disposed = false;
@@ -279,6 +280,9 @@ export class SwatTeam implements SwatTeamHost {
       get currentPressure() {
         return self.currentPressure;
       },
+      get mediaScrutiny() {
+        return self.mediaScrutiny;
+      },
       get radioSpeakGap() {
         return self.radioSpeakGap;
       },
@@ -302,7 +306,7 @@ export class SwatTeam implements SwatTeamHost {
       wantsMirror: (h, door) => this.wantsMirror(h, door),
       announceMirror: (h) => this.announceMirror(h),
       resolveMirror: (h, door) => this.resolveMirror(h, door),
-      throwEntryUtility: (by, target, fuse) => this.tactics.throwEntryUtility(by, target, fuse),
+      throwEntryUtility: (by, target, fuse, opts) => this.tactics.throwEntryUtility(by, target, fuse, opts),
     });
 
     this.obstacles = new SwatObstacles({
@@ -351,12 +355,16 @@ export class SwatTeam implements SwatTeamHost {
       get radioCd() {
         return self.radioCd;
       },
+      get mediaScrutiny() {
+        return self.mediaScrutiny;
+      },
       nextHunterId: () => this.nextHunterId++,
       assignCells: () => this.assignCells(),
       portals: () => this.entry.portals(),
       reachablePortalLengths: (from) => this.entry.reachablePortalLengths(from),
       abortStacking: () => this.entry.abortStacking(),
       onDoorBreached: (by, doorId) => this.entry.onDoorBreached(by, doorId),
+      shouldSuppressOpeningFlash: (doorId) => this.entry.shouldSuppressOpeningFlash(doorId),
       disarmTrappedDoorOnC2: (door) => this.obstacles.disarmTrappedDoorOnC2(door),
       roomAt: (x, z, y) => this.coverage.roomAt(x, z, y),
       indoorRoomAt: (x, z, y) => this.coverage.indoorRoomAt(x, z, y),
@@ -722,6 +730,16 @@ export class SwatTeam implements SwatTeamHost {
     if (!on) this.intelRooms.length = 0;
   }
 
+  setMediaScrutiny(on: boolean): void {
+    this.mediaScrutiny = on;
+    this.tactics.setMediaScrutiny(on);
+    this.entry.setMediaScrutiny(on);
+  }
+
+  get isMediaScrutiny(): boolean {
+    return this.mediaScrutiny;
+  }
+
   seedIntelRooms(roomIds: readonly string[]): void {
     for (const id of roomIds) if (!this.intelRooms.includes(id)) this.intelRooms.push(id);
     if (roomIds.length > 0) this.scouted = true;
@@ -779,8 +797,12 @@ export class SwatTeam implements SwatTeamHost {
         const speaker = this.hunters.find((h) => h.alive);
         this.radio(
           speaker,
-          `差し入れのカメラで確認した。犯人は${bi.name}だ`,
-          `The supply-drop camera confirms it. Suspect is in ${tRoomName(bi.name)}.`,
+          this.mediaScrutiny
+            ? `配信映像の内装から特定した。犯人は${bi.name}だ`
+            : `差し入れのカメラで確認した。犯人は${bi.name}だ`,
+          this.mediaScrutiny
+            ? `Livestream background matched. Suspect is in ${tRoomName(bi.name)}.`
+            : `The supply-drop camera confirms it. Suspect is in ${tRoomName(bi.name)}.`,
           true,
         );
       }

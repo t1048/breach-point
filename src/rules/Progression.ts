@@ -51,19 +51,31 @@ export type SuspectAllyPolicy = 'balanced' | 'aggressive' | 'fortify';
 export const SUSPECT_ALLY_POLICIES: readonly SuspectAllyPolicy[] = ['balanced', 'aggressive', 'fortify'] as const;
 
 /** SWAT 側交渉カード ID */
-export type SwatNegotiationCardId = 'trust' | 'release_hostage' | 'persuade_surrender' | 'bug' | 'intel' | 'ultimatum';
+export type SwatNegotiationCardId =
+  | 'trust'
+  | 'comfort_items'
+  | 'proof_of_life'
+  | 'release_hostage'
+  | 'persuade_surrender'
+  | 'bug'
+  | 'intel'
+  | 'ultimatum'
+  | 'media_cordon';
 
 /** 容疑者側交渉カード ID */
 export type SuspectNegotiationCardId =
   | 'stall'
   | 'supplies'
+  | 'comfort_items'
   | 'trade_medkit'
+  | 'demand_meds'
   | 'trade_time'
   | 'keep_power'
   | 'sweep'
   | 'probe'
   | 'rally'
-  | 'threaten';
+  | 'threaten'
+  | 'media_appeal';
 
 /** 容疑者モードの補強・罠アンロック状態（FortifyDeps と接続） */
 export interface FortifyUnlocks {
@@ -253,6 +265,8 @@ export const UNLOCK_ROADMAP: readonly UnlockEntry[] = [
     '分隊が静かに進入する方針を選べ、「外から警戒」も半開き確認・パイ切り付きになる', 'Order the squad to enter quietly; Open & Hold also peeks and slices the pie'),
   ue('gadget:nvg', 'swat', 7, '暗視装置 Gen3（白色蛍光）', 'Gen 3 Night Vision (White Phosphor)',
     '旧世代の緑 NVG を更新。オートゲートでライトを浴びても白飛びしない（N キー）', 'Replaces the old green NVG; autogating means flashlights no longer white it out (N key)'),
+  ue('neg:proof_of_life', 'swat', 7, '交渉カード: 人質の容体確認（生存証明）', 'Negotiation: Hostage Proof of Life',
+    '人質を電話口に出させて生存を確認し、拘束部屋を特定しつつ突入直後の処刑を抑止する', 'Verify hostages on the line to locate their rooms and deter early execution threats'),
   ue('breach:c2', 'swat', 8, 'C2 爆破ブリーチング', 'C2 Explosive Breaching',
     '施錠ドアを爆破し、中の容疑者を怯ませて突入', 'Blow locked doors open and stun those behind'),
   ue('neg:ultimatum', 'swat', 8, '交渉カード: 最後通告', 'Negotiation: Ultimatum',
@@ -263,6 +277,8 @@ export const UNLOCK_ROADMAP: readonly UnlockEntry[] = [
     '隊員に防弾盾＋拳銃を持たせ、先頭で弾を受けさせる', 'Give a member a ballistic shield to lead the stack'),
   ue('weapon:shotgun', 'swat', 10, 'ショットガン', 'Tactical Shotgun',
     '近距離で高威力の散弾銃', 'Devastating at close range'),
+  ue('neg:media', 'swat', 10, '交渉カード: 報道協定と規制線拡大', 'Negotiation: Press Blackout & Perimeter Pushback',
+    '中継ヘリ退避と外周規制で隊員配置の筒抜けを防ぎ、突入時の警戒と待ち伏せを抑える', 'Block live broadcasts of your team to lower breach alert and ambush readiness'),
   ue('vest:heavy', 'swat', 11, '重装ベスト', 'Heavy Vest',
     '最も硬いが動きが重くなる', 'Maximum armor at the cost of speed'),
   ue('squad:gadgets', 'swat', 11, '分隊ガジェット個別カスタム', 'Full Squad Gadget Customization',
@@ -297,8 +313,12 @@ export const UNLOCK_ROADMAP: readonly UnlockEntry[] = [
     '包囲を下がらせて時間を稼ぐ。強気すぎると突入を早める', 'Push the perimeter back; may provoke an early raid'),
   ue('fortify:arch_plank', 'suspect', 9, 'アーチ完全板バリケード', 'Arch Full-Plank Barricade',
     'ドアの無い出入口を板で完全に塞げる（SWAT は壊して進む）', 'Fully board doorless openings'),
+  ue('neg:demand_meds', 'suspect', 9, '交渉カード: 人質用の常備薬を要求', 'Negotiation: Demand Hostage Meds',
+    '憔悴した人質の容体を理由に、人質を解放せず救急キットと時間を引き出す（位置は漏れる）', 'Cite worn-out hostages to get medical supplies and time without releasing anyone'),
   ue('weapon:suspect_ar', 'suspect', 10, '軍用アサルトライフル', 'Military Assault Rifle',
     '高威力・中長距離向けの小銃', 'High damage at medium-long range'),
+  ue('neg:media', 'suspect', 10, '交渉カード: SNS 生配信で世論に訴える', 'Negotiation: Livestream Appeal to Public',
+    'スマホ生配信で世論の目を集めて時間を稼ぎ、突入班の強行ブリーチや C2 爆破を慎重化させる', 'Livestream from inside to buy time and make SWAT hesitate on flashbangs and C2'),
   ue('vest:heavy', 'suspect', 11, '重装ベスト', 'Heavy Vest',
     '最も硬いが動きが重くなる', 'Maximum armor at the cost of speed'),
   ue('fortify:arch_oneway', 'suspect', 11, '一方通行バリケード', 'One-Way Barricade',
@@ -740,11 +760,14 @@ export function getSwatUnlocks(state: Readonly<ProgressionState> = getProgressio
     squadGadgetCustom: has('squad:gadgets'),
     negotiationCards: {
       trust: true,
+      comfort_items: true,
+      proof_of_life: has('neg:proof_of_life'),
       release_hostage: true,
       persuade_surrender: true,
       bug: has('neg:intel'),
       intel: has('neg:intel'),
       ultimatum: has('neg:ultimatum'),
+      media_cordon: has('neg:media'),
     },
     autoCutPower: lv >= SWAT_AUTO_CUT_POWER_LEVEL,
   };
@@ -784,13 +807,16 @@ export function getSuspectUnlocks(state: Readonly<ProgressionState> = getProgres
     negotiationCards: {
       stall: true,
       supplies: true,
+      comfort_items: true,
       trade_medkit: true,
+      demand_meds: has('neg:demand_meds'),
       trade_time: true,
       keep_power: has('neg:keep_power'),
       sweep: has('neg:probe'),
       probe: has('neg:probe'),
       rally: true,
       threaten: has('neg:threaten'),
+      media_appeal: has('neg:media'),
     },
   };
 }

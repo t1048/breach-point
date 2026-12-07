@@ -167,15 +167,28 @@ export class PlayerDoorWork {
 
   private label(door: Door): string {
     const c2Hint = this.c2Allowed ? t(' / B C2', ' / B C2') : '';
+    const reinforcedTag = door.reinforced ? t(' [補強済]', ' [Reinforced]') : '';
     if (this.d.traps.isDiscovered(door.id)) {
       return this.c2Allowed
-        ? t('罠あり！ F 長押し: 扉を少し開いてワイヤー切断 / B: C2 で吹き飛ばす', 'Trap! Hold F: Crack door & cut wire / B: Blow with C2')
-        : t('罠あり！ F 長押し: 扉を少し開いてワイヤー切断', 'Trap! Hold F: Crack door & cut wire');
+        ? t(
+            `罠あり！${reinforcedTag} F 長押し: 扉を少し開いてワイヤー切断 / B: C2 で吹き飛ばす`,
+            `Trap!${reinforcedTag} Hold F: Crack door & cut wire / B: Blow with C2`,
+          )
+        : t(
+            `罠あり！${reinforcedTag} F 長押し: 扉を少し開いてワイヤー切断`,
+            `Trap!${reinforcedTag} Hold F: Crack door & cut wire`,
+          );
     }
     if (door.locked) {
-      return t(`ドア: 施錠 (F 長押し キーピック解錠 / G 蹴破り${c2Hint})`, `Door: Locked (Hold F Lockpick / G Kick${c2Hint})`);
+      return t(
+        `ドア: 施錠${reinforcedTag} (F 長押し キーピック解錠 / G 蹴破り${c2Hint})`,
+        `Door: Locked${reinforcedTag} (Hold F Lockpick / G Kick${c2Hint})`,
+      );
     }
-    return t(`ドア: F 開閉 / ホイール 少し開けて罠を確認${c2Hint}`, `Door: F Open / Wheel Crack open to check for traps${c2Hint}`);
+    return t(
+      `ドア:${reinforcedTag} F 開閉 / ホイール 少し開けて罠を確認${c2Hint}`,
+      `Door:${reinforcedTag} F Open / Wheel Crack open to check for traps${c2Hint}`,
+    );
   }
 
   private hold(door: Door, sec: number): void {
@@ -204,14 +217,23 @@ export class PlayerDoorWork {
       }
       return;
     }
-    // 施錠ドア（罠は未発見）: キーピックで静かに解錠
+    // 施錠ドア（罠は未発見）: キーピックで静かに解錠（補強ドアは ×1.8）
     if (door.locked) {
-      const need = this.d.lockpickSec ?? 3.0;
+      const need = (this.d.lockpickSec ?? 3.0) * (door.reinforced ? 1.8 : 1);
       this.workKind = 'lockpick';
-      this.showGauge(t('キーピックで静かに解錠中...', 'Lockpicking door quietly...'), work / need);
+      this.showGauge(
+        door.reinforced
+          ? t('補強ドアをキーピックで解錠中...', 'Lockpicking reinforced door...')
+          : t('キーピックで静かに解錠中...', 'Lockpicking door quietly...'),
+        work / need,
+      );
       if (work < need) return;
       this.done = true;
       door.locked = false;
+      if (door.reinforced) {
+        door.setReinforced?.(false);
+        door.reinforced = false;
+      }
       this.d.subtitle.show(t('キーピックで解錠した', 'Door lockpicked'), 2.0);
     }
   }

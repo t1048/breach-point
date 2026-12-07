@@ -1996,6 +1996,16 @@ export interface SiegeNegotiationConfig {
   prepSecPerTrap: number;
   /** SWAT モード: 犯人側の準備この秒数ごとに追加のドア施錠が 1 つ増える */
   prepSecPerLock: number;
+  /** SWAT モード: 犯人側の準備この秒数ごとに窓の板張り封鎖が 1 枚増える */
+  prepSecPerWindow: number;
+  /** SWAT モード: 犯人側の準備この秒数ごとに施錠ドアの補強（閂）が 1 枚増える */
+  prepSecPerReinforce: number;
+  /** SWAT モード: 犯人側の準備がこの秒数に達すると即応装填整備（装弾数・リロード・連射強化）が入る */
+  prepAmmoAtSec: number;
+  /** SWAT モード: 犯人側の準備がこの秒数に達すると銃器改造（威力・精度強化）が入る */
+  prepWeaponModAtSec: number;
+  /** SWAT モード: 犯人側の準備がこの秒数に達すると施設内の救急資材回収（犯人 AI 救急キット +1）が入る */
+  prepSupplyAtSec: number;
   /** SWAT モード: 犯人側の準備 1 秒あたりの待ち伏せ倍率加算 */
   prepAmbushPerSec: number;
   /** SWAT モード: 交渉準備による待ち伏せ倍率加算の上限 */
@@ -2014,26 +2024,32 @@ export type SwatNegotiationCard =
   | 'swat_cut_power'
   | 'swat_power_trade'
   | 'swat_supplies'
+  | 'swat_comfort_items'
   | 'swat_medical_trade'
+  | 'swat_proof_of_life'
   | 'swat_intel'
   | 'swat_bug'
   | 'swat_listen'
   | 'swat_release'
   | 'swat_persuade'
-  | 'swat_ultimatum';
+  | 'swat_ultimatum'
+  | 'swat_media_cordon';
 
 /** 容疑者モード（立てこもり犯側）のカード */
 export type SuspectNegotiationCard =
   | 'sus_keep_power'
   | 'sus_power_back'
   | 'sus_supplies'
+  | 'sus_comfort_items'
   | 'sus_medkit_trade'
+  | 'sus_demand_meds'
   | 'sus_probe'
   | 'sus_sweep'
   | 'sus_stall'
   | 'sus_trade_time'
   | 'sus_rally'
-  | 'sus_threaten';
+  | 'sus_threaten'
+  | 'sus_media_appeal';
 
 export type NegotiationCardId = SwatNegotiationCard | SuspectNegotiationCard;
 
@@ -2092,6 +2108,14 @@ export interface NegotiationOutcome {
   fortifyBonusSlots: number;
   /** 交渉で突入班から下げさせた人数 */
   swatWithdrawn: number;
+  /** SWAT 側が報道協定・規制線拡大（外部からの中継遮蔽）を実施したか */
+  mediaCordon: boolean;
+  /** 容疑者側が SNS 生配信で世論に訴えたか（突入班の慎重化・C2 抑止） */
+  mediaAppeal: boolean;
+  /** 生存証明（容体確認）で SWAT 側に特定された人質のいる部屋 ID */
+  hostageIntelRoomIds: string[];
+  /** 生存証明（容体確認）による突入後の人質処刑脅迫（HostageThreat）初期抑止秒数（0 = なし） */
+  hostageThreatDelaySec: number;
 }
 
 /**

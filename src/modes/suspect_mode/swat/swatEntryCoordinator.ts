@@ -49,6 +49,7 @@ export interface SwatEntryHost {
   readonly rooms: readonly RoomDef[];
   readonly hunters: readonly SwatHunter[];
   readonly currentPressure: number;
+  readonly mediaScrutiny?: boolean;
   readonly radioSpeakGap: number;
   readonly radioQueueLength: number;
   readonly breachIntel: BreachIntel | null;
@@ -62,7 +63,7 @@ export interface SwatEntryHost {
   wantsMirror(h: SwatHunter, door: Door): boolean;
   announceMirror(h: SwatHunter): void;
   resolveMirror(h: SwatHunter, door: Door): void;
-  throwEntryUtility(by: SwatHunter, target: Vec3, fuse: number): EntryUtility;
+  throwEntryUtility(by: SwatHunter, target: Vec3, fuse: number, opts?: { suppressFlash?: boolean }): EntryUtility;
 }
 
 export interface PredictedSwatEntry {
@@ -97,9 +98,33 @@ export class SwatEntryCoordinator {
   private readonly reportedStackCells = new Set<number>();
   private readonly entryGroups: EntryGroup[] = [];
   private entryStyleOverride: EntryMode | null = null;
+  private mediaScrutiny = false;
+  private soloOpeningBreachDone = false;
   private readonly passableScratch = new Set<Collider>();
 
   constructor(private readonly host: SwatEntryHost) {}
+
+  setMediaScrutiny(on: boolean): void {
+    this.mediaScrutiny = on;
+  }
+
+  get isMediaScrutiny(): boolean {
+    return this.mediaScrutiny || Boolean(this.host.mediaScrutiny);
+  }
+
+  /**
+   * メディア監視下（sus_media_appeal 成功時）かつ圧力 < 0.55 の間は、人質巻き添えを警戒して
+   * 開幕ブリーチでのフラッシュバン投入を抑止する。
+   */
+  shouldSuppressOpeningFlash(doorId?: string): boolean {
+    if (!this.isMediaScrutiny || this.host.currentPressure >= 0.55) return false;
+    if (doorId === undefined) return true;
+    if (this.entryGroups.some((g) => g.portal.id === doorId && g.phase === 'breach')) return true;
+    if (this.entryGroups.length === 0 && !this.soloOpeningBreachDone && this.portals().some((p) => p.id === doorId)) {
+      return true;
+    }
+    return false;
+  }
 
   get clock(): number {
     return this.routeClock;
@@ -269,6 +294,7 @@ export class SwatEntryCoordinator {
   }
 
   beginAssault(): void {
+    this.soloOpeningBreachDone = false;
     const living = this.host.hunters.filter((h) => h.alive);
     const anchor = living[0];
     if (!anchor || isIndoorPoint(this.host.d.rooms, anchor.body.px, anchor.body.pz, anchor.body.footY)) {
@@ -584,6 +610,9 @@ export class SwatEntryCoordinator {
   }
 
   onDoorBreached(by: SwatHunter, doorId: string): void {
+    if (this.entryGroups.length === 0 && !this.soloOpeningBreachDone && this.portals().some((p) => p.id === doorId)) {
+      this.soloOpeningBreachDone = true;
+    }
     const grp = this.entryGroups.find((g) => g.portal.id === doorId && g.phase === 'breach');
     if (grp) {
       grp.utilityDone = true;
@@ -657,7 +686,9 @@ export class SwatEntryCoordinator {
             y: group.portal.sillY,
             z: group.portal.inside.z + (group.portal.inside.z - group.portal.outside.z) * 0.8,
           };
-          const used = this.host.throwEntryUtility(lead, target, 1.4);
+          const used = this.host.throwEntryUtility(lead, target, 1.4, {
+            suppressFlash: this.shouldSuppressOpeningFlash(),
+          });
           if (used !== 'none') group.utilityHold = used === 'flash' ? ENTRY_FLASH_HOLD_SEC : ENTRY_GAS_HOLD_SEC;
         }
       }

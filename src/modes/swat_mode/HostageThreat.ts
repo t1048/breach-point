@@ -83,6 +83,8 @@ export class HostageThreat {
   private active: Active | null = null;
   /** 次の脅迫まで残り秒（開始直後は 0） */
   private cooldown = 0;
+  /** 突入開始から新たな人質処刑脅迫を保留する残り秒 */
+  private initialDelayLeft = 0;
   /** 開始から経過した脅迫イベントの回数 */
   eventCount = 0;
   executedCount = 0;
@@ -98,8 +100,17 @@ export class HostageThreat {
     return this.cooldown;
   }
 
+  get initialDelay(): number {
+    return this.initialDelayLeft;
+  }
+
   get countdownLeft(): number {
     return this.active?.left ?? 0;
+  }
+
+  /** 突入開始から sec 秒間は新たな人質処刑脅迫の発動を保留する。 */
+  setInitialDelay(sec: number): void {
+    this.initialDelayLeft = Math.max(0, Number.isFinite(sec) ? sec : 0);
   }
 
   /** ミニマップのパルス表示用。脅迫中のみ人質の位置を返す。 */
@@ -118,6 +129,7 @@ export class HostageThreat {
 
   update(dt: number): void {
     if (this.cooldown > 0) this.cooldown = Math.max(0, this.cooldown - dt);
+    if (this.initialDelayLeft > 0) this.initialDelayLeft = Math.max(0, this.initialDelayLeft - dt);
     const a = this.active;
     if (!a) {
       this.tryStart();
@@ -152,7 +164,7 @@ export class HostageThreat {
   }
 
   private tryStart(): void {
-    if (this.cooldown > 0) return;
+    if (this.cooldown > 0 || this.initialDelayLeft > 0) return;
     const ex = this.d.cfg.execution;
     const al = this.d.alert;
     if (al.value < this.d.cfg.tiers.execute || al.executeSustainSec < ex.sustainSec) return;

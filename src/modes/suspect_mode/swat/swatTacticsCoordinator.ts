@@ -74,6 +74,10 @@ import {
 const C2_FIREBALL_GEO = new THREE.SphereGeometry(1, 10, 8);
 C2_FIREBALL_GEO.userData.shared = true;
 
+const MEDIA_SCRUTINY_PRESSURE_RATE_MUL = 1 / 1.35;
+const MEDIA_SCRUTINY_C2_PRESSURE_THRESHOLD = 0.55;
+const MEDIA_SCRUTINY_C2_MIN_LOCKED_DOORS = 3;
+
 export interface SwatTacticsHost {
   readonly d: SwatTeamDeps;
   readonly intel: SwatIntel;
@@ -88,12 +92,14 @@ export interface SwatTacticsHost {
   readonly kills: number;
   readonly aliveCount: number;
   readonly radioCd: number;
+  readonly mediaScrutiny?: boolean;
   nextHunterId(): number;
   assignCells(): void;
   portals(): EntryPortal[];
   reachablePortalLengths?(from: Vec3): readonly EntryReach[];
   abortStacking(): void;
   onDoorBreached(by: SwatHunter, doorId: string): void;
+  shouldSuppressOpeningFlash?(doorId?: string): boolean;
   disarmTrappedDoorOnC2(door: Door): void;
   roomAt(x: number, z: number, y: number): RoomDef | null;
   indoorRoomAt(x: number, z: number, y: number): RoomDef | null;
@@ -118,6 +124,7 @@ export class SwatTacticsCoordinator {
   private pressure = 0;
   private pressureTick = 0;
   private pressureStep = 0;
+  private mediaScrutiny = false;
   reactionSec = BASE_REACTION_SEC;
   private contactCd = 0;
   private rushCd = 0;
@@ -153,6 +160,17 @@ export class SwatTacticsCoordinator {
     this.gasLeft = gear.gas;
     this.c2BlastLight.visible = false;
     this.host.root.add(this.c2BlastLight);
+  }
+
+  setMediaScrutiny(on: boolean): void {
+    if (this.mediaScrutiny !== on) {
+      this.mediaScrutiny = on;
+      this.c2Choice.clear();
+    }
+  }
+
+  get isMediaScrutiny(): boolean {
+    return this.mediaScrutiny || Boolean(this.host.mediaScrutiny);
   }
 
   get currentPressure(): number {
@@ -518,7 +536,8 @@ export class SwatTacticsCoordinator {
       y: door.sillY,
       z: door.centerZ - door.normalZ * side * 2.6,
     };
-    this.throwEntryUtility(by, target, 1.4);
+    const suppressFlash = this.host.shouldSuppressOpeningFlash?.(door.id) ?? false;
+    this.throwEntryUtility(by, target, 1.4, { suppressFlash });
     this.host.onDoorBreached(by, door.id);
   }
 
@@ -543,7 +562,10 @@ export class SwatTacticsCoordinator {
     const memo = this.c2Choice.get(doorId);
     if (memo !== undefined) return memo;
     this.encounteredLockedDoors.add(doorId);
-    const use = shouldUseC2Breach(this.pressure, this.encounteredLockedDoors.size);
+    const lockedCount = this.encounteredLockedDoors.size;
+    const use = this.isMediaScrutiny
+      ? this.pressure >= MEDIA_SCRUTINY_C2_PRESSURE_THRESHOLD || lockedCount >= MEDIA_SCRUTINY_C2_MIN_LOCKED_DOORS
+      : shouldUseC2Breach(this.pressure, lockedCount);
     this.c2Choice.set(doorId, use);
     return use;
   }
@@ -676,7 +698,8 @@ export class SwatTacticsCoordinator {
         y: door.sillY,
         z: door.centerZ + blastDir.z * 2.6,
       };
-      this.throwEntryUtility(by, target, 1.4);
+      const suppressFlash = this.host.shouldSuppressOpeningFlash?.(door.id) ?? false;
+      this.throwEntryUtility(by, target, 1.4, { suppressFlash });
     }
     this.host.onDoorBreached(by, door.id);
   }
@@ -738,10 +761,13 @@ export class SwatTacticsCoordinator {
     return !!room && this.host.intel.view(room.id).threat;
   }
 
-  throwEntryUtility(by: SwatHunter, target: Vec3, fuse: number): EntryUtility {
+  throwEntryUtility(by: SwatHunter, target: Vec3, fuse: number, opts?: { suppressFlash?: boolean }): EntryUtility {
     const room = this.host.indoorRoomAt(target.x, target.z, target.y);
     if (!room || this.host.hostageShieldUp()) return 'none';
-    const stock = { flash: this.flashesLeft, gas: this.host.d.tearGas ? this.gasLeft : 0 };
+    const stock = {
+      flash: opts?.suppressFlash ? 0 : this.flashesLeft,
+      gas: this.host.d.tearGas ? this.gasLeft : 0,
+    };
     const pick = decideEntryUtility(this.host.intel.view(room.id), stock);
     if (pick === 'flash') {
       this.throwFlash(by, target, fuse);
@@ -935,7 +961,9 @@ export class SwatTacticsCoordinator {
   }
 
   updatePressure(dt: number): void {
-    this.assaultSec += dt * (this.host.hostageShieldUp() ? 0.5 : 1);
+    const shieldMul = this.host.hostageShieldUp() ? 0.5 : 1;
+    const mediaMul = this.isMediaScrutiny ? MEDIA_SCRUTINY_PRESSURE_RATE_MUL : 1;
+    this.assaultSec += dt * shieldMul * mediaMul;
     this.pressureTick -= dt;
     if (this.pressureTick <= 0) {
       this.pressureTick = 0.5;

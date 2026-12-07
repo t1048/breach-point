@@ -18,6 +18,11 @@
     "suspectPrepPerTurn": 15,
     "prepSecPerTrap": 30,
     "prepSecPerLock": 30,
+    "prepSecPerWindow": 35,
+    "prepSecPerReinforce": 45,
+    "prepAmmoAtSec": 45,
+    "prepWeaponModAtSec": 75,
+    "prepSupplyAtSec": 90,
     "prepAmbushPerSec": 0.005,
     "prepAmbushMaxAdd": 0.5
   },

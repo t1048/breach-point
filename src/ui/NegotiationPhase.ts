@@ -197,8 +197,8 @@ export function pickAutoOption(scenario: NegotiationScenario, used: ReadonlySet<
   return cands[cands.length - 1]!.i;
 }
 
-/** 選択肢の番号キー（10 個目は 0） */
-const keyLabel = (i: number): string => (i === 9 ? '0' : String(i + 1));
+/** 選択肢の番号キー（10 個目は 0、11〜13 個目は Q / W / E） */
+const keyLabel = (i: number): string => (i === 9 ? '0' : i === 10 ? 'Q' : i === 11 ? 'W' : i === 12 ? 'E' : String(i + 1));
 const CSS = `
 .ngp-root{position:fixed;inset:0;z-index:15;display:none;align-items:center;justify-content:center;padding:2vh 2vw;box-sizing:border-box;background:rgba(6,10,16,.92);color:#e6eef8;font:16px/1.55 sans-serif}
 .ngp-card{width:100%;max-width:1360px;max-height:96vh;display:flex;flex-direction:column;overflow:hidden;background:#111822;border:1px solid #3a5170;border-radius:10px;padding:20px 26px;box-sizing:border-box;box-shadow:0 14px 40px rgba(0,0,0,.7)}
@@ -383,7 +383,7 @@ interface RollItem {
 }
 
 /**
- * 突入前の交渉画面。数字キー 1〜9・0 / クリックで選択、Enter で交渉を終えて突入（開始）。
+ * 突入前の交渉画面。キー 1〜9・0・Q・W・E / クリックで選択、Enter で交渉を終えて突入（開始）。
  * 交渉は電話越しの想定で、ゲーム内の時間は進まない。
  *
  * - 上段: 主ゲージ（忍耐 / 緊張・消耗）＋ 段階（BCSM の階段）。状況ストリップに小さなチップ
@@ -442,8 +442,8 @@ export class NegotiationPhase {
         'div',
         'ngp-help',
         t(
-          '数字キー / クリックで選択 ・ カードに乗せると上のメーターに増減の予測が出る（点線 = 失敗したとき）',
-          'Number keys / click to choose · Hover a card to project its effect onto the meters (dashed = on fail)',
+          '1〜9・0・Q・W・E キー / クリックで選択 ・ カードに乗せると上のメーターに増減の予測が出る（点線 = 失敗したとき）',
+          '1–9, 0, Q, W, E keys / click to choose · Hover a card to project its effect onto the meters (dashed = on fail)',
         ),
       ),
     );
@@ -1028,6 +1028,7 @@ export class NegotiationPhase {
       }
       return;
     }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === 'KeyA' && !this.popup) {
       e.preventDefault();
       this.auto();
@@ -1035,6 +1036,15 @@ export class NegotiationPhase {
       e.preventDefault();
       const n = Number(e.code.slice(-1));
       this.choose(n === 0 ? 9 : n - 1);
+    } else if ((e.code === 'KeyQ' || e.code === 'Minus') && !this.popup) {
+      e.preventDefault();
+      this.choose(10);
+    } else if ((e.code === 'KeyW' || e.code === 'Equal') && !this.popup) {
+      e.preventDefault();
+      this.choose(11);
+    } else if (e.code === 'KeyE' && !this.popup) {
+      e.preventDefault();
+      this.choose(12);
     } else if (e.code === 'Enter' || e.code === 'NumpadEnter') {
       e.preventDefault();
       this.finish();

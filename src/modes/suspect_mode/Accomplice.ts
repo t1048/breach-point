@@ -98,6 +98,7 @@ export class Accomplice implements HitTarget, NegotiationSuspect {
   private gasCoughCd = 0;
   private gasFlushTarget: Vec3 | null = null;
   private gasFlushElapsed = 0;
+  private ammoSupplies = 0;
 
   constructor(
     def: EntityDef,
@@ -448,6 +449,18 @@ export class Accomplice implements HitTarget, NegotiationSuspect {
     this.combat.shotDamage = Math.round(this.combat.shotDamage * damageMul);
     this.baseSpreadDeg *= spreadMul;
     this.syncGasCombatParams();
+  }
+
+  /** 容疑者モードの籠城準備: 予備弾倉の装填整備（リロード時間 ×0.92、ピーク射撃数 +1、最大 2 回まで適用可能） */
+  supplyAmmo(): void {
+    if (!this.combat || this.ammoSupplies >= 2) return;
+    this.ammoSupplies++;
+    this.combat.reloadSec *= 0.92;
+    this.combat.shotsPerPeek += 1;
+  }
+
+  get ammoSupplyCount(): number {
+    return this.ammoSupplies;
   }
 
   /** 突入前交渉で説得に応じた: その場で投降（拘束待ち） */

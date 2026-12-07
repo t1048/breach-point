@@ -295,11 +295,14 @@ describe('Map size, motif, weapon, vest, squad, negotiation, and fortify unlock 
     expect(u.squadGadgetCustom).toBe(false);
     expect(u.negotiationCards).toEqual({
       trust: true,
+      comfort_items: true,
+      proof_of_life: false,
       release_hostage: true,
       persuade_surrender: true,
       bug: false,
       intel: false,
       ultimatum: false,
+      media_cordon: false,
     });
 
     // Attempt to equip locked gear at Lv.1 -> effective loadout clamps to safe Lv.1 defaults
@@ -328,11 +331,13 @@ describe('Map size, motif, weapon, vest, squad, negotiation, and fortify unlock 
       ['weapon:suppressed_rifle', (x) => x.weapons.suppressed_rifle],
       ['entry:stealth', (x) => x.stealthEntry],
       ['gadget:nvg', (x) => x.nvg],
+      ['neg:proof_of_life', (x) => x.negotiationCards.proof_of_life],
       ['breach:c2', (x) => x.c2Breach],
       ['neg:ultimatum', (x) => x.negotiationCards.ultimatum],
       ['squad:loadout', (x) => x.squadLoadoutCustom],
       ['squad:shield', (x) => x.shieldMember],
       ['weapon:shotgun', (x) => x.weapons.shotgun],
+      ['neg:media', (x) => x.negotiationCards.media_cordon],
       ['vest:heavy', (x) => x.vests.heavy],
       ['squad:gadgets', (x) => x.squadGadgetCustom],
     ];
@@ -380,13 +385,16 @@ describe('Map size, motif, weapon, vest, squad, negotiation, and fortify unlock 
     expect(u.negotiationCards).toEqual({
       stall: true,
       supplies: true,
+      comfort_items: true,
       trade_medkit: true,
+      demand_meds: false,
       trade_time: true,
       keep_power: false,
       sweep: false,
       probe: false,
       rally: true,
       threaten: false,
+      media_appeal: false,
     });
 
     updateSuspectLoadout({ primaryWeapon: 'suspect_ar', vest: 'heavy', allyPolicy: 'fortify' });
@@ -409,7 +417,9 @@ describe('Map size, motif, weapon, vest, squad, negotiation, and fortify unlock 
       ['ally:policy', (x) => x.allyPolicyCustom],
       ['neg:threaten', (x) => x.negotiationCards.threaten],
       ['fortify:arch_plank', (x) => x.fortify.archPlankBarricade],
+      ['neg:demand_meds', (x) => x.negotiationCards.demand_meds],
       ['weapon:suspect_ar', (x) => x.weapons.suspect_ar],
+      ['neg:media', (x) => x.negotiationCards.media_appeal],
       ['vest:heavy', (x) => x.vests.heavy],
       ['fortify:arch_oneway', (x) => x.fortify.archOneWayBarricade],
       ['stage:random_embassy', (x) => x.stages.random_embassy],

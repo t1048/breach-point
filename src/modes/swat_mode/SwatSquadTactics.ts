@@ -817,9 +817,9 @@ export const C2_PRESSURE_THRESHOLD = 0.4;
 export const C2_MIN_LOCKED_DOORS = 2;
 export const C2_BLAST_RADIUS = SWAT_C2_BLAST_RADIUS;
 
-/** 圧力が閾値以上、または 2 枚目以降の施錠ドアなら C2 爆破ブリーチを使用する。 */
-export function shouldUseC2Breach(pressure: number, lockedDoorsEncountered: number): boolean {
-  return pressure >= C2_PRESSURE_THRESHOLD || lockedDoorsEncountered >= C2_MIN_LOCKED_DOORS;
+/** 圧力が閾値以上、2 枚目以降の施錠ドア、または補強施錠ドアなら C2 爆破ブリーチを優先使用する。 */
+export function shouldUseC2Breach(pressure: number, lockedDoorsEncountered: number, reinforced = false): boolean {
+  return reinforced || pressure >= C2_PRESSURE_THRESHOLD || lockedDoorsEncountered >= C2_MIN_LOCKED_DOORS;
 }
 
 /** C2 起爆時の安全な退避位置をドア法線のブリーチャー側（side）へ探索する。 */

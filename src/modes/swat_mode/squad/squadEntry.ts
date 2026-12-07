@@ -813,11 +813,26 @@ export function updateStackingPhase(ctx: SquadContext, ally: AllyUnit, dt: numbe
   // ドアチェック（施錠・トラップ）/ 確認済みトラップの解除 / キーピック解錠: 先頭の隊員がドア際でしゃがんで作業する
   if (ally.checkLeft > 0 && tickCheck(ctx, ally, dt)) return;
   if ((ally.disarmLeft > 0 || ally.disarmStarted) && tickDisarm(ctx, ally, dt)) return;
-  if ((ally.lockpickLeft > 0 || ally.lockpickStarted) && tickLockpick(ctx, ally, dt)) return;
+  if ((ally.lockpickLeft > 0 || ally.lockpickStarted) && runLockpick(ctx, ally, dt)) return;
   // door_prep への遷移はグループ単位（updatePortalGroups）。個人のタイムアウトで先走らない
   const g = ctx.portalGroups.get(portal.id);
   ally.stackWaitTimer = g?.waitT ?? 0;
   ally.progress = g?.allSettled ? t('スタック完了', 'Stacked Up') : t('味方整列待ち', 'Waiting on Team');
+}
+
+/** 補強ドアではキーピック所要時間を 1.8 倍にし、解錠完了時に補強状態も解除する。 */
+function runLockpick(ctx: SquadContext, ally: AllyUnit, dt: number): boolean {
+  const door = ally.door ?? ally.entryPortal?.door ?? null;
+  if (door && door.locked && !ally.lockpickStarted && door.reinforced) {
+    ally.lockpickLeft = (ally.lockpickLeft > 0 ? ally.lockpickLeft : 3.0) * 1.8;
+  }
+  const wasLocked = door?.locked ?? false;
+  const busy = tickLockpick(ctx, ally, dt);
+  if (!busy && wasLocked && door && !door.locked && door.reinforced) {
+    door.setReinforced?.(false);
+    door.reinforced = false;
+  }
+  return busy;
 }
 
 export function updateDoorPrepPhase(ctx: SquadContext, ally: AllyUnit, dt: number): void {
@@ -865,7 +880,7 @@ export function updateDoorPrepPhase(ctx: SquadContext, ally: AllyUnit, dt: numbe
     }
 
     // ブービートラップ: 確認済み（またはその場で気付いた）なら解除してから開ける。未発見のまま開けると起爆する
-    const usesC2 = ctx.c2Allowed && (ally.order === 'c2Clear' || (ally.order === 'breachClear' && door.locked));
+    const usesC2 = ctx.c2Allowed && (ally.order === 'c2Clear' || (ally.order === 'breachClear' && (door.locked || door.reinforced)));
     if (
       isDoorLead &&
       !usesC2 &&
@@ -879,7 +894,7 @@ export function updateDoorPrepPhase(ctx: SquadContext, ally: AllyUnit, dt: numbe
       ally.progress = t('トラップ解除を援護中', 'Covering Disarm');
     }
 
-    // C2 爆破ブリーチ（C2 解放済みかつ c2Clear 指示、または施錠ドアへの breachClear）
+    // C2 爆破ブリーチ（C2 解放済みかつ c2Clear 指示、または施錠・補強ドアへの breachClear）
     if (
       ctx.c2Allowed &&
       isDoorLead &&
@@ -887,8 +902,8 @@ export function updateDoorPrepPhase(ctx: SquadContext, ally: AllyUnit, dt: numbe
       door.angle < ctx.cfg.doorOpenAngle &&
       (ally.order === 'c2Clear' ||
         (ally.order === 'breachClear' &&
-          door.locked &&
-          (shouldUseC2Breach(0.5, ++ctx.lockedDoorsEncountered) || door.locked)))
+          (door.locked || door.reinforced) &&
+          (shouldUseC2Breach(0.5, ++ctx.lockedDoorsEncountered, door.reinforced) || door.locked || door.reinforced)))
     ) {
       beginC2Sequence(ctx, ally, portal, door);
       return;
@@ -897,7 +912,7 @@ export function updateDoorPrepPhase(ctx: SquadContext, ally: AllyUnit, dt: numbe
     // ステルス突入時の施錠ドア: 蹴らずにキーピックで静かに解錠してからピーク確認へ
     if (useStealth && door.locked && door.angle < ctx.cfg.doorOpenAngle) {
       if (isDoorLead) {
-        if (tickLockpick(ctx, ally, dt)) return;
+        if (runLockpick(ctx, ally, dt)) return;
       } else {
         ally.progress = t('キーピック解錠を援護中', 'Covering Lockpick');
         return;

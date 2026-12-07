@@ -44,6 +44,7 @@ import { Mission } from './rules/Mission';
 import { aiFatigueEffects, fatigueTier, playerFatigueEffects } from './rules/siegeFatigue';
 import { WorldBuilder, type Collider } from './world/WorldBuilder';
 import { DOOR_KICK_DURATION_SEC, DoorSystem } from './world/Door';
+import { WindowBarricadeGroup } from './world/WindowBarricadeGroup';
 import { TextureLibrary } from './world/Materials';
 import { motifById } from './world/Motif';
 import { ViewModel, type InteractAnimKind } from './player/ViewModel';
@@ -89,7 +90,7 @@ import {
 import { SuspectAllyDirector } from './modes/suspect_mode/SuspectAllies';
 import { Standoff } from './rules/Standoff';
 import type { StandoffBreakReason } from './core/events';
-import { suspectLoadout, type SuspectLoadout } from './modes/suspect_mode/SuspectLoadout';
+import { allyWorkRateForPolicy, suspectLoadout, type SuspectLoadout } from './modes/suspect_mode/SuspectLoadout';
 
 type AppPhase = 'briefing' | 'negotiation' | 'playing' | 'paused' | 'ended';
 
@@ -179,11 +180,21 @@ export class App {
   /** オプティワンド（SWAT モードのみ）。偵察情報は隊と共有する */
   private readonly optiwand: Optiwand | null = null;
   private readonly scoutIntel: ScoutIntel | null = null;
-  /** SWAT モード: ドアのブービートラップ / 容疑者の警戒度 / 人質処刑の脅迫 */
+  /** SWAT モード: ドアのブービートラップ / 窓バリケード / 容疑者の警戒度 / 人質処刑の脅迫 */
   private readonly doorTraps: DoorTrapSystem | null = null;
+  private readonly windowBarricades: WindowBarricadeGroup | null = null;
+  private readonly alertBus: GameEventBus | null = null;
   private readonly suspectAlert: SuspectAlert | null = null;
   private readonly hostageThreat: HostageThreat | null = null;
   private readonly squadCfg: SquadConfig;
+  /** 容疑者モードの現在の持ち込み・方針ロードアウト（ブリーフィング変更追従用） */
+  private suspectLoadout: SuspectLoadout | null = null;
+  /** SWAT モード: 報道協定・規制線拡大（外部中継遮蔽）状態と初手外周突入の警戒半減管理 */
+  private mediaCordonActive = false;
+  private mediaCordonExteriorDoorId: string | null = null;
+  private mediaCordonExteriorC2Consumed = false;
+  private mediaCordonExteriorTick = -1;
+  private swatTickCount = 0;
   /** 交渉の結果（突入時の警戒度ベースラインと緊張）。交渉 UI が更新する */
   private negotiationBaseline = 0;
   /** 籠城の消耗（0..100）と設定。突入の前に 1 回決まり、籠城中は変わらない（交渉が書き換えるのは WP3b） */
@@ -287,6 +298,7 @@ export class App {
         vest: suspectLoadoutCfg.vest,
         allyPolicy: suspectLoadoutCfg.allyPolicy,
       });
+      this.suspectLoadout = loadout;
     }
     this.mapId = map.id;
     this.stageThreat = stageThreatOf(stages, map.id);
@@ -530,7 +542,7 @@ export class App {
     this.bus.on('doorBreached', () => this.world.markSunShadowDirty());
     this.bus.on('c2Detonated', () => this.world.markSunShadowDirty());
     this.bus.on('bulletImpact', () => {
-      if (this.fortify) this.world.markSunShadowDirty();
+      if (this.fortify || this.windowBarricades) this.world.markSunShadowDirty();
     });
     this.equipmentScene.add(
       this.viewModel.root,
@@ -600,6 +612,15 @@ export class App {
     });
     if (!suspect) {
       const swatEntities = this.swatEntities!;
+      this.windowBarricades = new WindowBarricadeGroup({
+        windows: map.windows,
+        colliders: this.world.colliders as Collider[],
+        scene: this.scene,
+        bus: this.bus,
+        textures: this.textures,
+        subtitle: this.subtitle,
+        player: this.player,
+      });
       this.warningCall = new WarningCall(playerCfg.warning, this.player, this.bus, this.subtitle, this.input);
       this.arrest = new Arrest(playerCfg.arrest, this.player, swatEntities, this.bus, this.interaction);
       if (this.doorTraps) {
@@ -617,11 +638,46 @@ export class App {
           allowC2: swatUnlocks.c2Breach,
         });
       }
+      // 報道協定・規制線拡大（mediaCordon）発動時は最初の外周ドアブリーチ/C2 1 回分の警戒度上昇を ×0.5 に半減
+      const alertBus = createGameEventBus();
+      this.alertBus = alertBus;
+      const exteriorDoorIds = new Set(listExteriorEntries(map.rooms, this.doors.doors).map((e) => e.id));
+      this.bus.on('flashDetonated', (e) => alertBus.emit('flashDetonated', e));
+      this.bus.on('noise', (e) => alertBus.emit('noise', e));
+      this.bus.on('gasDetonated', (e) => alertBus.emit('gasDetonated', e));
+      this.bus.on('doorTrapDetonated', (e) => alertBus.emit('doorTrapDetonated', e));
+      this.bus.on('suspectStateChanged', (e) => alertBus.emit('suspectStateChanged', e));
+      this.bus.on('doorBreached', (e) => {
+        if (this.mediaCordonActive && exteriorDoorIds.has(e.doorId) && this.mediaCordonExteriorDoorId === null) {
+          this.mediaCordonExteriorDoorId = e.doorId;
+          this.mediaCordonExteriorTick = this.swatTickCount;
+          const al = this.suspectAlert;
+          if (al) al.add('breach', al.hearFactor(e.pos) * 0.5);
+          return;
+        }
+        alertBus.emit('doorBreached', e);
+      });
+      this.bus.on('c2Detonated', (e) => {
+        if (
+          this.mediaCordonActive &&
+          exteriorDoorIds.has(e.doorId) &&
+          !this.mediaCordonExteriorC2Consumed &&
+          (this.mediaCordonExteriorDoorId === null ||
+            (this.mediaCordonExteriorDoorId === e.doorId && this.mediaCordonExteriorTick === this.swatTickCount))
+        ) {
+          this.mediaCordonExteriorDoorId = e.doorId;
+          this.mediaCordonExteriorC2Consumed = true;
+          const al = this.suspectAlert;
+          if (al) al.add('c2', al.hearFactor(e.pos) * 0.5);
+          return;
+        }
+        alertBus.emit('c2Detonated', e);
+      });
       // 容疑者側の警戒度（閃光弾・銃声・ブリーチ等で上がる）と、高警戒時の人質処刑の脅迫
       this.suspectAlert = new SuspectAlert(
         suspectAlertCfg,
         () => swatEntities.suspects.values(),
-        this.bus,
+        alertBus,
         this.negotiationBaseline,
       );
       swatEntities.attachAlert(this.suspectAlert);
@@ -770,6 +826,9 @@ export class App {
         rooms: map.rooms,
         onCivilianKilled: (c) => sm.addEntry(t(`民間人殺害・トラップ (${c.id})`, `Civilian Killed by Trap (${c.id})`), -400),
         trapCfg: squadCfg.doorTrap,
+        allyWorkRateMul: () => this.suspectLoadout?.allyWorkRateMul ?? 1,
+        addChemlights: (n) => this.flashbang.setChemCount(this.flashbang.remainingChem + n),
+        isPowerOut: () => !this.power.on,
       });
       sm.attachFortify(this.fortify);
       suspectEntities.attachDoorTraps((doorId) => this.fortify?.isTrapped(doorId) === true);
@@ -840,6 +899,15 @@ export class App {
           cfg: this.siegeCfg.negotiation,
           powerCutFatigue: () => this.siegeCfg.powerCutFatigue,
           roomIdOf: (s: EnemySuspect) => this.roomAt(s.body.px, s.body.footY, s.body.pz)?.id ?? null,
+          hostageRoomIdOf: (c) => {
+            const civ = swatEntities.civilians.get(c.id);
+            return civ ? (this.roomAt(civ.body.px, civ.body.footY, civ.body.pz)?.id ?? null) : null;
+          },
+          hostageRoomName: (c) => {
+            const civ = swatEntities.civilians.get(c.id);
+            const raw = civ ? (this.roomAt(civ.body.px, civ.body.footY, civ.body.pz)?.name ?? '不明な区画') : '不明な区画';
+            return tRoomName(raw);
+          },
           suspects: () => [...swatEntities.suspects.values()],
           hostages,
           releaseHostage,
@@ -1082,7 +1150,7 @@ export class App {
   }
 
   /** ブリーフィング → 突入前交渉 */
-  /** ブリーフィング中のロードアウト変更を即座にプレイヤー武器・ベストへ反映する */
+  /** ブリーフィング中のロードアウト変更を即座にプレイヤー武器・ベスト・仲間作業倍率へ反映する */
   private applyBriefingLoadout(): void {
     if (this.mode === 'suspect') {
       const lo = getEffectiveSuspectLoadout();
@@ -1090,6 +1158,15 @@ export class App {
       if (def) this.weapons.setPrimaryWeapon(def, this.suspectReserveMagazines);
       else this.weapons.selectWeapon(lo.primaryWeapon);
       this.player.equipVest('suspect', lo.vest, true);
+      if (this.suspectLoadout) {
+        this.suspectLoadout = {
+          ...this.suspectLoadout,
+          primaryWeapon: lo.primaryWeapon,
+          vest: lo.vest,
+          allyPolicy: lo.allyPolicy,
+          allyWorkRateMul: allyWorkRateForPolicy(lo.allyPolicy),
+        };
+      }
     } else {
       const lo = getEffectiveSwatLoadout();
       const def = this.weaponDefs.find((w) => w.id === lo.primaryWeapon);
@@ -1377,6 +1454,7 @@ export class App {
       this.input.endFrame();
       return;
     }
+    this.swatTickCount++;
     this.roe?.update(dt);
     if (this.standoff.holding) this.standoff.checkEntry(this.assaultPositions());
     this.updatePowerPromise(dt);
@@ -1405,6 +1483,7 @@ export class App {
     this.pepper?.update(dt);
     this.tearGasEffect?.update(dt);
     this.fortify?.update(dt);
+    this.windowBarricades?.update(dt);
     this.arrest?.update(dt);
     this.doorWork?.update(dt);
     const wandEquipped = Boolean(this.optiwand?.equipped);
@@ -1648,11 +1727,7 @@ export class App {
           this.medkit?.add(n);
           return;
         }
-        if (!this.suspectSelfAid) {
-          const sa = this.siegeCfg.negotiation.suspectSelfAid;
-          this.suspectSelfAid = new SuspectSelfAid({ heal: this.playerMedkitHeal, belowHp: sa.belowHp, quietSec: sa.quietSec });
-        }
-        this.suspectSelfAid.add(n);
+        this.addSuspectSelfAidKits(n);
       },
       addFortifySlots: (n) => {
         if (!suspect) this.extraDoorTraps += n;
@@ -1665,7 +1740,52 @@ export class App {
       setBreachBlackout: (v) => {
         this.breachBlackout = v;
       },
+      applyMediaCordon: () => {
+        if (suspect) return;
+        this.mediaCordonActive = true;
+        this.negotiationBaseline = Math.max(0, this.negotiationBaseline - 10);
+        this.suspectAlert?.setBaseline(this.negotiationBaseline);
+        if (this.squad) {
+          this.squad.unscoutedReactionMul = this.stageThreat.unscoutedReactionMul * 0.75;
+        }
+      },
+      applyMediaAppeal: () => {
+        if (suspect) this.swatTeam?.setMediaScrutiny(true);
+      },
+      revealHostageRooms: (roomIds) => {
+        if (suspect) return;
+        const now = performance.now() / 1000;
+        for (const id of roomIds) {
+          this.scoutIntel?.markScouted(id, 'player');
+          const room = this.rooms.find((r) => r.id === id);
+          if (!room) continue;
+          for (const c of this.swatEntities?.civilians.values() ?? []) {
+            if (!c.alive || c.evacuated || this.roomAt(c.body.px, c.body.footY, c.body.pz) !== room) continue;
+            this.scoutIntel?.reportContact(id, {
+              id: c.id,
+              kind: 'civilian',
+              armed: false,
+              x: c.body.px,
+              y: c.body.footY,
+              z: c.body.pz,
+              time: now,
+            });
+          }
+        }
+      },
+      delayHostageThreat: (sec) => {
+        if (!suspect) this.hostageThreat?.setInitialDelay(sec);
+      },
     };
+  }
+
+  private addSuspectSelfAidKits(n: number): void {
+    if (n <= 0) return;
+    if (!this.suspectSelfAid) {
+      const sa = this.siegeCfg.negotiation.suspectSelfAid;
+      this.suspectSelfAid = new SuspectSelfAid({ heal: this.playerMedkitHeal, belowHp: sa.belowHp, quietSec: sa.quietSec });
+    }
+    this.suspectSelfAid.add(n);
   }
 
   private *selfAidTargets(): Generator<{ id: string; alive: boolean; hp: number; incapacitated: boolean }> {
@@ -1955,14 +2075,46 @@ export class App {
       this.power.setUtility(false, 'breach');
       this.suspectAlert.add('breach', 0.8);
     }
+    const nCfg = this.siegeCfg.negotiation;
     if (this.swatEntities) {
-      const nCfg = this.siegeCfg.negotiation;
-      const prepMul = 1 + Math.min(nCfg.prepAmbushMaxAdd, this.prepBonusSec * nCfg.prepAmbushPerSec);
-      this.swatEntities.ambushChanceMul = this.stageThreat.ambushChanceMul * prepMul;
+      const rawPrepAdd = Math.min(nCfg.prepAmbushMaxAdd, this.prepBonusSec * nCfg.prepAmbushPerSec);
+      const prepAdd = this.mediaCordonActive ? Math.max(0, rawPrepAdd * 0.8) : rawPrepAdd;
+      this.swatEntities.ambushChanceMul = this.stageThreat.ambushChanceMul * (1 + prepAdd);
+
+      if (this.prepBonusSec >= nCfg.prepAmmoAtSec) {
+        for (const s of this.swatEntities.suspects.values()) {
+          if (s.alive) s.applyPrepTier('ammo');
+        }
+      }
+      if (this.prepBonusSec >= nCfg.prepWeaponModAtSec) {
+        for (const s of this.swatEntities.suspects.values()) {
+          if (s.alive) s.applyPrepTier('weapon');
+        }
+      }
+      if (this.prepBonusSec >= nCfg.prepSupplyAtSec) {
+        this.addSuspectSelfAidKits(1);
+      }
+    }
+    const windowCount = Math.min(3, Math.floor(this.prepBonusSec / nCfg.prepSecPerWindow));
+    if (windowCount > 0 && this.windowBarricades) {
+      const priorityPoints: Vec3[] = [];
+      for (const s of this.swatEntities?.suspects.values() ?? []) {
+        if (s.alive) priorityPoints.push({ x: s.body.px, y: s.body.footY, z: s.body.pz });
+      }
+      for (const c of this.swatEntities?.civilians.values() ?? []) {
+        if (c.alive && !c.evacuated) priorityPoints.push({ x: c.body.px, y: c.body.footY, z: c.body.pz });
+      }
+      if (this.windowBarricades.boardUp(windowCount, priorityPoints) > 0) {
+        this.world.markSunShadowDirty();
+      }
     }
     const p = this.player.position;
     if (this.extraDoorLocks > 0) {
       this.lockExtraDoors(this.extraDoorLocks, p);
+    }
+    const reinforceCount = Math.min(2, Math.floor(this.prepBonusSec / nCfg.prepSecPerReinforce));
+    if (reinforceCount > 0) {
+      this.reinforceInteriorLockedDoors(reinforceCount, p);
     }
     // 交渉が長引いた分、犯人は罠を増やしている
     // 大きい建物ほど仕掛ける扉の候補が多い（規模の追加枠も警戒度・基礎確率で抽選）
@@ -1984,6 +2136,34 @@ export class App {
       const door = cand.splice(idx, 1)[0]!;
       door.locked = true;
     }
+  }
+
+  /** 交渉準備が進んだ分、外周ドアを除く室内施錠ドアに補強（閂）を施す（最大 count 枚）。 */
+  private reinforceInteriorLockedDoors(count: number, start: Vec3): void {
+    const exteriorIds = new Set(listExteriorEntries(this.rooms, this.doors.doors).map((e) => e.id));
+    const minDist = this.squadCfg.doorTrap.minStartDist;
+    const lockedInterior = this.doors.doors.filter(
+      (d) => d.locked && !d.reinforced && d.angle <= 1 && d.targetAngle <= 1 && !exteriorIds.has(d.id),
+    );
+    const far = lockedInterior.filter(
+      (d) => Math.hypot(d.centerX - start.x, d.centerZ - start.z) >= minDist || Math.abs(d.sillY - start.y) > 1.2,
+    );
+    const near = lockedInterior.filter((d) => !far.includes(d));
+    let reinforcedAny = false;
+    let left = count;
+    while (left > 0 && far.length > 0) {
+      const idx = Math.min(far.length - 1, Math.floor(Math.random() * far.length));
+      far.splice(idx, 1)[0]!.setReinforced(true);
+      reinforcedAny = true;
+      left--;
+    }
+    while (left > 0 && near.length > 0) {
+      const idx = Math.min(near.length - 1, Math.floor(Math.random() * near.length));
+      near.splice(idx, 1)[0]!.setReinforced(true);
+      reinforcedAny = true;
+      left--;
+    }
+    if (reinforcedAny) this.applyShadowFlags(this.doors.root);
   }
 
   /** SWAT 側（プレイヤー + 生存隊員）の位置。ドアトラップの起爆判定・人質救出の到達判定に使う。 */
@@ -2288,6 +2468,7 @@ export class App {
     this.standoff.dispose();
     this.hostageGrab?.dispose();
     this.fortify?.dispose();
+    this.windowBarricades?.dispose();
     this.suspectAlert?.dispose();
     this.doorTraps?.dispose();
     this.pepper?.dispose();
@@ -2314,6 +2495,7 @@ export class App {
     this.input.dispose();
     this.audioBridge.dispose();
     this.audio.stopAll();
+    this.alertBus?.clear();
     this.bus.clear();
     window.removeEventListener('resize', this.onResize);
     this.world.dispose();

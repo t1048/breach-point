@@ -155,6 +155,8 @@ export class Door {
   readonly peekAngle: number;
   readonly double: boolean;
   locked: boolean;
+  /** 補強施錠（閂・ウェッジ）が施されているか。蹴破り回数 +2・キーピック時間 ×1.8・C2 優先対象。 */
+  reinforced = false;
   /** 現在角度 / 目標角度（度） */
   angle = 0;
   targetAngle = 0;
@@ -185,6 +187,10 @@ export class Door {
   private readonly frameGroup = new THREE.Group();
   private readonly pivot = new THREE.Group();
   private readonly rightPivot: THREE.Group | null;
+  private readonly reinforceMat: THREE.Material;
+  private reinforceBuilt = false;
+  private reinforceGroup: THREE.Group | null = null;
+  private reinforceRightGroup: THREE.Group | null = null;
   private disposed = false;
 
   constructor(
@@ -237,6 +243,7 @@ export class Door {
       this.tmp.push({ min: { x: 0, y: 0, z: 0 }, max: { x: 0, y: 0, z: 0 } });
     }
     const mats = shared?.materials ?? createDoorMaterials(this.textures, false);
+    this.reinforceMat = mats.hinge;
     this.buildMesh(mats);
     // 扉板の部材（木部・金物）はピボットごとに高々 2 ドロー（木 1 + 金属 1）へ統合し、全ドアでマテリアルを共有する
     batchStaticMeshes(this.pivot, 0, shared?.leafMaterialPool);
@@ -612,8 +619,64 @@ export class Door {
   }
 
   /**
+   * 補強施錠（閂・ウェッジ）を設定/解除する。
+   * 補強時は視覚的な補強バー・ウェッジを表示し、SWAT の蹴破りに +2 回の耐性を与える。
+   */
+  setReinforced(v: boolean): void {
+    if (this.disposed) return;
+    this.reinforced = v;
+    if (v && !this.reinforceBuilt) this.buildReinforceMeshes();
+    if (this.reinforceGroup) this.reinforceGroup.visible = v;
+    if (this.reinforceRightGroup) this.reinforceRightGroup.visible = v;
+  }
+
+  private buildReinforceMeshes(): void {
+    this.reinforceBuilt = true;
+    const th = this.cfg.thickness;
+    const floorGap = 0.006;
+    const topGap = 0.006;
+    const leafH = Math.max(0.4, this.height - floorGap - topGap);
+    const bottomRailH = Math.min(0.19, leafH * 0.14);
+    const topRailH = Math.min(0.12, leafH * 0.1);
+    const handleY = Math.min(
+      leafH - topRailH - 0.12,
+      Math.max(bottomRailH + 0.12, this.cfg.handleHeight ?? DEFAULT_HANDLE_HEIGHT),
+    );
+    const barY = Math.min(leafH - 0.18, handleY + 0.16);
+
+    const buildLeafBar = (targetPivot: THREE.Group, dirSign: 1 | -1): THREE.Group => {
+      const g = new THREE.Group();
+      g.name = 'door-reinforce';
+      const barW = Math.max(0.24, this.leafWidth * 0.84);
+      const barCx = dirSign * (this.leafWidth * 0.5);
+      const addPart = (w: number, h: number, d: number, x: number, y: number, z: number, name: string): void => {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), this.reinforceMat);
+        m.position.set(x, y, z);
+        m.name = name;
+        m.updateMatrix();
+        m.matrixAutoUpdate = false;
+        g.add(m);
+      };
+      for (const side of [-1, 1]) {
+        const zBar = side * (th / 2 + 0.016);
+        addPart(barW, 0.055, 0.024, barCx, barY, zBar, 'door-reinforce-bar');
+        addPart(0.055, 0.11, 0.032, dirSign * (this.leafWidth * 0.14), barY, side * (th / 2 + 0.02), 'door-reinforce-bracket');
+        addPart(0.055, 0.11, 0.032, dirSign * (this.leafWidth * 0.86), barY, side * (th / 2 + 0.02), 'door-reinforce-bracket');
+        addPart(0.11, 0.055, 0.055, dirSign * (this.leafWidth * 0.82), floorGap + 0.03, side * (th / 2 + 0.03), 'door-reinforce-wedge');
+      }
+      targetPivot.add(g);
+      return g;
+    };
+
+    this.reinforceGroup = buildLeafBar(this.pivot, 1);
+    if (this.rightPivot) {
+      this.reinforceRightGroup = buildLeafBar(this.rightPivot, -1);
+    }
+  }
+
+  /**
    * ブリーチング（蹴破り）。全開済みは不可。
-   * faction 'swat'（SWAT モードのプレイヤーと、両モードの AI SWAT）は同じドアに swatBreachKicks 回必要。
+   * faction 'swat'（SWAT モードのプレイヤーと、両モードの AI SWAT）は同じドアに swatBreachKicks 回（補強時は +2 回）必要。
    * 足りない蹴りは音と扉の跳ね返りだけで、施錠・閉じた状態を維持する。
    * faction 'suspect' は 1 回で開く（容疑者の施錠・開閉は command / locked 代入のまま）。
    * 成功時だけ解錠して全開し、doorBreached を発行する。noise(kind:'breach') は毎蹴り。
@@ -626,7 +689,8 @@ export class Door {
       this.swatKickCooldown = SWAT_KICK_GAP_SEC;
       this.swatKicks += 1;
       this.emitBreachNoise();
-      if (this.swatKicks < swatBreachKicks(this.id)) {
+      const neededKicks = swatBreachKicks(this.id) + (this.reinforced ? 2 : 0);
+      if (this.swatKicks < neededKicks) {
         this.beginKickRecoil(playerX, playerZ);
         return false;
       }
@@ -641,7 +705,7 @@ export class Door {
   breachExplosive(fromX: number, fromZ: number): boolean {
     if (this.disposed) return false;
     if (this.stage === 'open' && !this.isMoving) return false;
-    if (!this.locked && this.targetAngle >= this.maxAngle - 1) return false;
+    if (!this.locked && !this.reinforced && this.targetAngle >= this.maxAngle - 1) return false;
     return this.finishBreach(fromX, fromZ, false, Math.max(8, this.cfg.breach.speedMultiplier));
   }
 
@@ -663,7 +727,7 @@ export class Door {
     this.speedMul = this.cfg.breach.speedMultiplier;
   }
 
-  /** 必要回数に達した蹴りまたは C2 爆破。施錠を外して全開にする。 */
+  /** 必要回数に達した蹴りまたは C2 爆破。施錠と補強を外して全開にする。 */
   private finishBreach(
     playerX: number,
     playerZ: number,
@@ -678,6 +742,7 @@ export class Door {
     this.swatKicks = 0;
     this.swatKickCooldown = 0;
     this.locked = false;
+    this.setReinforced(false);
     this.targetAngle = this.maxAngle;
     this.speedMul = speedMul;
     const pos = emitNoise ? this.emitBreachNoise() : { x: this.cx, y: this.sillY + 1, z: this.cz };
@@ -868,7 +933,10 @@ export class DoorSystem {
       resolve: () => this.resolveTarget(),
       label: (target) =>
         target.door.locked
-          ? tr('ドア: 施錠 (G 蹴破り)', 'Door: Locked (G Kick)')
+          ? tr(
+              target.door.reinforced ? 'ドア: 施錠 [補強済] (G 蹴破り)' : 'ドア: 施錠 (G 蹴破り)',
+              target.door.reinforced ? 'Door: Locked [Reinforced] (G Kick)' : 'Door: Locked (G Kick)',
+            )
           : tr(
               `ドア(${target.door.stage}): F 開閉 / ホイール 段階${target.fast ? ' [ノブ]' : ''}`,
               `Door (${target.door.stage}): F Open/Close / Wheel Step${target.fast ? ' [Knob]' : ''}`,

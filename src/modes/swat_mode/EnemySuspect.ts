@@ -73,7 +73,7 @@ export class EnemySuspect implements HitTarget {
   readonly body: HumanoidBody;
   readonly morale: Morale;
   private readonly fsm: StateMachine<SuspectState>;
-  private readonly engage: EngageBehavior | null;
+  private engage: EngageBehavior | null;
   private readonly combat: CombatParams | null;
   private readonly mobility: MobilityParams | null;
   private readonly nav: SuspectNavigator | null;
@@ -118,6 +118,9 @@ export class EnemySuspect implements HitTarget {
   private fatigueReactionAddSecValue = 0;
   /** 消耗による士気ペナルティを適用済みか（1 体につき 1 回だけ） */
   private fatigueMoraleApplied = false;
+  /** 籠城準備の段階強化（ammo / weapon）の二重適用防止フラグ */
+  private prepAmmoApplied = false;
+  private prepWeaponApplied = false;
   /** CS 催涙ガス露出度 (0..100、完全非致死) */
   private gasLevel = 0;
   private gasCoughCd = 0;
@@ -306,6 +309,16 @@ export class EnemySuspect implements HitTarget {
   /** 現在の実効拡散角（度、ガス補正後） */
   get currentSpreadDeg(): number {
     return this.combat?.baseSpreadDeg ?? 0;
+  }
+
+  /** 現在の弾倉残弾数 */
+  get ammoLeft(): number {
+    return this.engage?.ammoLeft ?? this.combat?.magazineSize ?? 0;
+  }
+
+  /** 現在の個体戦闘パラメータ（読み取り専用） */
+  get currentCombat(): Readonly<CombatParams> | null {
+    return this.combat;
   }
 
   /** 毎フレーム更新（士気の低下検知→遷移、自然回復、CSガス反応、FSM）。終端ステートでは回復しない。 */
@@ -524,6 +537,55 @@ export class EnemySuspect implements HitTarget {
   /** 消耗による反応時間への加算（秒。既定 0） */
   get fatigueReactionAddSec(): number {
     return this.fatigueReactionAddSecValue;
+  }
+
+  /**
+   * 籠城準備の時間経過による段階強化（各 tier は二重適用を防止）。
+   * - 'ammo': 弾倉容量 ×1.4、リロード時間 ×0.80、ピーク射撃数 +1、現在弾倉を満タン化
+   * - 'weapon': 弾丸ダメージ ×1.20、基準拡散角 ×0.82（syncGasCombatParams で実効値へ反映）
+   */
+  applyPrepTier(tier: 'ammo' | 'weapon'): void {
+    if (!this.combat) return;
+    if (tier === 'ammo') {
+      if (this.prepAmmoApplied) return;
+      this.prepAmmoApplied = true;
+      this.combat.magazineSize = Math.max(1, Math.round(this.combat.magazineSize * 1.4));
+      this.combat.reloadSec *= 0.80;
+      this.combat.shotsPerPeek += 1;
+      this.refillEngageMagazine();
+      return;
+    }
+    if (tier === 'weapon') {
+      if (this.prepWeaponApplied) return;
+      this.prepWeaponApplied = true;
+      this.combat.shotDamage = Math.max(1, Math.round(this.combat.shotDamage * 1.20));
+      this.baseSpreadDeg *= 0.82;
+      this.syncGasCombatParams();
+    }
+  }
+
+  private refillEngageMagazine(): void {
+    if (!this.engage || !this.combat) return;
+    const maybeRefill = this.engage as unknown as { refillMagazine?: () => void; ammo?: number };
+    if (typeof maybeRefill.refillMagazine === 'function') {
+      maybeRefill.refillMagazine();
+      return;
+    }
+    if (this.ctx && this.state !== SuspectState.ENGAGE) {
+      this.engage = new EngageBehavior(
+        this.combat,
+        this.id,
+        this.body,
+        this.bus,
+        this.ctx,
+        () => this.warned,
+        this.mobility,
+        this.nav,
+        { aimSettle: this.combat.aimSettle },
+      );
+      return;
+    }
+    maybeRefill.ammo = this.combat.magazineSize;
   }
 
   /** 突入前交渉で説得に応じた: その場で投降（拘束待ち） */
