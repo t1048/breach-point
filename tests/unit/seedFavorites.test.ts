@@ -25,7 +25,7 @@ function installMockStorage(): Map<string, string> {
       },
       key: (i: number) => [...store.keys()][i] ?? null,
     },
-    location: { origin: 'https://t1048.github.io', pathname: '/cqb-fps/', search: '' },
+    location: { origin: 'https://t1048.github.io', pathname: '/breach-point/', search: '' },
   };
   return store;
 }

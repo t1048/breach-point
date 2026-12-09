@@ -247,7 +247,7 @@ describe('容疑者モード: 増援ウェーブの廃止', () => {
 
   it('共有 URL に waves パラメータを付けない', () => {
     expect(buildSeedShareUrl({ stage: 'random_embassy', seed: 999, mode: 'suspect' })).toBe(
-      'https://t1048.github.io/cqb-fps/?stage=random_embassy&seed=999&mode=suspect',
+      'https://t1048.github.io/breach-point/?stage=random_embassy&seed=999&mode=suspect',
     );
   });
 });

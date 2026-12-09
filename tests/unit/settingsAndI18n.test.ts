@@ -29,7 +29,7 @@ function installMockStorage(): Map<string, string> {
   };
   (globalThis as unknown as { window?: unknown }).window = {
     localStorage: mockLocalStorage,
-    location: { origin: 'https://t1048.github.io', pathname: '/cqb-fps/' },
+    location: { origin: 'https://t1048.github.io', pathname: '/breach-point/' },
   };
   return store;
 }
@@ -154,9 +154,9 @@ describe('i18n & shareLinks', () => {
     expect(KOFI_URL).toBe('https://ko-fi.com/t1048');
     expect(
       buildSeedShareUrl({ stage: 'random_house', seed: 12345, mode: 'swat' }),
-    ).toBe('https://t1048.github.io/cqb-fps/?stage=random_house&seed=12345');
+    ).toBe('https://t1048.github.io/breach-point/?stage=random_house&seed=12345');
     expect(
       buildSeedShareUrl({ stage: 'random_embassy', seed: 999, mode: 'suspect' }),
-    ).toBe('https://t1048.github.io/cqb-fps/?stage=random_embassy&seed=999&mode=suspect');
+    ).toBe('https://t1048.github.io/breach-point/?stage=random_embassy&seed=999&mode=suspect');
   });
 });
