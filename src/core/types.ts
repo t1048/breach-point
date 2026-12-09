@@ -2017,7 +2017,7 @@ export interface SiegeNegotiationConfig {
 // ======================================================================
 
 /** 交渉の 6 軸（両モードで 1 対 1 に対応する） */
-export type NegotiationAxis = 'power' | 'supplies' | 'medical' | 'intel' | 'time' | 'pressure';
+export type NegotiationAxis = 'talk' | 'power' | 'supplies' | 'medical' | 'intel' | 'time' | 'pressure';
 
 /** SWAT モード（交渉人・指揮官側）のカード */
 export type SwatNegotiationCard =

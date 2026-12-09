@@ -131,16 +131,16 @@ describe('SWAT 交渉: 電源と盗聴器', () => {
     expect(scenario.outcome().bug).toEqual({ planted: true, discovered: false, roomId: 'living' });
   });
 
-  it('選択肢は 6 軸のグループ順に並び、13 個までに収まる（キー 1〜0・Q・W・E）', () => {
+  it('選択肢は 7 軸（対話が先頭）のグループ順に並ぶ', () => {
     for (const scenario of [swatFixture().scenario, suspectFixture().scenario]) {
       const order = scenario.groups!.map((g) => g.id);
-      expect(order).toEqual(['power', 'supplies', 'medical', 'intel', 'time', 'pressure']);
+      expect(order).toEqual(['talk', 'power', 'supplies', 'medical', 'intel', 'time', 'pressure']);
       const idx = scenario.options.map((o) => order.indexOf(o.group ?? ''));
       expect(idx.every((v) => v >= 0)).toBe(true);
       expect([...idx].sort((a, b) => a - b)).toEqual(idx);
-      expect(scenario.options.length).toBeLessThanOrEqual(13);
-      // 6 軸すべてにカードがある
-      expect(new Set(idx).size).toBe(6);
+      // 全軸にカードがあり、先頭は対話軸
+      expect(new Set(idx).size).toBe(7);
+      expect(scenario.options[0]!.group).toBe('talk');
     }
   });
 });

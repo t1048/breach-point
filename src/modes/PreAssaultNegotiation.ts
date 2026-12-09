@@ -221,6 +221,11 @@ function axisGroups(mode: 'swat' | 'suspect'): NegotiationGroup[] {
   const sw = mode === 'swat';
   return [
     {
+      id: 'talk',
+      label: t('🗣 対話', '🗣 TALK'),
+      hint: sw ? t('まずは話を聞く。信頼の階段はここから登る', 'Start by listening — the trust ladder begins here') : t('まず相手の出方を探り、間を持たせる', 'Probe their approach and keep them talking'),
+    },
+    {
       id: 'power',
       label: t('💡 電源', '💡 POWER'),
       hint: sw ? t('消耗を早め、電気を取引材料にする', 'Speed up the wear and trade the power') : t('時間をかけ、人質の容体を盾に勝ち取る', 'Win it late, citing the hostages'),
@@ -726,7 +731,7 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Suspect
     // ---- 4. 情報・盗聴 ----
     {
       id: 'sus_probe',
-      axis: 'intel',
+      axis: 'talk',
       icon: '🕵',
       get label() {
         return probeStage === 0
@@ -860,7 +865,7 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Suspect
     // ---- 5. 時間と準備 ----
     {
       id: 'sus_stall',
-      axis: 'time',
+      axis: 'talk',
       icon: '⏳',
       label: t('時間稼ぎ', 'Stall for Time'),
       desc: t('車やヘリを要求して引き延ばす。繰り返すほど見抜かれる', 'Demand a car or a chopper to drag it out. Harder to pull off twice'),
@@ -1138,7 +1143,9 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Suspect
     cfg,
   );
 
-  const options = cards.map((c) => toOption(engine, c));
+  // 最初に打つ手（対話軸）をカード一覧の先頭に出す。傾聴 / 探りを最優先
+  const openingRank = (c: CardDef): number => (c.axis !== 'talk' ? 2 : c.id === 'swat_listen' || c.id === 'sus_probe' ? 0 : 1);
+  const options = [...cards].sort((a, b) => openingRank(a) - openingRank(b)).map((c) => toOption(engine, c));
   const breachBlackout = (): boolean =>
     !!power && cardUnlocked('keep_power') && power.utilityOn() && !powerPromised && swatCutRoll < cfg.swatBreachCutChance;
 
@@ -1739,7 +1746,7 @@ export function buildSwatNegotiation(ctx: SwatNegotiationContext): SwatNegotiati
     // ---- 4. 情報・盗聴 ----
     {
       id: 'swat_intel',
-      axis: 'intel',
+      axis: 'talk',
       requires: requireStage(1),
       icon: '🕵',
       label: t('内部の様子を聞き出す', 'Gather Interior Intel'),
@@ -1843,7 +1850,7 @@ export function buildSwatNegotiation(ctx: SwatNegotiationContext): SwatNegotiati
     // ---- 5. 時間と準備 ----
     {
       id: 'swat_listen',
-      axis: 'time',
+      axis: 'talk',
       icon: '👂',
       label: t('傾聴・共感（アクティブリスニング）', 'Active Listening'),
       desc: t('気持ちを言葉にして返す。繰り返すほど見透かされやすく、失敗の反動も重くなる', 'Reflect their feelings back. Harder to land repeatedly, with steeper backlash on fail'),
@@ -2082,7 +2089,9 @@ export function buildSwatNegotiation(ctx: SwatNegotiationContext): SwatNegotiati
     },
     cfg,
   );
-  const options = cards.map((c) => toOption(engine, c));
+  // 最初に打つ手（対話軸）をカード一覧の先頭に出す。傾聴 / 探りを最優先
+  const openingRank = (c: CardDef): number => (c.axis !== 'talk' ? 2 : c.id === 'swat_listen' || c.id === 'sus_probe' ? 0 : 1);
+  const options = [...cards].sort((a, b) => openingRank(a) - openingRank(b)).map((c) => toOption(engine, c));
 
   return {
     title: t('突入前交渉 — 立てこもり犯との通話', 'Pre-Assault Negotiation — Call with Suspects'),
