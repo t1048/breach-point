@@ -207,8 +207,8 @@ const CSS = `
 .ngp-sub{font:14px/1.6 sans-serif;color:#a9bed2;margin:4px 0 12px}
 .ngp-tl{flex:none;display:flex;align-items:flex-start;margin:2px 0 14px;padding:10px 14px 8px;background:#0e1620;border:1px solid #2a3b50;border-radius:8px}
 .ngp-tl-node{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;position:relative;text-align:center}
-.ngp-tl-node::before{content:'';position:absolute;top:8px;right:50%;width:100%;height:3px;background:#243447}
-.ngp-tl-node::after{content:'';position:absolute;top:8px;right:50%;width:0;height:3px;background:#7ce2f0;transition:width .7s ease}
+.ngp-tl-node::before{content:'';position:absolute;top:8px;left:-50%;width:100%;height:3px;background:#243447}
+.ngp-tl-node::after{content:'';position:absolute;top:8px;left:-50%;width:0;height:3px;background:#7ce2f0;transition:width .7s ease}
 .ngp-tl-node:first-child::before,.ngp-tl-node:first-child::after{display:none}
 .ngp-tl-node.reached::after{width:100%}
 .ngp-tl-dot{width:19px;height:19px;border-radius:50%;background:#1c2938;border:2px solid #34506a;box-sizing:border-box;position:relative;z-index:1;transition:background .4s,border-color .4s,transform .4s}
@@ -526,6 +526,7 @@ export class NegotiationPhase {
     if (this.disposed || this.visible) return;
     this.visible = true;
     this.root.style.display = 'flex';
+    this.restartTimeline();
     window.addEventListener('keydown', this.onKey);
     (this.tip ? this.autoBtn : this.finishBtn).focus();
   }
@@ -815,9 +816,20 @@ export class NegotiationPhase {
     });
   }
 
+  /** 表示のたびに通報から左→右へ流れ直す（コンストラクタ時点では非表示で見えないため） */
+  private restartTimeline(): void {
+    if (this.tlNodes.length === 0) return;
+    for (const id of this.tlTimers) window.clearTimeout(id);
+    this.tlTimers = [];
+    this.tlReached = -1;
+    for (const n of this.tlNodes) n.classList.remove('reached', 'cur');
+    // 初期状態を一度描画してから点灯させる（transition を効かせる）
+    window.setTimeout(() => this.advanceTimeline(), 60);
+  }
+
   /** 到達済みノードを target まで 1 つずつ点灯させる（instant 時は即時） */
   private advanceTimeline(): void {
-    if (this.tlNodes.length === 0) return;
+    if (this.tlNodes.length === 0 || !this.visible) return;
     const max = this.scenario.maxTurns;
     const used = max - this.scenario.turnsLeft();
     // 交渉開始(2) + 経過ターン分。交渉が終わったら突入ノードまで進む
