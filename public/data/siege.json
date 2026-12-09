@@ -1,7 +1,8 @@
 {
-  "startFatigue": 55,
+  "startFatigue": 20,
   "supplyFatigue": 15,
   "startHour": 6,
+  "negotiationStartHour": 1,
   "powerPreCutChance": 0.35,
   "powerCutFatigue": 10,
   "negotiation": {

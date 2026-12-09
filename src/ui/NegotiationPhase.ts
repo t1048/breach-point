@@ -122,8 +122,11 @@ export interface NegotiationScenario {
   turnsLeft(): number;
   /** いまのターン（1 始まり） */
   turn?(): number;
-  /** 交渉開始時点の籠城経過時間（ストーリーライン表示用。未指定ならタイムライン非表示） */
-  siegeHour?(): number;
+  /**
+   * ストーリーライン表示用の時間軸（籠城経過時間）。交渉は openHour に始まり、
+   * maxTurns 手で endHour の突入に至る。未指定ならタイムライン非表示
+   */
+  timeline?: { openHour(): number; endHour(): number };
   /** 交渉回数の上限（残り回数の表示用） */
   maxTurns: number;
   /** 選択肢のまとまり（表示順）。未指定なら 1 つの一覧 */
@@ -796,21 +799,31 @@ export class NegotiationPhase {
   /** ストーリーライン: 通報 → 現場到着 → 交渉開始(N 時間) → 交渉ごとに 1 時間経過 → 突入 */
   private buildTimeline(): void {
     const sc = this.scenario;
-    if (sc.siegeHour === undefined) {
+    if (sc.timeline === undefined) {
       this.tlEl.style.display = 'none';
       return;
     }
-    const h0 = sc.siegeHour();
-    // 実際の立てこもりでは、通報から 30 分〜2 時間ほどで交渉が始まる。
-    // ここは何時間も続いた交渉の「終盤」（籠城 N 時間目）から始まり、手を打つたびに時間が進む。
+    // 通報 → 現場到着(約 30 分) → 交渉開始(openHour) → 1 手ごとに時間が進む → 突入(endHour)。
+    // 交渉は通報の約 1 時間後に始まり、最後の手で突入の約 6 時間目に至る。
+    const open = sc.timeline.openHour();
+    const end = sc.timeline.endHour();
+    const fmt = (h: number): string => {
+      const min = Math.round((h * 60) / 5) * 5;
+      const hh = Math.floor(min / 60);
+      const mm = min % 60;
+      return mm === 0 ? t(`${hh} 時間`, `${hh}h`) : hh === 0 ? t(`${mm} 分`, `${mm}m`) : t(`${hh} 時間 ${mm} 分`, `${hh}h ${mm}m`);
+    };
     const defs: { label: string; sub: string; breach?: boolean }[] = [
       { label: t('通報', 'Call-in'), sub: t('立てこもり発生', 'Barricade reported') },
-      { label: t('現場到着', 'On Scene'), sub: t('約 30 分後・包囲', '~30 min · perimeter') },
-      { label: t('交渉開始', 'Talks Open'), sub: t('約 1 時間後', '~1h in') },
-      { label: t(`${h0} 時間経過`, `Hour ${h0}`), sub: t('いま・終盤の交渉', 'Now · late talks') },
+      { label: t('現場到着', 'On Scene'), sub: t('通報から約 30 分・包囲', '~30 min · perimeter') },
+      { label: t('交渉開始', 'Talks Open'), sub: t(`通報から ${fmt(open)}`, `${fmt(open)} in`) },
     ];
-    for (let i = 1; i <= sc.maxTurns; i++) defs.push({ label: t(`${h0 + i} 時間経過`, `Hour ${h0 + i}`), sub: t(`交渉 ${i} 手後`, `After move ${i}`) });
-    defs.push({ label: t('突入', 'BREACH'), sub: '', breach: true });
+    // 交渉の手 i を打った後の時間。最後の手は突入ノードに合流する
+    for (let i = 1; i < sc.maxTurns; i++) {
+      const h = open + ((end - open) * i) / sc.maxTurns;
+      defs.push({ label: t(`${fmt(h)}経過`, fmt(h)), sub: t(`交渉 ${i} 手後`, `After move ${i}`) });
+    }
+    defs.push({ label: t('突入', 'BREACH'), sub: t(`約 ${fmt(end)}後`, `~${fmt(end)} in`), breach: true });
     this.tlNodes = defs.map((d) => {
       const n = el('div', `ngp-tl-node${d.breach ? ' breach' : ''}`);
       n.append(el('div', 'ngp-tl-dot'), el('div', 'ngp-tl-label', d.label), el('div', 'ngp-tl-sub', d.sub));
@@ -835,8 +848,8 @@ export class NegotiationPhase {
     if (this.tlNodes.length === 0 || !this.visible) return;
     const max = this.scenario.maxTurns;
     const used = max - this.scenario.turnsLeft();
-    // 「いま」ノード(3) + 経過ターン分。交渉が終わったら突入ノードまで進む
-    const target = this.over ? this.tlNodes.length - 1 : 3 + used;
+    // 「交渉開始」ノード(2) + 打った手の数。交渉が終わったら突入ノードまで進む
+    const target = this.over ? this.tlNodes.length - 1 : Math.min(2 + used, this.tlNodes.length - 2);
     const step = (): void => {
       if (this.disposed) return;
       this.tlReached++;
@@ -844,7 +857,7 @@ export class NegotiationPhase {
         n.classList.toggle('reached', i <= this.tlReached);
         n.classList.toggle('cur', i === this.tlReached && i < this.tlNodes.length - 1);
       });
-      if (this.tlReached < target) this.tlTimers.push(window.setTimeout(step, this.instant ? 0 : this.tlReached < 3 ? 650 : 450));
+      if (this.tlReached < target) this.tlTimers.push(window.setTimeout(step, this.instant ? 0 : this.tlReached < 2 ? 650 : 450));
     };
     if (this.tlReached >= target) return;
     // 既に走っているアニメがあれば続きから（target は常に増加方向）
