@@ -57,7 +57,6 @@
 - 容疑者モード: `buildSuspectNegotiation`（`src/modes/PreAssaultNegotiation.ts:39-490`）。忍耐 100、6 ターン。選択肢 6 個（時間稼ぎ・人質と交換 ×3・鼓舞・脅迫）。人質の交換は `trade()` が共通処理（人質 −1、仲間の士気 −10、忍耐 +dp）。
 - **既存の不一致**: 防弾チョッキの説明文が「耐久 70」だが、実際の値は `player.json` の `suspectVest` = 50。WP2 で説明文を設定値から作るように直す。
 - SWAT モード: `buildSwatNegotiation`（同 `:510-904`）。緊張 45・信頼 10。「信頼構築（食料・水を差し入れ）」は何度でも選べ、緊張 −15・信頼 +20・犯人の士気 +4。
-- 交渉画面の数字キーは `Digit1〜9`（`NegotiationPhase.ts:493`）。容疑者モードの選択肢は本設計で 8 個になり、9 以内に収まる。
 - 容疑者モードの流れ: 交渉 → `startMission()`（籠城の準備時間が始まる）→ 準備時間が尽きると `SuspectMode.ts:344` で `team.beginAssault()`（突入）。
 
 ### 0.5 入力

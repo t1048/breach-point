@@ -12,7 +12,7 @@ import { EnemySuspect } from '../../src/modes/swat_mode/EnemySuspect';
 import { HostageThreat } from '../../src/modes/swat_mode/HostageThreat';
 import type { Interaction } from '../../src/player/Interaction';
 import type { PlayerController } from '../../src/player/PlayerController';
-import { NegotiationPhase, pickAutoOption, type NegotiationScenario } from '../../src/ui/NegotiationPhase';
+import { pickAutoOption, type NegotiationScenario } from '../../src/ui/NegotiationPhase';
 import type { Subtitle } from '../../src/ui/Subtitle';
 import { hasLineOfSight, type Flashbang } from '../../src/weapons/Flashbang';
 import type { WeaponSystem } from '../../src/weapons/WeaponSystem';
@@ -20,7 +20,6 @@ import { Door, swatBreachKicks, type DoorSystem } from '../../src/world/Door';
 import type { TextureLibrary } from '../../src/world/Materials';
 import { WindowBarricadeGroup } from '../../src/world/WindowBarricadeGroup';
 import type { Collider } from '../../src/world/WorldBuilder';
-import { installDomShim, restoreDomShim, type DomShimHandle } from '../e2e/helpers/domShim';
 import { NEG_CFG, fakeHostages, fakeSuspect, powerCtl, suspectFixture, swatFixture } from './helpers/negotiationFixtures';
 
 afterEach(() => {
@@ -355,79 +354,6 @@ describe('新規交渉カード 6 枚（13 枚対称構成）', () => {
         }
       }
     }
-  });
-});
-
-describe('NegotiationPhase UI: 13 枠キー表記（1〜9, 0, Q, W, E）と物理キーエイリアス選択', () => {
-  let dom: DomShimHandle;
-
-  beforeEach(() => {
-    dom = installDomShim();
-    dom.window.setTimeout = setTimeout;
-    dom.window.clearTimeout = clearTimeout;
-  });
-
-  afterEach(() => {
-    restoreDomShim();
-  });
-
-  it('13 枚のカードに 1..9, 0, Q, W, E を表示し、KeyQ/Minus・KeyW/Equal・KeyE で 11〜13 枚目を選択できる', () => {
-    const picked: number[] = [];
-    const base = swatFixture().scenario;
-    const make13Scenario = (): NegotiationScenario => ({
-      ...base,
-      turnsLeft: () => 10,
-      isOver: () => false,
-      options: base.options.map((o, i) => ({
-        ...o,
-        lockedReason: undefined,
-        disabledReason: () => null,
-        run: () => {
-          picked.push(i);
-          return [{ text: `Ran ${o.id}`, tone: 'info' as const }];
-        },
-      })),
-    });
-
-    const ui = new NegotiationPhase(dom.document.body as unknown as HTMLElement, make13Scenario(), () => {});
-    ui.show();
-
-    const keyEls = dom.document.querySelectorAll('.ngp-key');
-    expect(keyEls.map((e) => e.textContent)).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', 'Q', 'W', 'E']);
-    expect(dom.document.querySelector('.ngp-help')?.textContent).toContain('Q・W・E');
-
-    const fireKey = (code: string, ctrlKey = false) => {
-      (dom.window.dispatchEvent as (evt: unknown) => boolean)({
-        type: 'keydown',
-        code,
-        repeat: false,
-        ctrlKey,
-        metaKey: false,
-        altKey: false,
-        preventDefault: () => {},
-      });
-    };
-
-    // 修飾キー付きは無視される
-    fireKey('KeyQ', true);
-    expect(picked).toEqual([]);
-
-    // KeyQ / Minus -> index 10, KeyW / Equal -> index 11, KeyE -> index 12（ロール中は Space で即スキップ）
-    for (const [code, expectedIdx] of [
-      ['KeyQ', 10],
-      ['Minus', 10],
-      ['KeyW', 11],
-      ['Equal', 11],
-      ['KeyE', 12],
-    ] as const) {
-      const prevLen = picked.length;
-      fireKey(code);
-      fireKey('Space');
-      expect(picked).toHaveLength(prevLen + 1);
-      expect(picked[picked.length - 1]).toBe(expectedIdx);
-    }
-
-    ui.dispose();
   });
 });
 
