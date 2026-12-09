@@ -1968,9 +1968,10 @@ export function validateSwatAimSettle(raw: unknown, source = 'ai_profiles'): Aim
 }
 
 export const DEFAULT_SIEGE: SiegeConfig = {
-  startFatigue: 55,
+  startFatigue: 20,
   supplyFatigue: 15,
   startHour: 6,
+  negotiationStartHour: 1,
   powerPreCutChance: 0.35,
   powerCutFatigue: 10,
   player: {
@@ -2020,6 +2021,8 @@ export function validateSiege(raw: unknown, source = 'siege'): SiegeConfig {
   if (supplyFatigue > startFatigue) r.fail('supplyFatigue', 'supplyFatigue は startFatigue 以下である必要があります');
   const startHour = r.numOr(o, 'startHour', '', d.startHour, 1, 72);
   if (!Number.isInteger(startHour)) r.fail('startHour', '整数が必要です');
+  const negotiationStartHour = r.numOr(o, 'negotiationStartHour', '', d.negotiationStartHour, 0.25, 71);
+  if (negotiationStartHour >= startHour) r.fail('negotiationStartHour', 'negotiationStartHour は startHour より小さい必要があります');
   const powerPreCutChance = r.numOr(o, 'powerPreCutChance', '', d.powerPreCutChance, 0, 1);
   const powerCutFatigue = r.numOr(o, 'powerCutFatigue', '', d.powerCutFatigue, 0, 100);
   const po = o.player === undefined ? {} : r.obj(o.player, 'player');
@@ -2109,7 +2112,7 @@ export function validateSiege(raw: unknown, source = 'siege'): SiegeConfig {
     shyRetreatM: r.numOr(so, 'shyRetreatM', 'standoff', ds.shyRetreatM, 0, 10),
     shyHoldSec: r.numOr(so, 'shyHoldSec', 'standoff', ds.shyHoldSec, 0.5, 60),
   };
-  return { startFatigue, supplyFatigue, startHour, powerPreCutChance, powerCutFatigue, player, ai, negotiation, standoff };
+  return { startFatigue, supplyFatigue, startHour, negotiationStartHour, powerPreCutChance, powerCutFatigue, player, ai, negotiation, standoff };
 }
 
 function readCombat(r: Reader, e: Record<string, unknown>, p: string, required: boolean): CombatParams | undefined {

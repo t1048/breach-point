@@ -327,8 +327,10 @@ export interface SuspectNegotiationContext {
   supplyFatigue(): number;
   /** SWAT に電気を止められたときの消耗の増加（siege.powerCutFatigue） */
   powerCutFatigue(): number;
-  /** 籠城 N 時間目（siege.startHour） */
+  /** 突入時点の籠城経過時間（siege.startHour）。交渉はこの時間までに終わる */
   siegeHour(): number;
+  /** 交渉開始時点の籠城経過時間（siege.negotiationStartHour。未指定なら 1） */
+  negotiationStartHour?(): number;
   /** 消耗の段階（表示の色分け用。siege.player.tiers に従う） */
   fatigueTier(): 0 | 1 | 2;
   /** 差し入れに乗じて偵察された（突入時に SWAT がプレイヤーの部屋を知る） */
@@ -367,6 +369,9 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Suspect
   const cfg = ctx.cfg;
   let patience = 100;
   const MAX_TURNS = 7;
+  // 交渉は negotiationStartHour（約 1 時間目）に始まり、MAX_TURNS 手で startHour（約 6 時間目）の突入に至る。
+  const openHour = (): number => ctx.negotiationStartHour?.() ?? 1;
+  const nowHour = (): number => Math.max(1, Math.round(openHour() + ((ctx.siegeHour() - openHour()) * engine.turnsUsed) / MAX_TURNS));
   let broken = false;
   const power = ctx.power;
   /** 交渉が始まった時点で、すでに電気が止められていた */
@@ -619,8 +624,8 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Suspect
       opening: () => [
         {
           text: t(
-            `あなた「もう ${ctx.siegeHour()} 時間だ。熱い珈琲と煙草を郵便受けかドアの隙間から押し込め。覗いたらただじゃ置かねえぞ」`,
-            `You: "It's been ${ctx.siegeHour()} hours. Slide hot coffee and cigarettes through the slot — and keep your heads back."`,
+            `あなた「もう ${nowHour()} 時間だ。熱い珈琲と煙草を郵便受けかドアの隙間から押し込め。覗いたらただじゃ置かねえぞ」`,
+            `You: "It's been ${nowHour()} hours. Slide hot coffee and cigarettes through the slot — and keep your heads back."`,
           ),
           tone: 'me',
         },
@@ -697,8 +702,8 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Suspect
         {
           text: demandMedsGateMet()
             ? t(
-                `あなた「${ctx.siegeHour()} 時間も閉じ込められて人質が頭痛と動悸を訴えてる。常備薬と鎮痛剤を今すぐ回せ！」`,
-                `You: "After ${ctx.siegeHour()} hours in here a hostage is having chest pains and migraines. Send in meds and painkillers now!"`,
+                `あなた「${nowHour()} 時間も閉じ込められて人質が頭痛と動悸を訴えてる。常備薬と鎮痛剤を今すぐ回せ！」`,
+                `You: "After ${nowHour()} hours in here a hostage is having chest pains and migraines. Send in meds and painkillers now!"`,
               )
             : t('あなた「人質用の薬と救急品を差し入れろ。手ぶらで待たせる気か」', 'You: "Send in meds and first-aid supplies for the hostages."'),
           tone: 'me',
@@ -1152,14 +1157,14 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Suspect
   return {
     title: t('立てこもり — SWAT 交渉人との通話', 'Standoff — Call with SWAT Negotiator'),
     subtitle: t(
-      `籠城 ${ctx.siegeHour()} 時間目。1 手ごとに 1 時間が過ぎ、通電中でも消耗はじわじわ進む（+${cfg.fatiguePerTurn}/手）。停電中は急速に悪化（+${cfg.fatiguePerTurnBlackout}/手）し、人質の容体が電気を戻させる材料になる。交渉人の忍耐が尽きると即突入。`,
-      `Hour ${ctx.siegeHour()} of the siege. Each move is an hour: fatigue creeps up even with power (+${cfg.fatiguePerTurn}/move), while blackout drains fast (+${cfg.fatiguePerTurnBlackout}/move) — making the hostages' condition your case to restore power. If patience runs out, SWAT breaches.`,
+      `通報から約 ${openHour()} 時間、交渉が始まった。突入は約 ${ctx.siegeHour()} 時間目の見込みで、1 手ごとに時間が進む。通電中でも消耗はじわじわ進む（+${cfg.fatiguePerTurn}/手）。停電中は急速に悪化（+${cfg.fatiguePerTurnBlackout}/手）し、人質の容体が電気を戻させる材料になる。交渉人の忍耐が尽きると即突入。`,
+      `Talks open about ${openHour()}h after the call-in, with the breach expected around hour ${ctx.siegeHour()}; every move moves the clock. Fatigue creeps up even with power (+${cfg.fatiguePerTurn}/move), while blackout drains fast (+${cfg.fatiguePerTurnBlackout}/move) — making the hostages' condition your case to restore power. If patience runs out, SWAT breaches.`,
     ),
     intro: [
       {
         text: t(
-          `交渉人「${ctx.siegeHour()} 時間だ。お互い限界だろう。そろそろ終わりにする話をしよう」`,
-          `Negotiator: "It's been ${ctx.siegeHour()} hours. We're both running on empty. Let's talk about ending this."`,
+          `交渉人「通報から ${nowHour()} 時間だ。こっちは落ち着いて話を聞く。まず、いま中で何が起きているか教えてくれ」`,
+          `Negotiator: \"It's been about ${nowHour()} hour since the call. I'm here to listen — tell me what's happening in there.\"`,
         ),
         tone: 'them',
       },
@@ -1188,7 +1193,7 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Suspect
         },
         {
           stat: 'fatigue',
-          label: t(`室内の消耗（${ctx.siegeHour()} 時間目）`, `Fatigue Inside (Hour ${ctx.siegeHour()})`),
+          label: t(`室内の消耗（${nowHour()} 時間目）`, `Fatigue Inside (Hour ${nowHour()})`),
           value: ctx.fatigue(),
           max: 100,
           color: FATIGUE_COLORS[ctx.fatigueTier()],
@@ -1249,7 +1254,7 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Suspect
     },
     turnsLeft: () => (broken ? 0 : MAX_TURNS - engine.turnsUsed),
     turn: () => engine.turnsUsed + 1,
-    siegeHour: () => ctx.siegeHour(),
+    timeline: { openHour, endHour: () => ctx.siegeHour() },
     maxTurns: MAX_TURNS,
     isOver: () => broken,
     options,
@@ -1369,6 +1374,7 @@ export interface SwatNegotiationContext {
   /** 電気を止めたときの消耗の増加（siege.powerCutFatigue） */
   powerCutFatigue(): number;
   siegeHour(): number;
+  negotiationStartHour?(): number;
   /** 消耗の段階（表示の色分け用） */
   fatigueTier(): 0 | 1 | 2;
   /** 進行度に応じたカード解放マップ（省略時は全解放） */
@@ -1420,6 +1426,9 @@ export function buildSwatNegotiation(ctx: SwatNegotiationContext): SwatNegotiati
   let tension = 45;
   let trust = 10;
   const MAX_TURNS = 7;
+  // 交渉は negotiationStartHour（約 1 時間目）に始まり、MAX_TURNS 手で startHour（約 6 時間目）の突入に至る。
+  const openHour = (): number => ctx.negotiationStartHour?.() ?? 1;
+  const nowHour = (): number => Math.max(1, Math.round(openHour() + ((ctx.siegeHour() - openHour()) * engine.turnsUsed) / MAX_TURNS));
   let broken = false;
   let ultimatums = 0;
   let listens = 0;
@@ -1620,8 +1629,8 @@ export function buildSwatNegotiation(ctx: SwatNegotiationContext): SwatNegotiati
       opening: () => [
         {
           text: t(
-            `あなた「${ctx.siegeHour()} 時間だ、一服したい頃だろう。熱い珈琲と煙草だけ玄関先に置かせる。少し頭を冷やそう」`,
-            `You: "It's been ${ctx.siegeHour()} hours — you could probably use a smoke. Leaving hot coffee and cigarettes by the door. Let's cool off."`,
+            `あなた「${nowHour()} 時間だ、一服したい頃だろう。熱い珈琲と煙草だけ玄関先に置かせる。少し頭を冷やそう」`,
+            `You: "It's been ${nowHour()} hours — you could probably use a smoke. Leaving hot coffee and cigarettes by the door. Let's cool off."`,
           ),
           tone: 'me',
         },
@@ -1699,8 +1708,8 @@ export function buildSwatNegotiation(ctx: SwatNegotiationContext): SwatNegotiati
       opening: () => [
         {
           text: t(
-            `あなた「もう ${ctx.siegeHour()} 時間だ。人質の体調を確認させてくれ。医療班が電話口で本人の声を聞く必要がある」`,
-            `You: "It's been ${ctx.siegeHour()} hours. Put a hostage on the line — our medics need to hear their voice directly."`,
+            `あなた「もう ${nowHour()} 時間だ。人質の体調を確認させてくれ。医療班が電話口で本人の声を聞く必要がある」`,
+            `You: "It's been ${nowHour()} hours. Put a hostage on the line — our medics need to hear their voice directly."`,
           ),
           tone: 'me',
         },
@@ -2096,12 +2105,12 @@ export function buildSwatNegotiation(ctx: SwatNegotiationContext): SwatNegotiati
   return {
     title: t('突入前交渉 — 立てこもり犯との通話', 'Pre-Assault Negotiation — Call with Suspects'),
     subtitle: t(
-      `籠城 ${ctx.siegeHour()} 時間目の終盤交渉。1 手ごとに 1 時間が過ぎ、通電中でも消耗はじわじわ進み（+${cfg.fatiguePerTurn}/手）、停電すると急速に悪化（+${cfg.fatiguePerTurnBlackout}/手）。長引くほど犯人の準備（罠・窓封鎖・補強ドア・銃器改造）が進む。`,
-      `Late-stage talks, hour ${ctx.siegeHour()} of the siege. Each move is an hour: fatigue creeps up even with power (+${cfg.fatiguePerTurn}/move); a blackout drains it fast (+${cfg.fatiguePerTurnBlackout}/move). Longer talks let them rig traps, board windows, reinforce doors and mod weapons.`,
+      `通報から約 ${openHour()} 時間、交渉が始まった。突入は約 ${ctx.siegeHour()} 時間目の見込みで、1 手ごとに時間が進む。通電中でも消耗はじわじわ進み（+${cfg.fatiguePerTurn}/手）、停電すると急速に悪化（+${cfg.fatiguePerTurnBlackout}/手）。長引くほど犯人の準備（罠・窓封鎖・補強ドア・銃器改造）が進む。`,
+      `Talks open about ${openHour()}h after the call-in, with the breach expected around hour ${ctx.siegeHour()}; every move moves the clock. Fatigue creeps up even with power (+${cfg.fatiguePerTurn}/move); a blackout drains it fast (+${cfg.fatiguePerTurnBlackout}/move). Longer talks let them rig traps, board windows, reinforce doors and mod weapons.`,
     ),
     intro: [
       {
-        text: t(`犯人「……また、あんたか。${ctx.siegeHour()} 時間も同じ話ばっかりだ」`, `Suspect: "...You again. ${ctx.siegeHour()} hours of the same talk."`),
+        text: t(`犯人「……交渉人か。通報されて ${nowHour()} 時間もたってねえ。話すことなんかねえよ」`, `Suspect: \"...A negotiator. It's barely been ${nowHour()} hour since they called it in. I've got nothing to say.\"`),
         tone: 'them',
       },
     ],
@@ -2116,7 +2125,7 @@ export function buildSwatNegotiation(ctx: SwatNegotiationContext): SwatNegotiati
       },
       {
         stat: 'fatigue',
-        label: t(`室内の消耗（${ctx.siegeHour()} 時間目）`, `Fatigue Inside (Hour ${ctx.siegeHour()})`),
+        label: t(`室内の消耗（${nowHour()} 時間目）`, `Fatigue Inside (Hour ${nowHour()})`),
         value: ctx.fatigue(),
         max: 100,
         color: FATIGUE_COLORS[ctx.fatigueTier()],
@@ -2194,7 +2203,7 @@ export function buildSwatNegotiation(ctx: SwatNegotiationContext): SwatNegotiati
     },
     turnsLeft: () => (broken ? 0 : MAX_TURNS - engine.turnsUsed),
     turn: () => engine.turnsUsed + 1,
-    siegeHour: () => ctx.siegeHour(),
+    timeline: { openHour, endHour: () => ctx.siegeHour() },
     maxTurns: MAX_TURNS,
     isOver: () => broken,
     options,

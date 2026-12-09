@@ -1928,7 +1928,10 @@ export interface SiegeAiFatigue {
 export interface SiegeConfig {
   startFatigue: number;
   supplyFatigue: number;
+  /** 突入（= ゲーム本編の開始）時点の籠城経過時間。交渉はこの時間までに終わる */
   startHour: number;
+  /** 交渉が始まる時点の籠城経過時間（通報から現場到着・交渉開始までの間）。通報 → 交渉開始 → startHour で突入 */
+  negotiationStartHour: number;
   /** 容疑者モード: 交渉が始まる時点で SWAT が建物の電気をすでに止めている確率（0〜1） */
   powerPreCutChance: number;
   /** SWAT に電気を止められたときの消耗の増加（0〜100） */
