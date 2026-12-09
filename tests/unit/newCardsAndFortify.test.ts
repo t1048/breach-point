@@ -126,14 +126,14 @@ describe('新規交渉カード 6 枚（13 枚対称構成）', () => {
     const after = statsOf(f.scenario);
     expect(after.get('tension')! - before.get('tension')!).toBe(-12);
     expect(after.get('trust')! - before.get('trust')!).toBe(8);
-    expect(after.get('fatigue')!).toBe(50 - 6);
+    expect(after.get('fatigue')!).toBe(50 - 6 + NEG_CFG.fatiguePerTurn);
     expect(f.scenario.outcome().prepBonusSec).toBe(NEG_CFG.suspectPrepPerTurn + 15);
     expect(card.disabledReason()).not.toBeNull();
 
     // 下限 supplyFatigue (15) を割らない
     const low = swatFixture({ fatigue: 18 });
     low.opt('swat_comfort_items').run();
-    expect(low.st.fatigue).toBe(15);
+    expect(low.st.fatigue).toBe(15 + NEG_CFG.fatiguePerTurn);
   });
 
   it('swat_proof_of_life: Stage 1 条件・失敗時再試行可・成功で人質部屋最大 2 件特定＋処刑抑止 35s', () => {
@@ -241,7 +241,7 @@ describe('新規交渉カード 6 枚（13 枚対称構成）', () => {
     const before = statsOf(f.scenario);
     card.run();
     const after = statsOf(f.scenario);
-    expect(after.get('fatigue')!).toBe(48);
+    expect(after.get('fatigue')!).toBe(48 + NEG_CFG.fatiguePerTurn);
     expect(after.get('patience')! - before.get('patience')!).toBe(-8);
     expect(after.get('prepSeconds')! - before.get('prepSeconds')!).toBe(10);
     expect(ally.morale.value).toBe(54);
@@ -283,7 +283,7 @@ describe('新規交渉カード 6 枚（13 枚対称構成）', () => {
     expect(highF.hostages).toHaveLength(2);
     expect(highF.scenario.outcome().releasedHostageIds).toEqual([]);
     expect(highF.scenario.outcome().suspectMedkits).toBe(1);
-    expect(afterOk.get('fatigue')! - beforeOk.get('fatigue')!).toBe(-10);
+    expect(afterOk.get('fatigue')! - beforeOk.get('fatigue')!).toBe(-10 + NEG_CFG.fatiguePerTurn);
     expect(afterOk.get('prepSeconds')! - beforeOk.get('prepSeconds')!).toBe(15);
     expect(afterOk.get('patience')! - beforeOk.get('patience')!).toBe(-14);
     expect(highF.st.scouted).toBe(true);

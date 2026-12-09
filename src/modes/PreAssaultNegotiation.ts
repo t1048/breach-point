@@ -1152,8 +1152,8 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Suspect
   return {
     title: t('立てこもり — SWAT 交渉人との通話', 'Standoff — Call with SWAT Negotiator'),
     subtitle: t(
-      `籠城 ${ctx.siegeHour()} 時間目。通電中は消耗を抑えられるが（+${cfg.fatiguePerTurn}）、停電中は急速に悪化（+${cfg.fatiguePerTurnBlackout}/ターン）し、人質の容体が電気を戻させる材料になる。交渉人の忍耐が尽きると即突入。`,
-      `Hour ${ctx.siegeHour()} of the siege. Power keeps fatigue steady (+${cfg.fatiguePerTurn}/turn), while blackout drains fast (+${cfg.fatiguePerTurnBlackout}/turn) — making the hostages' condition your case to restore power. If patience runs out, SWAT breaches.`,
+      `籠城 ${ctx.siegeHour()} 時間目。1 手ごとに 1 時間が過ぎ、通電中でも消耗はじわじわ進む（+${cfg.fatiguePerTurn}/手）。停電中は急速に悪化（+${cfg.fatiguePerTurnBlackout}/手）し、人質の容体が電気を戻させる材料になる。交渉人の忍耐が尽きると即突入。`,
+      `Hour ${ctx.siegeHour()} of the siege. Each move is an hour: fatigue creeps up even with power (+${cfg.fatiguePerTurn}/move), while blackout drains fast (+${cfg.fatiguePerTurnBlackout}/move) — making the hostages' condition your case to restore power. If patience runs out, SWAT breaches.`,
     ),
     intro: [
       {
@@ -2096,8 +2096,8 @@ export function buildSwatNegotiation(ctx: SwatNegotiationContext): SwatNegotiati
   return {
     title: t('突入前交渉 — 立てこもり犯との通話', 'Pre-Assault Negotiation — Call with Suspects'),
     subtitle: t(
-      `籠城 ${ctx.siegeHour()} 時間目の終盤交渉。通電中は消耗が進まないが（+${cfg.fatiguePerTurn}）、停電すると急速に悪化（+${cfg.fatiguePerTurnBlackout}/ターン）。長引くほど犯人の準備（罠・窓封鎖・補強ドア・銃器改造）が進む。`,
-      `Late-stage talks, hour ${ctx.siegeHour()} of the siege. Power keeps fatigue steady (+${cfg.fatiguePerTurn}/turn); a blackout drains it fast (+${cfg.fatiguePerTurnBlackout}/turn). Longer talks let them rig traps, board windows, reinforce doors and mod weapons.`,
+      `籠城 ${ctx.siegeHour()} 時間目の終盤交渉。1 手ごとに 1 時間が過ぎ、通電中でも消耗はじわじわ進み（+${cfg.fatiguePerTurn}/手）、停電すると急速に悪化（+${cfg.fatiguePerTurnBlackout}/手）。長引くほど犯人の準備（罠・窓封鎖・補強ドア・銃器改造）が進む。`,
+      `Late-stage talks, hour ${ctx.siegeHour()} of the siege. Each move is an hour: fatigue creeps up even with power (+${cfg.fatiguePerTurn}/move); a blackout drains it fast (+${cfg.fatiguePerTurnBlackout}/move). Longer talks let them rig traps, board windows, reinforce doors and mod weapons.`,
     ),
     intro: [
       {
