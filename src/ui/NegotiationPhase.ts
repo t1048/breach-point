@@ -207,8 +207,8 @@ const CSS = `
 .ngp-sub{font:14px/1.6 sans-serif;color:#a9bed2;margin:4px 0 12px}
 .ngp-tl{flex:none;display:flex;align-items:flex-start;margin:2px 0 14px;padding:10px 14px 8px;background:#0e1620;border:1px solid #2a3b50;border-radius:8px}
 .ngp-tl-node{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;position:relative;text-align:center}
-.ngp-tl-node::before{content:'';position:absolute;top:8px;right:50%;width:100%;height:3px;background:#243447}
-.ngp-tl-node::after{content:'';position:absolute;top:8px;right:50%;width:0;height:3px;background:#7ce2f0;transition:width .7s ease}
+.ngp-tl-node::before{content:'';position:absolute;top:8px;left:-50%;width:100%;height:3px;background:#243447}
+.ngp-tl-node::after{content:'';position:absolute;top:8px;left:-50%;width:0;height:3px;background:#7ce2f0;transition:width .7s ease}
 .ngp-tl-node:first-child::before,.ngp-tl-node:first-child::after{display:none}
 .ngp-tl-node.reached::after{width:100%}
 .ngp-tl-dot{width:19px;height:19px;border-radius:50%;background:#1c2938;border:2px solid #34506a;box-sizing:border-box;position:relative;z-index:1;transition:background .4s,border-color .4s,transform .4s}
@@ -526,6 +526,7 @@ export class NegotiationPhase {
     if (this.disposed || this.visible) return;
     this.visible = true;
     this.root.style.display = 'flex';
+    this.restartTimeline();
     window.addEventListener('keydown', this.onKey);
     (this.tip ? this.autoBtn : this.finishBtn).focus();
   }
@@ -800,12 +801,15 @@ export class NegotiationPhase {
       return;
     }
     const h0 = sc.siegeHour();
+    // 実際の立てこもりでは、通報から 30 分〜2 時間ほどで交渉が始まる。
+    // ここは何時間も続いた交渉の「終盤」（籠城 N 時間目）から始まり、手を打つたびに時間が進む。
     const defs: { label: string; sub: string; breach?: boolean }[] = [
       { label: t('通報', 'Call-in'), sub: t('立てこもり発生', 'Barricade reported') },
-      { label: t('現場到着', 'On Scene'), sub: t('包囲・封鎖', 'Perimeter set') },
-      { label: t('交渉開始', 'Talks Open'), sub: t(`籠城 ${h0} 時間目`, `Hour ${h0}`) },
+      { label: t('現場到着', 'On Scene'), sub: t('約 30 分後・包囲', '~30 min · perimeter') },
+      { label: t('交渉開始', 'Talks Open'), sub: t('約 1 時間後', '~1h in') },
+      { label: t(`${h0} 時間経過`, `Hour ${h0}`), sub: t('いま・終盤の交渉', 'Now · late talks') },
     ];
-    for (let i = 1; i <= sc.maxTurns; i++) defs.push({ label: t(`${i} 時間経過`, `+${i}h`), sub: t(`籠城 ${h0 + i} 時間目`, `Hour ${h0 + i}`) });
+    for (let i = 1; i <= sc.maxTurns; i++) defs.push({ label: t(`${h0 + i} 時間経過`, `Hour ${h0 + i}`), sub: t(`交渉 ${i} 手後`, `After move ${i}`) });
     defs.push({ label: t('突入', 'BREACH'), sub: '', breach: true });
     this.tlNodes = defs.map((d) => {
       const n = el('div', `ngp-tl-node${d.breach ? ' breach' : ''}`);
@@ -815,13 +819,24 @@ export class NegotiationPhase {
     });
   }
 
+  /** 表示のたびに通報から左→右へ流れ直す（コンストラクタ時点では非表示で見えないため） */
+  private restartTimeline(): void {
+    if (this.tlNodes.length === 0) return;
+    for (const id of this.tlTimers) window.clearTimeout(id);
+    this.tlTimers = [];
+    this.tlReached = -1;
+    for (const n of this.tlNodes) n.classList.remove('reached', 'cur');
+    // 初期状態を一度描画してから点灯させる（transition を効かせる）
+    window.setTimeout(() => this.advanceTimeline(), 60);
+  }
+
   /** 到達済みノードを target まで 1 つずつ点灯させる（instant 時は即時） */
   private advanceTimeline(): void {
-    if (this.tlNodes.length === 0) return;
+    if (this.tlNodes.length === 0 || !this.visible) return;
     const max = this.scenario.maxTurns;
     const used = max - this.scenario.turnsLeft();
-    // 交渉開始(2) + 経過ターン分。交渉が終わったら突入ノードまで進む
-    const target = this.over ? this.tlNodes.length - 1 : 2 + used;
+    // 「いま」ノード(3) + 経過ターン分。交渉が終わったら突入ノードまで進む
+    const target = this.over ? this.tlNodes.length - 1 : 3 + used;
     const step = (): void => {
       if (this.disposed) return;
       this.tlReached++;
@@ -829,7 +844,7 @@ export class NegotiationPhase {
         n.classList.toggle('reached', i <= this.tlReached);
         n.classList.toggle('cur', i === this.tlReached && i < this.tlNodes.length - 1);
       });
-      if (this.tlReached < target) this.tlTimers.push(window.setTimeout(step, this.instant ? 0 : this.tlReached < 2 ? 650 : 450));
+      if (this.tlReached < target) this.tlTimers.push(window.setTimeout(step, this.instant ? 0 : this.tlReached < 3 ? 650 : 450));
     };
     if (this.tlReached >= target) return;
     // 既に走っているアニメがあれば続きから（target は常に増加方向）

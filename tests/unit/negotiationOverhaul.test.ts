@@ -41,7 +41,7 @@ function advanceSuspect(f: ReturnType<typeof suspectFixture>, n: number): void {
 describe('siege.json: negotiation', () => {
   it('既定値で読め、欠けたキーは補われ、不正値は拒否される', () => {
     const cfg = validateSiege({}).negotiation;
-    expect(cfg.fatiguePerTurn).toBe(0);
+    expect(cfg.fatiguePerTurn).toBe(5);
     expect(cfg.fatiguePerTurnBlackout).toBe(12);
     expect(cfg.supplyFatigueRecover).toBe(30);
     expect(cfg.powerGate).toEqual({ minTurn: 3, minFatigue: 65, minHostages: 1, penaltyMul: 0.25, patiencePenalty: 15 });
@@ -131,13 +131,13 @@ describe('初手の電源要求は通らない（電源ゲート分離）', () =
     expect(g.requires!()!.met).toBe(false);
   });
 
-  it('sus_keep_power は通電中で消耗が増えなくても 3 ターン目・人質ありで解放される', () => {
+  it('sus_keep_power は通電中の消耗に関係なく 3 ターン目・人質ありで解放される', () => {
     const f = suspectFixture({ fatigue: 30 });
     const keep = f.opt('sus_keep_power');
     const early = keep.chance!()!;
     advanceSuspect(f, 2);
     expect(f.scenario.turn!()).toBe(3);
-    expect(f.st.fatigue).toBe(30);
+    expect(f.st.fatigue).toBe(30 + 2 * NEG_CFG.fatiguePerTurn);
     expect(keep.requires!()!.met).toBe(true);
     expect(keep.chance!()!).toBeGreaterThan(early * 2);
   });
@@ -177,7 +177,7 @@ describe('水・食料のジレンマ', () => {
     expect(f.opt('sus_keep_power').requires!()!.met).toBe(true);
     const beforeKeepChance = f.opt('sus_keep_power').chance!()!;
     f.opt('sus_supplies').run();
-    expect(f.st.fatigue).toBe(60 - NEG_CFG.supplyFatigueRecover + NEG_CFG.fatiguePerTurn);
+    expect(f.st.fatigue).toBe(60 + 2 * NEG_CFG.fatiguePerTurn - NEG_CFG.supplyFatigueRecover + NEG_CFG.fatiguePerTurn);
     // keep_power のゲート自体は開いたままだが、消耗回復により成功率は低下する
     expect(f.opt('sus_keep_power').requires!()!.met).toBe(true);
     expect(f.opt('sus_keep_power').chance!()!).toBeLessThan(beforeKeepChance);
@@ -196,7 +196,7 @@ describe('水・食料のジレンマ', () => {
     // 下限 supplyFatigue(15) 未満には下がらない
     const low = suspectFixture({ fatigue: 30 });
     low.opt('sus_supplies').run();
-    expect(low.st.fatigue).toBe(15);
+    expect(low.st.fatigue).toBe(15 + NEG_CFG.fatiguePerTurn); // 床まで回復してから、この 1 手ぶんの自然上昇
   });
 
   it('容疑者モード: 盗聴器を見つけて壊すと漏洩は無効になる', () => {
@@ -277,10 +277,10 @@ describe('予測（previewAction）と実際の変化は完全に一致する', 
     }
   }
 
-  it('プレビューには自然上昇（通電 0＝非表示 / 停電 +12）が反映される', () => {
+  it('プレビューには自然上昇（通電 +5 / 停電 +12）が反映される', () => {
     const on = suspectFixture({ fatigue: 40 }).scenario.previewAction!('sus_probe')!;
     const off = suspectFixture({ fatigue: 40, cutAtStart: true }).scenario.previewAction!('sus_probe')!;
-    expect(on.stats.find((x) => x.stat === 'fatigue')).toBeUndefined();
+    expect(on.stats.find((x) => x.stat === 'fatigue')!.onSuccessDelta).toBe(NEG_CFG.fatiguePerTurn);
     expect(off.stats.find((x) => x.stat === 'fatigue')!.onSuccessDelta).toBe(NEG_CFG.fatiguePerTurnBlackout);
   });
 

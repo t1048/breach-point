@@ -1986,7 +1986,7 @@ export const DEFAULT_SIEGE: SiegeConfig = {
   },
   ai: { spreadMulPerNorm: 0.3, reactionAddSecAt100: 0.27, moralePenaltyAt100: 20 },
   negotiation: {
-    fatiguePerTurn: 0,
+    fatiguePerTurn: 5,
     fatiguePerTurnBlackout: 12,
     supplyFatigueRecover: 30,
     powerGate: { minTurn: 3, minFatigue: 65, minHostages: 1, penaltyMul: 0.25, patiencePenalty: 15 },
