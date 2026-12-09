@@ -1326,7 +1326,7 @@ export class TitleScreen {
     kicker.className = 'tts-kicker';
     const title = document.createElement('h1');
     title.className = 'tts-title';
-    title.innerHTML = 'CQB <span>TACTICAL</span>';
+    title.innerHTML = 'BREACH <span>POINT</span>';
     const sub = document.createElement('div');
     sub.className = 'tts-sub';
     hero.append(kicker, title, sub);

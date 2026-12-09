@@ -2,9 +2,9 @@
 
 ## Project
 
-SWAT 4 テイストのブラウザ完結型 3D CQB タクティカル FPS。SWAT モードと容疑者（籠城 vs SWAT）モードの 2 モードを備え、シード決定論的ランダムマップ生成・突入前交渉・部隊指示 / 敵 SWAT AI・交戦規定（RoE）・停電 / 配電盤 / 暗視装置・XP 進行度 / 装備解放・日英バイリンガル UI を提供する。
+BREACH POINT。SWAT 4 テイストのブラウザ完結型 3D CQB タクティカル FPS。SWAT モードと容疑者（籠城 vs SWAT）モードの 2 モードを備え、シード決定論的ランダムマップ生成・突入前交渉・部隊指示 / 敵 SWAT AI・交戦規定（RoE）・停電 / 配電盤 / 暗視装置・XP 進行度 / 装備解放・日英バイリンガル UI を提供する。
 
-- **公開先 URL**: `https://t1048.github.io/cqb-fps/`
+- **公開先 URL**: `https://t1048.github.io/breach-point/`
 - **リポジトリ構成**: 単一 SPA（モノレポではない。`public/` に JSON データと `.webp` テクスチャを配置）
 
 ## Stack (do not introduce alternatives)
@@ -58,8 +58,8 @@ SWAT 4 テイストのブラウザ完結型 3D CQB タクティカル FPS。SWAT
 ## Deploy / CI
 
 - **PR CI（`.github/workflows/ci.yml`）**: `pull_request` トリガー、Node 20、`npm ci` → `npx tsc --noEmit` → `npm test` → `npm run test:e2e`。
-- **本番デプロイ（`.github/workflows/deploy.yml`）**: `main` への push および `workflow_dispatch` で起動。`build` ジョブで `npm ci` → `npm test` → `npm run test:e2e` → `npm run build` を実行し、`./dist` を GitHub Pages（`https://t1048.github.io/cqb-fps/`）へデプロイ。
-- **相対パス設定**: `vite.config.ts` の `base: './'` と `DataLoader.ts` の `import.meta.env.BASE_URL` によりサブパス `/cqb-fps/` で動作する。**絶対パス `/data/...` をハードコードしない**。
+- **本番デプロイ（`.github/workflows/deploy.yml`）**: `main` への push および `workflow_dispatch` で起動。`build` ジョブで `npm ci` → `npm test` → `npm run test:e2e` → `npm run build` を実行し、`./dist` を GitHub Pages（`https://t1048.github.io/breach-point/`）へデプロイ。
+- **相対パス設定**: `vite.config.ts` の `base: './'` と `DataLoader.ts` の `import.meta.env.BASE_URL` によりサブパス `/breach-point/` で動作する。**絶対パス `/data/...` をハードコードしない**。
 
 ## Conventions
 

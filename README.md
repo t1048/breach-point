@@ -1,10 +1,10 @@
-# CQB Tactical FPS
+# BREACH POINT
 
-SWAT 4 テイストのブラウザ完結型 3D CQB タクティカル FPS（Three.js + TypeScript + Vite）。
+SWAT 4 テイストのブラウザ完結型 3D CQB タクティカル FPS「BREACH POINT」（Three.js + TypeScript + Vite）。
 
-**▶ [インストール不要・ブラウザですぐ遊ぶ](https://t1048.github.io/cqb-fps/)**
+**▶ [インストール不要・ブラウザですぐ遊ぶ](https://t1048.github.io/breach-point/)**
 
-[![ドア脇にスタックした隊員の 1 人がしゃがんでオプティワンドをドア下に差し込み、室内の敵を映像で捉えている](docs/screenshots/stack-optiwand.webp)](https://t1048.github.io/cqb-fps/)
+[![ドア脇にスタックした隊員の 1 人がしゃがんでオプティワンドをドア下に差し込み、室内の敵を映像で捉えている](docs/screenshots/stack-optiwand.webp)](https://t1048.github.io/breach-point/)
 
 <p align="center"><sub>ドア脇にスタックした分隊。1 人がしゃがんでオプティワンドをドア下に差し込み、室内の敵を見つける。踏み込む前に、中を見る。</sub></p>
 
@@ -27,7 +27,7 @@ SWAT 4 テイストのブラウザ完結型 3D CQB タクティカル FPS（Thre
 
 ゲームはここからブラウザで遊べます：
 
-[https://t1048.github.io/cqb-fps/](https://t1048.github.io/cqb-fps/)
+[https://t1048.github.io/breach-point/](https://t1048.github.io/breach-point/)
 
 ---
 

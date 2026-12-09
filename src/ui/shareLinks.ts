@@ -15,7 +15,7 @@ export function buildSeedShareUrl(info: SeedShareInfo): string {
   const base =
     typeof window !== 'undefined' && window.location
       ? `${window.location.origin}${window.location.pathname}`
-      : 'https://t1048.github.io/cqb-fps/';
+      : 'https://t1048.github.io/breach-point/';
   const params = new URLSearchParams();
   params.set('stage', info.stage);
   params.set('seed', String(info.seed));

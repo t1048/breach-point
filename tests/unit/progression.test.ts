@@ -58,7 +58,7 @@ function installMockStorage(search = ''): Map<string, string> {
   };
   (globalThis as unknown as { window?: unknown }).window = {
     localStorage: mockLocalStorage,
-    location: { origin: 'https://t1048.github.io', pathname: '/cqb-fps/', search },
+    location: { origin: 'https://t1048.github.io', pathname: '/breach-point/', search },
   };
   return store;
 }
