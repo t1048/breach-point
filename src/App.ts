@@ -25,6 +25,7 @@ import { SwatModeEntities } from './modes/swat_mode/SwatModeEntities';
 import { Hud } from './ui/Hud';
 import { Minimap, type FloorPlanAllyState, type FloorPlanWaypoint } from './ui/Minimap';
 import { BriefingScreen } from './ui/BriefingScreen';
+import { applyEntryPoint, pickSuspectModeEntry } from './world/EntryStaging';
 import { NegotiationPhase } from './ui/NegotiationPhase';
 import { SquadTour } from './ui/SquadTour';
 import { isFirstRun, markSeen } from './ui/firstRun';
@@ -274,6 +275,8 @@ export class App {
     onRegenerate: (seed?: number) => void,
     mode: GameMode,
     onBackToTitle: () => void,
+    /** 突入口（SWAT モードはブリーフィングで選ぶ。未指定はメイン玄関） */
+    entry: { id?: string | null; onSelect?: (id: string) => void } = {},
   ) {
     this.mode = mode;
     this.siegeCfg = siegeCfg;
@@ -286,6 +289,9 @@ export class App {
     const swatLoadout = getEffectiveSwatLoadout();
     const suspectLoadoutCfg = getEffectiveSuspectLoadout();
     map = applyMissionRoster(map);
+    // 突入口: SWAT モードはプレイヤーの選択、容疑者モードは敵 SWAT がシードと無関係にその場で選ぶ
+    const entryId = suspect ? pickSuspectModeEntry(map, siegeCfg.entry.suspectModeWeights, Math.random) : (entry.id ?? null);
+    map = applyEntryPoint(map, entryId);
     let swatSpawns: { x: number; y: number; z: number }[] = [];
     let swatCount = 0;
     let loadout: SuspectLoadout | null = null;
@@ -1059,6 +1065,9 @@ export class App {
         onOpenSettings: () => this.pauseMenu.open('settings'),
         seedShareInfo,
         onLoadoutChange: () => this.applyBriefingLoadout(),
+        entryPoints: suspect ? undefined : map.entryPoints,
+        activeEntryId: map.activeEntryId,
+        onSelectEntry: entry.onSelect,
       });
     this.briefingScreen = this.makeBriefing();
     this.briefingScreen.show();

@@ -194,6 +194,48 @@ export interface MapData {
   allies: AllyDef[];
   /** プロシージャル生成マップのシード */
   seed?: number;
+  /** SWAT の突入口の候補（world/EntryStaging.ts が足す。先頭がメイン玄関） */
+  entryPoints?: EntryPointDef[];
+  /** 待機エリアの警察・SWAT 車両（当たりのある遮蔽物。見た目は SiegePerimeter が描く） */
+  vehicles?: StagingVehicleDef[];
+  /** いま使っている突入口の id（applyEntryPoint が設定する） */
+  activeEntryId?: string;
+}
+
+/** 突入口の種類。front = メイン玄関、rear = 裏口・通用口、roof = ヘリで屋上へ降下 */
+export type EntryPointKind = 'front' | 'rear' | 'roof';
+
+/** SWAT の突入口（待機位置と隊員の並び）。 */
+export interface EntryPointDef {
+  id: string;
+  kind: EntryPointKind;
+  /** 地上の待機位置（車両の裏）か、ヘリで降りた屋上か */
+  method: 'ground' | 'heli';
+  /** 突入口の名前（日本語 / 英語） */
+  labelJa: string;
+  labelEn: string;
+  /** 目標のドア（屋上は無し） */
+  doorId?: string;
+  /** プレイヤー（容疑者モードでは先頭の SWAT）の位置 */
+  spawn: PlayerSpawn;
+  /** 隊員の並び（spawn に近い順。必要な人数だけ先頭から使う） */
+  slots: { x: number; y: number; z: number }[];
+  /** ミニマップ・ヘリ演出用の目印（屋上の降下点・ドアの位置） */
+  target: { x: number; y: number; z: number };
+}
+
+export type StagingVehicleKind = 'armored_truck' | 'police_car';
+
+/** 待機エリアの車両。当たりは軸平行の箱（sizeX × height × sizeZ、中心 x,z・接地）。 */
+export interface StagingVehicleDef {
+  kind: StagingVehicleKind;
+  x: number;
+  z: number;
+  /** 車体の前（ローカル +X）の向き。Object3D.rotation.y（度） */
+  rotY: number;
+  sizeX: number;
+  sizeZ: number;
+  height: number;
 }
 
 export interface StageEntry {
@@ -1942,6 +1984,21 @@ export interface SiegeConfig {
   negotiation: SiegeNegotiationConfig;
   /** 突入開始時の膠着（窓越しに見えても撃ち始めない。両モード共通） */
   standoff: SiegeStandoffConfig;
+  /** SWAT の待機エリアと突入口の候補（両モード共通） */
+  entry: SiegeEntryConfig;
+}
+
+/**
+ * SWAT の待機エリアと突入口（siege.json の entry）。world/EntryStaging.ts が使う。
+ * 敷地の外周に車両を置く待機エリアを足し、玄関・裏口・屋上（ヘリ降下）の突入口を用意する。
+ */
+export interface SiegeEntryConfig {
+  /** 敷地の外周に足す待機エリアの奥行(m)。装甲車と隊員の 2 列が収まる幅 */
+  apronDepth: number;
+  /** 屋上階（屋上の床・手すり・屋内へ降りる階段）を生成する確率（0〜1。シードで決まる） */
+  roofAccessChance: number;
+  /** 容疑者モードで敵 SWAT がその突入口を選ぶ重み */
+  suspectModeWeights: { front: number; rear: number; roof: number };
 }
 
 /**

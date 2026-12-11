@@ -44,6 +44,8 @@ let errorEl: HTMLElement | null = null;
 let startToken = 0;
 let currentMapId: string | null = null;
 let currentSeed: number | undefined;
+/** ブリーフィングで選んだ突入口（同じモード・ステージ・シードのあいだだけ有効） */
+let currentEntry: { key: string; id: string } | null = null;
 let currentMode: GameMode = 'swat';
 let stagesPromise: Promise<StageEntry[]> | null = null;
 
@@ -152,6 +154,7 @@ function start(mapId?: string, seed?: number, mode?: GameMode): void {
       if (token !== startToken) return; // 再 start された場合は破棄
       currentMapId = targetId;
       currentSeed = useSeed;
+      const entryKey = `${runMode}:${targetId}:${useSeed}`;
       console.info('[data] loaded', data.map.id, `seed=${useSeed}`, `weapons=${data.weapons.length}`, `profiles=${data.aiProfiles.length}`, `allies=${data.map.allies.length}`, `stairs=${data.map.stairs.length}`, `floors=${data.map.floors.length}`);
       closeTitle(); // 共有レンダラをゲームへ明け渡す
       app = new AppClass(
@@ -173,6 +176,14 @@ function start(mapId?: string, seed?: number, mode?: GameMode): void {
         (nextSeed) => start(targetId, nextSeed ?? randomSeed()),
         runMode,
         () => showTitle(),
+        {
+          id: currentEntry?.key === entryKey ? currentEntry.id : null,
+          // 突入口を選び直したら同じマップ・同じシードでミッションを作り直す（隊員の配置を確実に入れ替える）
+          onSelect: (id) => {
+            currentEntry = { key: entryKey, id };
+            start(targetId, useSeed, runMode);
+          },
+        },
       );
     } catch (err: unknown) {
       console.error(err);

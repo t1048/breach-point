@@ -4,6 +4,8 @@ import type { MapData, RoomDef } from '../../../src/core/types';
 import { blockedAtFiltered, reachableRouteLength } from '../../../src/ai/shared/SquadRoute';
 import { hasLineOfSight } from '../../../src/weapons/Flashbang';
 import { generateRealMap } from './headlessWorld';
+import { DEFAULT_SIEGE, validateMap } from '../../../src/core/DataLoader';
+import { applyEntryPoint, applyEntryStaging } from '../../../src/world/EntryStaging';
 import { createSwatHarness, type SwatHarness } from './simDriver';
 
 /**
@@ -120,8 +122,19 @@ export interface RunResult {
   roomId: string;
 }
 
-export function runSuspectProgress(tpl: Tpl, seed: number, onReady?: () => void): { result: RunResult; dispose: () => void } {
-  const raw = generateRealMap(tpl, seed);
+export function runSuspectProgress(
+  tpl: Tpl,
+  seed: number,
+  onReady?: () => void,
+  entryId?: string,
+): { result: RunResult; dispose: () => void } {
+  let raw = generateRealMap(tpl, seed);
+  if (entryId) {
+    // 突入口の待機エリア（車両の裏・屋上）から突入する。屋上は必ず作る
+    const cfg = { ...DEFAULT_SIEGE.entry, roofAccessChance: entryId === 'roof' ? 1 : 0 };
+    raw = applyEntryPoint(applyEntryStaging(validateMap(raw), cfg), entryId);
+    if (raw.activeEntryId !== entryId) throw new Error(`no ${entryId} entry in ${tpl}#${seed}`);
+  }
   const entry = raw.playerSpawn;
   const setup = prepareSuspectMode(raw);
   const map = setup.map;
@@ -269,18 +282,28 @@ function mulberry32(a: number): () => number {
 }
 
 /** 1 ケースぶんの検証。結果を集計用に返す（乱数は決定論的に固定。PROGRESS_RNG で変種を切り替え） */
-export function checkSuspectProgress(tpl: Tpl, seed: number, variant = Number(process.env.PROGRESS_RNG ?? 0)): RunResult {
+export function checkSuspectProgress(
+  tpl: Tpl,
+  seed: number,
+  variant = Number(process.env.PROGRESS_RNG ?? 0),
+  entryId?: string,
+): RunResult {
   const rngSeed = seed * 7919 + variant * 104729 + tpl.length * 13;
   const spy = vi.spyOn(Math, 'random').mockImplementation(mulberry32(rngSeed));
   let dispose = (): void => {};
   try {
-    const run = runSuspectProgress(tpl, seed, () => {
-      spy.mockImplementation(mulberry32(rngSeed));
-    });
+    const run = runSuspectProgress(
+      tpl,
+      seed,
+      () => {
+        spy.mockImplementation(mulberry32(rngSeed));
+      },
+      entryId,
+    );
     const r = run.result;
     dispose = run.dispose;
     console.log(
-      `[progress] ${tpl}#${seed} floors=${r.floors} tier=${r.tier} locked=${r.lockedAround}+${r.lockedExterior}ext breached=${r.breached} ` +
+      `[progress] ${tpl}#${seed}${entryId ? `@${entryId}` : ''} floors=${r.floors} tier=${r.tier} locked=${r.lockedAround}+${r.lockedExterior}ext breached=${r.breached} ` +
         `see=${r.seeSec?.toFixed(1) ?? 'NONE'}s reach=${r.reachSec?.toFixed(1) ?? 'NONE'}s ` +
         `stall=${r.longestStall.toFixed(1)}s@${r.stallAt.toFixed(0)} cleared=${r.roomsCleared}/${r.roomsTotal} room=${r.roomId}`,
     );
