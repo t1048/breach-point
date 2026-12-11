@@ -226,15 +226,19 @@ export interface EntryPointDef {
 
 export type StagingVehicleKind = 'armored_truck' | 'police_car';
 
-/** 待機エリアの車両。当たりは軸平行の箱（sizeX × height × sizeZ、中心 x,z・接地）。 */
+/**
+ * 待機エリアの車両（中心 x,z・接地）。車体は rotY だけ回っていて、当たりは車体を短い輪切りにした
+ * 軸平行の箱の並び（world/EntryStaging.ts の vehicleBoxes）。
+ */
 export interface StagingVehicleDef {
   kind: StagingVehicleKind;
   x: number;
   z: number;
   /** 車体の前（ローカル +X）の向き。Object3D.rotation.y（度） */
   rotY: number;
-  sizeX: number;
-  sizeZ: number;
+  /** 車体の長さ（ローカル X）・幅（ローカル Z）・高さ */
+  length: number;
+  width: number;
   height: number;
 }
 
@@ -1999,6 +2003,11 @@ export interface SiegeEntryConfig {
   roofAccessChance: number;
   /** 容疑者モードで敵 SWAT がその突入口を選ぶ重み */
   suspectModeWeights: { front: number; rear: number; roof: number };
+  /** 待機エリアの車両の間に空ける通路の幅(m)。この範囲からシードで選ぶ */
+  vehicleGap: { min: number; max: number };
+  /** 装甲車・パトカーの向きのばらつき（辺に平行な向きから最大何度ずれるか） */
+  truckYawJitter: number;
+  carYawJitter: number;
 }
 
 /**

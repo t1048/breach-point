@@ -2011,7 +2011,14 @@ export const DEFAULT_SIEGE: SiegeConfig = {
     prepAmbushMaxAdd: 0.5,
   },
   standoff: { enabled: true, shyRetreatM: 2.5, shyHoldSec: 6 },
-  entry: { apronDepth: 7.5, roofAccessChance: 0.35, suspectModeWeights: { front: 0.45, rear: 0.35, roof: 0.2 } },
+  entry: {
+    apronDepth: 7.5,
+    roofAccessChance: 0.35,
+    suspectModeWeights: { front: 0.45, rear: 0.35, roof: 0.2 },
+    vehicleGap: { min: 1.4, max: 2.4 },
+    truckYawJitter: 14,
+    carYawJitter: 40,
+  },
 };
 
 /** siege.json（必須ファイル。キーの欠落だけ DEFAULT_SIEGE で補う）。 */
@@ -2118,6 +2125,7 @@ export function validateSiege(raw: unknown, source = 'siege'): SiegeConfig {
   const eo = o.entry === undefined ? {} : r.obj(o.entry, 'entry');
   const de = d.entry;
   const wo = eo.suspectModeWeights === undefined ? {} : r.obj(eo.suspectModeWeights, 'entry.suspectModeWeights');
+  const vgo = eo.vehicleGap === undefined ? {} : r.obj(eo.vehicleGap, 'entry.vehicleGap');
   const entry: SiegeEntryConfig = {
     apronDepth: r.numOr(eo, 'apronDepth', 'entry', de.apronDepth, 6, 20),
     roofAccessChance: r.numOr(eo, 'roofAccessChance', 'entry', de.roofAccessChance, 0, 1),
@@ -2126,7 +2134,11 @@ export function validateSiege(raw: unknown, source = 'siege'): SiegeConfig {
       rear: r.numOr(wo, 'rear', 'entry.suspectModeWeights', de.suspectModeWeights.rear, 0, 10),
       roof: r.numOr(wo, 'roof', 'entry.suspectModeWeights', de.suspectModeWeights.roof, 0, 10),
     },
+    vehicleGap: { min: r.numOr(vgo, 'min', 'entry.vehicleGap', de.vehicleGap.min, 1.0, 6), max: 0 },
+    truckYawJitter: r.numOr(eo, 'truckYawJitter', 'entry', de.truckYawJitter, 0, 30),
+    carYawJitter: r.numOr(eo, 'carYawJitter', 'entry', de.carYawJitter, 0, 60),
   };
+  entry.vehicleGap.max = r.numOr(go, 'max', 'entry.vehicleGap', de.vehicleGap.max, entry.vehicleGap.min, 8);
   return { startFatigue, supplyFatigue, startHour, negotiationStartHour, powerPreCutChance, powerCutFatigue, player, ai, negotiation, standoff, entry };
 }
 
