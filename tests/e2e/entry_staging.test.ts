@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { validateMap, validateSiege, DEFAULT_SIEGE } from '../../src/core/DataLoader';
 import type { MapData, SiegeEntryConfig, WindowDef } from '../../src/core/types';
-import { applyEntryPoint, applyEntryStaging } from '../../src/world/EntryStaging';
+import { applyEntryPoint, applyEntryStaging, vehicleBoxes } from '../../src/world/EntryStaging';
+import type { BoxDef } from '../../src/core/types';
 import { hasLineOfSight } from '../../src/weapons/Flashbang';
 import { blockedAtFiltered } from '../../src/ai/shared/SquadRoute';
 import { probeGround } from '../../src/world/Walk';
@@ -116,6 +117,37 @@ describe('entry staging', () => {
       expect(m.rooms.some((r) => r.outdoor && r.name === '屋上' && Math.abs((r.floorY ?? 0) - roof.target.y) < 1e-6)).toBe(true);
     }
     expect(made).toBeGreaterThan(SEEDS.length / 2);
+  });
+
+  it('車両は雑な向きで止まっていて、車両の間は人が通れる', () => {
+    const gap = (a: BoxDef[], b: BoxDef[]): number => {
+      let best = Infinity;
+      for (const x of a)
+        for (const y of b) {
+          const gx = Math.max(0, Math.abs(x.x - y.x) - (x.width + y.width) / 2);
+          const gz = Math.max(0, Math.abs(x.z - y.z) - (x.depth + y.depth) / 2);
+          best = Math.min(best, Math.hypot(gx, gz));
+        }
+      return best;
+    };
+    let skewed = 0;
+    let total = 0;
+    for (const gen of ['house', 'embassy', 'downtown', 'supermarket'] as GeneratorName[]) {
+      for (const seed of SEEDS) {
+        const m = stage(gen, seed);
+        const vs = m.vehicles ?? [];
+        expect(vs.length).toBeGreaterThanOrEqual(2);
+        for (let i = 0; i < vs.length; i++) {
+          total++;
+          if (Math.abs(((vs[i]!.rotY % 90) + 90) % 90) > 3 && Math.abs(((vs[i]!.rotY % 90) + 90) % 90) < 87) skewed++;
+          for (let j = i + 1; j < vs.length; j++) {
+            expect(gap(vehicleBoxes(vs[i]!), vehicleBoxes(vs[j]!)), `${gen}#${seed} vehicles ${i}-${j}`).toBeGreaterThanOrEqual(DEFAULT_SIEGE.entry.vehicleGap.min - 0.01);
+          }
+        }
+      }
+    }
+    // ほとんどの車両は辺に平行でない（整列していない）
+    expect(skewed / total).toBeGreaterThan(0.7);
   });
 
   it('同じシードなら同じ結果（決定論的）', () => {

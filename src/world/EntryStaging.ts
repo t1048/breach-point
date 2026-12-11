@@ -32,13 +32,16 @@ export const VEHICLE_DIMS: Record<StagingVehicleKind, { length: number; width: n
   police_car: { length: 4.7, width: 1.95, height: 1.6 },
 };
 
-/** 車両の中心から敷地の元の縁までの距離（外向き） */
-const TRUCK_OUT = 2.2;
-const CAR_OUT = 2.3;
-/** 隊員の 2 列（車両の裏） */
-const ROW_OUT = [4.35, 5.25];
-const SLOT_GAP = 0.95;
-const SLOT_ALONG = [0, -1, 1, -2, 2, -3, 3];
+/** 隊員の待機位置: 車体の裏側の面から何 m 離れて立つか（1 列目・2 列目） */
+const ROW_BEHIND = [0.6, 1.45];
+/** 車体に沿った待機位置の間隔と、隊員どうしの最小間隔 */
+const SLOT_STEP = 0.8;
+const SLOT_SEP = 0.75;
+/** 当たり箱の輪切りの長さ（回った車体を軸平行の箱の並びで近似する） */
+const VEHICLE_SLICE = 0.6;
+/** 待機位置が揃わないときに車両の置き方を引き直す回数 */
+const LAYOUT_TRIES = 8;
+const MIN_HIDDEN_SLOTS = 8;
 /** 屋上の縁の手すり・階段口の柵の高さ */
 const PARAPET_H = 1.05;
 const PARAPET_T = 0.22;
@@ -211,23 +214,122 @@ function exteriorGroundDoors(map: MapData, sides: readonly Side[]): ExteriorDoor
   return out;
 }
 
-function vehicle(kind: StagingVehicleKind, side: Side, out: number, along: number, flip: boolean): StagingVehicleDef {
-  const dims = VEHICLE_DIMS[kind];
-  const p = place(side, out, along);
-  const tx = -side.nz;
-  const tz = side.nx;
-  const sign = flip ? -1 : 1;
-  const rotY = (Math.atan2(-tz * sign, tx * sign) * 180) / Math.PI;
-  const alongX = Math.abs(tx) > 0.5;
-  return {
-    kind,
-    x: r3(p.x),
-    z: r3(p.z),
-    rotY: r3(rotY),
-    sizeX: alongX ? dims.length : dims.width,
-    sizeZ: alongX ? dims.width : dims.length,
-    height: dims.height,
-  };
+/** 車両を置く辺のローカル座標: u = 辺沿い、v = 元の縁から外向き。phi は辺に平行な向きからの回転（v 側が正） */
+interface LocalVehicle {
+  kind: StagingVehicleKind;
+  u: number;
+  v: number;
+  phi: number;
+  flip: boolean;
+}
+
+/** 回った車体の、辺沿い (eu) と外向き (ev) の半幅 */
+function extentsOf(kind: StagingVehicleKind, phi: number): { eu: number; ev: number } {
+  const d = VEHICLE_DIMS[kind];
+  const c = Math.abs(Math.cos(phi));
+  const s = Math.abs(Math.sin(phi));
+  return { eu: (d.length * c + d.width * s) / 2, ev: (d.length * s + d.width * c) / 2 };
+}
+
+function toVehicleDef(side: Side, lv: LocalVehicle): StagingVehicleDef {
+  const d = VEHICLE_DIMS[lv.kind];
+  const p = place(side, lv.v, lv.u);
+  const c = Math.cos(lv.phi);
+  const s = Math.sin(lv.phi);
+  const dx = c * -side.nz + s * side.nx;
+  const dz = c * side.nx + s * side.nz;
+  let rot = (Math.atan2(-dz, dx) * 180) / Math.PI + (lv.flip ? 180 : 0);
+  if (rot > 180) rot -= 360;
+  return { kind: lv.kind, x: r3(p.x), z: r3(p.z), rotY: r3(rot), length: d.length, width: d.width, height: d.height };
+}
+
+/** 2 つの箱の水平方向の隙間（重なっていれば 0） */
+function boxGap(a: BoxDef, b: BoxDef): number {
+  const gx = Math.max(0, Math.abs(a.x - b.x) - (a.width + b.width) / 2);
+  const gz = Math.max(0, Math.abs(a.z - b.z) - (a.depth + b.depth) / 2);
+  return Math.hypot(gx, gz);
+}
+
+function setGap(a: readonly BoxDef[], b: readonly BoxDef[]): number {
+  let best = Infinity;
+  for (const x of a) for (const y of b) best = Math.min(best, boxGap(x, y));
+  return best;
+}
+
+/** 線分 p→q が箱（y は底面）を通るか */
+function segmentHitsBox(p: Vec3, q: Vec3, b: BoxDef): boolean {
+  const by = b.y ?? 0;
+  const lo = [b.x - b.width / 2, by, b.z - b.depth / 2];
+  const hi = [b.x + b.width / 2, by + b.height, b.z + b.depth / 2];
+  const ps = [p.x, p.y, p.z];
+  const qs = [q.x, q.y, q.z];
+  let t0 = 0;
+  let t1 = 1;
+  for (let i = 0; i < 3; i++) {
+    const d = qs[i]! - ps[i]!;
+    if (Math.abs(d) < 1e-9) {
+      if (ps[i]! < lo[i]! || ps[i]! > hi[i]!) return false;
+      continue;
+    }
+    let ta = (lo[i]! - ps[i]!) / d;
+    let tb = (hi[i]! - ps[i]!) / d;
+    if (ta > tb) [ta, tb] = [tb, ta];
+    t0 = Math.max(t0, ta);
+    t1 = Math.min(t1, tb);
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+
+interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** 外窓の室内側の目線（窓の中心付近から 0.5m 室内）と、窓の外向き法線 */
+interface WindowEye extends Vec3 {
+  wx: number;
+  wz: number;
+  nx: number;
+  nz: number;
+}
+
+function windowEyes(map: MapData): WindowEye[] {
+  const out: WindowEye[] = [];
+  for (const w of map.windows) {
+    if (w.interior) continue;
+    const y0 = w.y ?? 0;
+    const ax = Math.abs((((w.yaw % 180) + 180) % 180) - 90) < 1 ? 1 : 0;
+    const az = 1 - ax;
+    for (const s of [1, -1]) {
+      const x = w.x + ax * 0.5 * s;
+      const z = w.z + az * 0.5 * s;
+      if (!indoorAt(map.rooms, x, z, y0) || indoorAt(map.rooms, w.x - ax * 0.5 * s, w.z - az * 0.5 * s, y0)) continue;
+      for (const along of [-0.35, 0, 0.35]) {
+        out.push({
+          x: x + az * along * w.width,
+          y: y0 + Math.min(1.6, w.sill + w.height * 0.6),
+          z: z + ax * along * w.width,
+          wx: w.x,
+          wz: w.z,
+          nx: -ax * s,
+          nz: -az * s,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+/** 頭の高さ（立ち）の点が、どの外窓からも車両に遮られて見えないか（建物自身の壁は遮蔽に数えない＝控えめ） */
+function hiddenFromWindows(head: Vec3, eyes: readonly WindowEye[], cover: readonly BoxDef[]): boolean {
+  for (const e of eyes) {
+    // 窓の外側の半空間だけが窓から見える
+    if ((head.x - e.wx) * e.nx + (head.z - e.wz) * e.nz < 0.3) continue;
+    if (!cover.some((b) => segmentHitsBox(e, head, b))) return false;
+  }
+  return true;
 }
 
 interface GroundStaging {
@@ -236,33 +338,105 @@ interface GroundStaging {
   slots: { x: number; y: number; z: number }[];
 }
 
-/** 突入口の前の待機位置: 建物側に装甲車（と両脇のパトカー）、その裏に隊員が 2 列で並ぶ */
-function groundStaging(side: Side, along: number, apron: number, cars: number, rng: Rng): GroundStaging {
-  const truck = VEHICLE_DIMS.armored_truck;
-  const car = VEHICLE_DIMS.police_car;
-  const reach = side.span + apron;
-  const maxAlong = Math.max(0, reach - truck.length / 2 - 0.6);
-  const a = Math.max(-maxAlong, Math.min(maxAlong, along));
-  const vehicles: StagingVehicleDef[] = [vehicle('armored_truck', side, TRUCK_OUT, a, rng.chance(0.5))];
-  const carOffset = truck.length / 2 + car.length / 2 + 0.25;
-  const carSides = cars >= 2 ? [-1, 1] : cars === 1 ? [rng.chance(0.5) ? -1 : 1] : [];
-  for (const s of carSides) {
-    let ca = a + s * carOffset;
-    if (Math.abs(ca) + car.length / 2 > reach - 0.3) ca = a - s * carOffset;
-    if (Math.abs(ca) + car.length / 2 > reach - 0.3) continue;
-    if (vehicles.some((v) => v.kind === 'police_car' && Math.abs(alongOf(side, v.x, v.z) - ca) < 1)) continue;
-    vehicles.push(vehicle('police_car', side, CAR_OUT, ca, rng.chance(0.5)));
+interface StagingCtx {
+  apron: number;
+  cfg: SiegeEntryConfig;
+  rng: Rng;
+  eyes: readonly WindowEye[];
+  /** 既に置いた車両（別の突入口のもの） */
+  others: readonly StagingVehicleDef[];
+  /** 敷地内の壁・遮蔽物（待機位置が重ならないように） */
+  obstacles: readonly BoxDef[];
+}
+
+/** 装甲車と両脇のパトカーを、駆けつけて止めたままの雑な向きで置く。車両の間は人が通れるだけ空ける */
+function layoutVehicles(side: Side, along: number, ctx: StagingCtx): LocalVehicle[] | null {
+  const { rng, cfg } = ctx;
+  const reach = side.span + ctx.apron;
+  const deg = Math.PI / 180;
+  const otherBoxes = ctx.others.flatMap(vehicleBoxes);
+  const clearOfOthers = (lv: LocalVehicle): boolean => otherBoxes.length === 0 || setGap(vehicleBoxes(toVehicleDef(side, lv)), otherBoxes) >= cfg.vehicleGap.min;
+
+  const tPhi = rng.range(-1, 1) * cfg.truckYawJitter * deg;
+  const te = extentsOf('armored_truck', tPhi);
+  const tMax = reach - te.eu - 0.4;
+  if (tMax < 0) return null;
+  const truck: LocalVehicle = {
+    kind: 'armored_truck',
+    u: Math.max(-tMax, Math.min(tMax, along + rng.range(-0.9, 0.9))),
+    v: rng.range(0.5, 1.2) + te.ev,
+    phi: tPhi,
+    flip: rng.chance(0.5),
+  };
+  if (!clearOfOthers(truck)) return null;
+  const out: LocalVehicle[] = [truck];
+  const truckBoxes = vehicleBoxes(toVehicleDef(side, truck));
+  const order = rng.chance(0.5) ? [-1, 1] : [1, -1];
+  for (const s of order) {
+    const phi = rng.range(-1, 1) * cfg.carYawJitter * deg;
+    const ce = extentsOf('police_car', phi);
+    const gap = rng.range(cfg.vehicleGap.min, cfg.vehicleGap.max);
+    const car: LocalVehicle = { kind: 'police_car', u: truck.u + s * (te.eu + ce.eu + gap), v: rng.range(0.4, 1.5) + ce.ev, phi, flip: rng.chance(0.5) };
+    // 当たり箱（輪切り）どうしの隙間が通路の幅になるまで離す
+    for (let i = 0; i < 40 && setGap(vehicleBoxes(toVehicleDef(side, car)), truckBoxes) < gap; i++) car.u += s * 0.15;
+    if (Math.abs(car.u) + ce.eu > reach - 0.3) continue;
+    if (!clearOfOthers(car)) continue;
+    out.push(car);
   }
-  const yaw = spawnYawToward(-side.nx, -side.nz);
-  const slots: { x: number; y: number; z: number }[] = [];
-  for (const k of SLOT_ALONG) {
-    for (const out of ROW_OUT) {
-      const p = place(side, out, a + k * SLOT_GAP);
-      slots.push({ x: r3(p.x), y: 0, z: r3(p.z) });
+  return out;
+}
+
+/** 車体の裏（建物と反対側）に沿って、窓から見えない待機位置を拾う */
+function stagingSlots(side: Side, lvs: readonly LocalVehicle[], defs: readonly StagingVehicleDef[], ctx: StagingCtx): { x: number; y: number; z: number }[] {
+  const reach = side.span + ctx.apron;
+  const cover = [...ctx.others, ...defs].flatMap(vehicleBoxes);
+  const solids = ctx.obstacles.filter((b) => (b.y ?? 0) < 1.8);
+  const cands: { x: number; z: number; key: number }[] = [];
+  const truck = lvs[0]!;
+  const td = VEHICLE_DIMS[truck.kind];
+  const anchor = place(side, truck.v + Math.cos(truck.phi) * (td.width / 2 + ROW_BEHIND[0]!), truck.u - Math.sin(truck.phi) * (td.width / 2 + ROW_BEHIND[0]!));
+  for (const lv of lvs) {
+    const d = VEHICLE_DIMS[lv.kind];
+    const au = Math.cos(lv.phi);
+    const av = Math.sin(lv.phi);
+    for (let t = -d.length / 2 + 0.45; t <= d.length / 2 - 0.45 + 1e-6; t += SLOT_STEP) {
+      for (const row of ROW_BEHIND) {
+        const off = d.width / 2 + row;
+        const u = lv.u + au * t - av * off;
+        const v = lv.v + av * t + au * off;
+        if (v < 0.3 || v > ctx.apron - 0.6 || Math.abs(u) > reach - 0.6) continue;
+        const p = place(side, v, u);
+        const probe: BoxDef = { x: p.x, z: p.z, width: 0, depth: 0, height: 1.8 };
+        if (cover.some((b) => boxGap(b, probe) < 0.42)) continue;
+        if (solids.some((b) => distToRect(boxRect(b), p.x, p.z) < 0.42)) continue;
+        if (!hiddenFromWindows({ x: p.x, y: 1.55, z: p.z }, ctx.eyes, cover)) continue;
+        cands.push({ x: p.x, z: p.z, key: Math.hypot(p.x - anchor.x, p.z - anchor.z) });
+      }
     }
   }
-  const first = slots[0]!;
-  return { vehicles, spawn: { x: first.x, y: 0, z: first.z, yaw }, slots };
+  cands.sort((a, b) => a.key - b.key);
+  const slots: { x: number; y: number; z: number }[] = [];
+  for (const c of cands) {
+    if (slots.some((s) => Math.hypot(s.x - c.x, s.z - c.z) < SLOT_SEP)) continue;
+    slots.push({ x: r3(c.x), y: 0, z: r3(c.z) });
+  }
+  return slots;
+}
+
+/** 突入口の前の待機位置: 建物側に装甲車とパトカーを雑に止め、隊員はその裏に隠れる */
+function groundStaging(side: Side, along: number, ctx: StagingCtx): GroundStaging | null {
+  let best: { defs: StagingVehicleDef[]; slots: { x: number; y: number; z: number }[] } | null = null;
+  for (let i = 0; i < LAYOUT_TRIES; i++) {
+    const lvs = layoutVehicles(side, along, ctx);
+    if (!lvs) continue;
+    const defs = lvs.map((lv) => toVehicleDef(side, lv));
+    const slots = stagingSlots(side, lvs, defs, ctx);
+    if (!best || slots.length > best.slots.length) best = { defs, slots };
+    if (slots.length >= MIN_HIDDEN_SLOTS + 2) break;
+  }
+  if (!best || best.slots.length === 0) return null;
+  const first = best.slots[0]!;
+  return { vehicles: best.defs, spawn: { x: first.x, y: 0, z: first.z, yaw: spawnYawToward(-side.nx, -side.nz) }, slots: best.slots };
 }
 
 /** 敷地の外周に待機エリアの地面を足す（元の敷地の地面スラブと同じ厚み・材質） */
@@ -628,8 +802,10 @@ export function applyEntryStaging(map: MapData, cfg: SiegeEntryConfig): MapData 
   const frontDoor = frontDoors[0] ?? null;
   const vehicles: StagingVehicleDef[] = [];
   const entries: EntryPointDef[] = [];
-  const front = groundStaging(frontSide, frontDoor ? frontDoor.along : alongOf(frontSide, sp.x, sp.z), apron, 2, rng);
-  vehicles.push(...front.vehicles);
+  const ctx: StagingCtx = { apron, cfg, rng, eyes: windowEyes(m), others: vehicles, obstacles: [...m.walls, ...m.covers] };
+  const front = groundStaging(frontSide, frontDoor ? frontDoor.along : alongOf(frontSide, sp.x, sp.z), ctx);
+  if (front) vehicles.push(...front.vehicles);
+  // 車両を置けなかったとき（ほぼ無い）は生成器の開始位置のまま
   entries.push({
     id: 'front',
     kind: 'front',
@@ -637,8 +813,8 @@ export function applyEntryStaging(map: MapData, cfg: SiegeEntryConfig): MapData 
     labelJa: 'メイン玄関',
     labelEn: 'Main entrance',
     ...(frontDoor ? { doorId: frontDoor.door.id } : {}),
-    spawn: front.spawn,
-    slots: front.slots,
+    spawn: front ? front.spawn : { ...sp },
+    slots: front ? front.slots : [],
     target: frontDoor ? { x: frontDoor.door.x, y: 0, z: frontDoor.door.z } : { x: sp.x, y: sp.y, z: sp.z },
   });
 
@@ -648,8 +824,8 @@ export function applyEntryStaging(map: MapData, cfg: SiegeEntryConfig): MapData 
     .filter((d) => sideKey(d.side) !== sideKey(frontSide))
     .map((d) => ({ d, score: (opposite(d.side) ? 100 : 0) + (frontDoor ? Math.hypot(d.door.x - frontDoor.door.x, d.door.z - frontDoor.door.z) : 0) }))
     .sort((a, b) => b.score - a.score || a.d.door.id.localeCompare(b.d.door.id))[0]?.d;
-  if (rear) {
-    const st = groundStaging(rear.side, rear.along, apron, 2, rng);
+  const st = rear ? groundStaging(rear.side, rear.along, ctx) : null;
+  if (rear && st) {
     vehicles.push(...st.vehicles);
     const opp = opposite(rear.side);
     entries.push({
@@ -707,7 +883,23 @@ export function pickSuspectModeEntry(map: MapData, weights: SiegeEntryConfig['su
   return list[list.length - 1]!.id;
 }
 
-/** 車両の当たり箱（軸平行・接地） */
-export function vehicleBox(v: StagingVehicleDef): BoxDef {
-  return { x: v.x, z: v.z, width: v.sizeX, depth: v.sizeZ, height: v.height };
+/**
+ * 車両の当たり箱（接地）。回った車体は短い輪切りの軸平行の箱を並べて近似する（向きが軸に沿っていれば 1 箱）。
+ */
+export function vehicleBoxes(v: StagingVehicleDef): BoxDef[] {
+  const r = (v.rotY * Math.PI) / 180;
+  const ax = Math.abs(Math.cos(r));
+  const az = Math.abs(Math.sin(r));
+  if (az < 1e-3) return [{ x: v.x, z: v.z, width: v.length, depth: v.width, height: v.height }];
+  if (ax < 1e-3) return [{ x: v.x, z: v.z, width: v.width, depth: v.length, height: v.height }];
+  const dx = Math.cos(r);
+  const dz = -Math.sin(r);
+  const n = Math.max(1, Math.ceil(v.length / VEHICLE_SLICE));
+  const s = v.length / n;
+  const out: BoxDef[] = [];
+  for (let i = 0; i < n; i++) {
+    const c = -v.length / 2 + (i + 0.5) * s;
+    out.push({ x: r3(v.x + dx * c), z: r3(v.z + dz * c), width: r3(s * ax + v.width * az), depth: r3(s * az + v.width * ax), height: v.height });
+  }
+  return out;
 }

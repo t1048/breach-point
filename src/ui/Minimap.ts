@@ -539,10 +539,19 @@ function drawStaticFloorPlan(
       ctx.fillStyle = v.kind === 'armored_truck' ? 'rgba(52, 62, 78, 0.95)' : 'rgba(150, 160, 172, 0.85)';
       ctx.strokeStyle = 'rgba(10, 16, 24, 0.9)';
       ctx.lineWidth = 1;
-      const x0 = toX(v.x - v.sizeX / 2);
-      const y0 = toY(v.z - v.sizeZ / 2);
-      ctx.fillRect(x0, y0, v.sizeX * scale, v.sizeZ * scale);
-      ctx.strokeRect(x0, y0, v.sizeX * scale, v.sizeZ * scale);
+      // 車体は rotY だけ回っている（ローカル +X = 車体の前 → 世界 (cos, -sin)）
+      const r = v.rotY * DEG2RAD;
+      const fx = Math.cos(r);
+      const fz = -Math.sin(r);
+      ctx.beginPath();
+      for (const [a, b] of [[1, 1], [1, -1], [-1, -1], [-1, 1]] as const) {
+        const wx = v.x + (fx * v.length * a) / 2 - (fz * v.width * b) / 2;
+        const wz = v.z + (fz * v.length * a) / 2 + (fx * v.width * b) / 2;
+        ctx.lineTo(toX(wx), toY(wz));
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
     }
     ctx.restore();
   }
