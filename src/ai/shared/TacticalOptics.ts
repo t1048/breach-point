@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { disposeObject } from '../../core/dispose';
-import type { Vec3 } from '../../core/types';
+import type { NvgGeneration, Vec3 } from '../../core/types';
 import { raycastColliders } from '../../world/ColliderIndex';
 import type { Collider } from '../../world/WorldBuilder';
 
@@ -12,8 +12,22 @@ export const CONE_UNIT_END_RADIUS = 0.2;
 const UNIT_Z = new THREE.Vector3(0, 0, 1);
 
 /**
+ * 赤外線レーザー専用の描画レイヤー。肉眼（既定のカメラ）では見えず、
+ * プレイヤーが Gen3 暗視装置を装着しているときだけカメラがこのレイヤーを描く。
+ */
+export const IR_LASER_LAYER = 1;
+/** 暗視装置の装着度がこれ以上になったら IR レーザーを描く */
+export const IR_LASER_MIN_NVG_LEVEL = 0.5;
+
+/** プレイヤーの暗視装置の状態から IR レーザーが見えるか（Gen3 を装着中のみ） */
+export function irLaserVisibleFor(nvg: { generation: NvgGeneration; level: number } | null | undefined): boolean {
+  return !!nvg && nvg.generation === 'gen3' && nvg.level >= IR_LASER_MIN_NVG_LEVEL;
+}
+
+/**
  * 隊員 1 名分のタクティカルレーザー・着弾ドット（F11）。
  * フラッシュライトの光芒メッシュは残すが常に非表示。動的ライトは追加しない。
+ * レーザーとドットは不可視の赤外線で、IR_LASER_LAYER にだけ載せる（Gen3 暗視装置越しにのみ見える）。
  */
 export class TacticalOptics {
   readonly group = new THREE.Group();
@@ -66,6 +80,7 @@ export class TacticalOptics {
     this.coneMesh.frustumCulled = false;
     this.coneMesh.visible = false;
 
+    for (const m of [this.laserMesh, this.dotMesh, this.coneMesh]) m.layers.set(IR_LASER_LAYER);
     this.group.add(this.laserMesh, this.dotMesh, this.coneMesh);
   }
 
