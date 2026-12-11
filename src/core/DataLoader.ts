@@ -18,6 +18,7 @@ import type {
   SiegePlayerFatigue,
   SiegeNegotiationConfig,
   SiegeStandoffConfig,
+  SiegeEntryConfig,
   AmbushParams,
   MirrorConfig,
   OptiwandConfig,
@@ -95,6 +96,7 @@ import type {
 } from './types';
 import { DEDICATED_MOTIF_IDS, DEFAULT_SWAT_HEARING, DEFAULT_SWAT_INTEL, MOTIF_IDS } from './types';
 import { generateMap, pickStageVariant, verifyFallbackFeasibility } from '../world/generator';
+import { applyEntryStaging } from '../world/EntryStaging';
 
 import { DataError } from './DataError';
 import { STEP_HEIGHT } from '../world/Walk';
@@ -2009,6 +2011,7 @@ export const DEFAULT_SIEGE: SiegeConfig = {
     prepAmbushMaxAdd: 0.5,
   },
   standoff: { enabled: true, shyRetreatM: 2.5, shyHoldSec: 6 },
+  entry: { apronDepth: 7.5, roofAccessChance: 0.35, suspectModeWeights: { front: 0.45, rear: 0.35, roof: 0.2 } },
 };
 
 /** siege.json（必須ファイル。キーの欠落だけ DEFAULT_SIEGE で補う）。 */
@@ -2112,7 +2115,19 @@ export function validateSiege(raw: unknown, source = 'siege'): SiegeConfig {
     shyRetreatM: r.numOr(so, 'shyRetreatM', 'standoff', ds.shyRetreatM, 0, 10),
     shyHoldSec: r.numOr(so, 'shyHoldSec', 'standoff', ds.shyHoldSec, 0.5, 60),
   };
-  return { startFatigue, supplyFatigue, startHour, negotiationStartHour, powerPreCutChance, powerCutFatigue, player, ai, negotiation, standoff };
+  const eo = o.entry === undefined ? {} : r.obj(o.entry, 'entry');
+  const de = d.entry;
+  const wo = eo.suspectModeWeights === undefined ? {} : r.obj(eo.suspectModeWeights, 'entry.suspectModeWeights');
+  const entry: SiegeEntryConfig = {
+    apronDepth: r.numOr(eo, 'apronDepth', 'entry', de.apronDepth, 6, 20),
+    roofAccessChance: r.numOr(eo, 'roofAccessChance', 'entry', de.roofAccessChance, 0, 1),
+    suspectModeWeights: {
+      front: r.numOr(wo, 'front', 'entry.suspectModeWeights', de.suspectModeWeights.front, 0, 10),
+      rear: r.numOr(wo, 'rear', 'entry.suspectModeWeights', de.suspectModeWeights.rear, 0, 10),
+      roof: r.numOr(wo, 'roof', 'entry.suspectModeWeights', de.suspectModeWeights.roof, 0, 10),
+    },
+  };
+  return { startFatigue, supplyFatigue, startHour, negotiationStartHour, powerPreCutChance, powerCutFatigue, player, ai, negotiation, standoff, entry };
 }
 
 function readCombat(r: Reader, e: Record<string, unknown>, p: string, required: boolean): CombatParams | undefined {
@@ -3282,19 +3297,21 @@ export const DataLoader = {
     }
     // 同じ規模の中の建物候補（住宅・銀行・機内など）をシードで 1 つ選ぶ
     const picked = pickStageVariant(effectiveStage, seed);
-    const tpl = await DataLoader.loadGeneratorTemplate(picked.generator);
+    const [tpl, siege] = await Promise.all([DataLoader.loadGeneratorTemplate(picked.generator), DataLoader.loadSiege()]);
     validateGeneratorReferences(tpl, profiles);
+    // 敷地外周の待機エリア（警察・SWAT 車両の裏）と突入口の候補（玄関・裏口・ときどき屋上）を足す
+    const stage2 = (map: MapData): MapData => applyEntryStaging(map, siege.entry);
     if (tpl.type === 'modular') {
       // 扉リーフ高は doors.json の height を一元契約として生成器へ渡す（§2.2）。
       const doorLeafHeight = modularDoorLeafHeight(doorConfig);
       verifyModularFallback(tpl, doorLeafHeight);
-      return validateMap(generateMap(tpl, seed, stage.id, doorLeafHeight, picked.motif), `generator:${tpl.id}#${seed}`);
+      return stage2(validateMap(generateMap(tpl, seed, stage.id, doorLeafHeight, picked.motif), `generator:${tpl.id}#${seed}`));
     }
     if (tpl.type === 'aircraft' || tpl.type === 'supermarket' || tpl.type === 'cargo_ship' || tpl.type === 'downtown') {
       const doorLeafHeight = modularDoorLeafHeight(doorConfig);
-      return validateMap(generateMap(tpl, seed, stage.id, doorLeafHeight), `generator:${tpl.id}#${seed}`);
+      return stage2(validateMap(generateMap(tpl, seed, stage.id, doorLeafHeight), `generator:${tpl.id}#${seed}`));
     }
-    return validateMap(generateMap(tpl, seed, stage.id, undefined, picked.motif), `generator:${tpl.id}#${seed}`);
+    return stage2(validateMap(generateMap(tpl, seed, stage.id, undefined, picked.motif), `generator:${tpl.id}#${seed}`));
   },
   /** 共通JSONを並列ロードし検証、続いてステージのマップを読み込み/生成。不正なら DataError を throw。 */
   async loadAll(stage: StageEntry, seed?: number, allowedMotifs?: readonly MotifId[]): Promise<GameData> {

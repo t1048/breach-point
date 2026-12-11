@@ -532,6 +532,21 @@ function drawStaticFloorPlan(
     ctx.restore();
   }
 
+  // 待機エリアの車両（地上階の表示のときだけ）
+  if (map.vehicles && map.vehicles.length > 0 && (options.floorY === undefined || Math.abs(options.floorY) < 1)) {
+    ctx.save();
+    for (const v of map.vehicles) {
+      ctx.fillStyle = v.kind === 'armored_truck' ? 'rgba(52, 62, 78, 0.95)' : 'rgba(150, 160, 172, 0.85)';
+      ctx.strokeStyle = 'rgba(10, 16, 24, 0.9)';
+      ctx.lineWidth = 1;
+      const x0 = toX(v.x - v.sizeX / 2);
+      const y0 = toY(v.z - v.sizeZ / 2);
+      ctx.fillRect(x0, y0, v.sizeX * scale, v.sizeZ * scale);
+      ctx.strokeRect(x0, y0, v.sizeX * scale, v.sizeZ * scale);
+    }
+    ctx.restore();
+  }
+
   // 侵入地点マーカー（ブリーフィング用）
   if (options.showSpawn) {
     const sx = toX(map.playerSpawn.x);

@@ -98,6 +98,9 @@ export class SiegePerimeter {
   private readonly spill: THREE.PointLight | null = null;
   private readonly glowTex: THREE.Texture | null;
   private time = 0;
+  private heli: THREE.Group | null = null;
+  private heliBase: THREE.Vector3 | null = null;
+  private rotor: THREE.Group | null = null;
 
   constructor(map: MapData, mat: MatFn, opts: { urban: boolean }) {
     this.root.name = 'siege-perimeter';
@@ -116,21 +119,14 @@ export class SiegePerimeter {
     if (opts.urban) for (const s of sides) this.buildBlock(s, mat, rng);
     for (const s of sides) this.buildBarrier(s, mat);
 
-    // 突入側（プレイヤーの開始位置に最も近い辺）に装甲車と複数台のパトカー
-    const sp = map.playerSpawn;
-    const approach = sides.reduce((best, s) => {
-      const d = s.half - (sp.x * s.nx + sp.z * s.nz);
-      const bd = best.half - (sp.x * best.nx + sp.z * best.nz);
-      return d < bd ? s : best;
-    });
-    const along0 = sp.x * -approach.nz + sp.z * approach.nx;
-    const clampAlong = (s: Side, a: number): number => Math.max(-s.span - 6, Math.min(s.span + 6, a));
-    this.buildArmoredTruck(approach, 6.8, clampAlong(approach, along0 - 6.5), 0.42, mat);
-    this.buildPoliceCar(approach, 6.2, clampAlong(approach, along0 + 5.5), Math.PI - 0.45, mat, rng);
-    this.buildPoliceCar(approach, 10.5, clampAlong(approach, along0 + 13), Math.PI - 0.15, mat, rng);
-    this.buildPoliceCar(approach, 10.2, clampAlong(approach, along0 - 15), 0.25, mat, rng);
+    // 待機エリアの車両（EntryStaging が当たり付きで置いた装甲車・パトカー）。隊員はこの裏に並ぶ
+    for (const v of map.vehicles ?? []) {
+      const rot = (v.rotY * Math.PI) / 180;
+      if (v.kind === 'armored_truck') this.buildArmoredTruckAt(v.x, v.z, rot, mat);
+      else this.buildPoliceCarAt(v.x, v.z, rot, mat, rng);
+    }
+    // 規制線の外（車道）にも応援のパトカー
     for (const s of sides) {
-      if (s === approach) continue;
       const n = s.span > 14 ? 2 : 1;
       for (let i = 0; i < n; i++) {
         const along = (n === 1 ? 0 : (i - 0.5) * s.span) + rng.range(-4, 4);
@@ -138,18 +134,22 @@ export class SiegePerimeter {
       }
     }
 
-    // 突入側の外壁に赤青の照り返し（ライト 1 灯だけ。影なし）
-    const at = place(approach, 6.5, along0);
+    // 突入口の外壁に赤青の照り返し（ライト 1 灯だけ。影なし）
+    const active = map.entryPoints?.find((e) => e.id === map.activeEntryId) ?? map.entryPoints?.[0];
+    const front = map.entryPoints?.find((e) => e.method === 'ground');
+    const sp = front?.spawn ?? map.playerSpawn;
     this.spill = new THREE.PointLight(RED, 0, 22, 1.6);
-    this.spill.position.set(at.x, 2.6, at.z);
+    this.spill.position.set(sp.x, 2.6, sp.z);
     this.root.add(this.spill);
+    // ヘリ降下: 屋上の上でホバリングする SWAT ヘリ（見た目のみ）
+    if (active?.method === 'heli') this.buildHelicopter(active.target, mat);
 
     batchStaticMeshes(this.root, {
       cellSize: 24,
-      skip: (o) => Boolean(o.userData.dynamicStrobe) || (o as THREE.Light).isLight || (o as THREE.Sprite).isSprite,
+      skip: (o) => Boolean(o.userData.dynamicStrobe) || Boolean(o.userData.dynamicHeli) || (o as THREE.Light).isLight || (o as THREE.Sprite).isSprite,
     });
     this.root.traverse((obj) => {
-      if (obj === this.root || (obj as THREE.Light).isLight) return;
+      if (obj === this.root || (obj as THREE.Light).isLight || obj.userData.dynamicHeli) return;
       obj.updateMatrix();
       obj.matrixAutoUpdate = false;
     });
@@ -360,8 +360,14 @@ export class SiegePerimeter {
     parent.add(tire, hub);
   }
 
-  /** 白黒パトカー。ローカル X が車長（+X が前）。 */
+  /** 白黒パトカー（辺基準の配置）。yaw は「車首を辺に沿わせる」基準からのずれ */
   private buildPoliceCar(side: Side, out: number, along: number, yaw: number, mat: MatFn, rng: Rng): void {
+    const p = place(side, out, along);
+    this.buildPoliceCarAt(p.x, p.z, yawOut(side) + Math.PI / 2 + yaw, mat, rng);
+  }
+
+  /** 白黒パトカー。ローカル X が車長（+X が前）。rotY は Object3D.rotation.y */
+  private buildPoliceCarAt(x: number, z: number, rotY: number, mat: MatFn, rng: Rng): void {
     const g = new THREE.Group();
     const black = mat('metal', 0x16181c);
     const white = mat('metal', 0xe4e6e8);
@@ -394,18 +400,21 @@ export class SiegePerimeter {
       door.position.set(0.15, 0, 0.94);
       door.rotation.y = -0.9;
     }
-    const p = place(side, out, along);
-    g.position.set(p.x, 0, p.z);
-    // yaw は「車首を辺に沿わせる」基準からのずれ
-    g.rotation.y = yawOut(side) + Math.PI / 2 + yaw;
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
     g.traverse((o) => {
       if ((o as THREE.Mesh).isMesh && !o.userData.noShadow) (o as THREE.Mesh).castShadow = true;
     });
     this.root.add(g);
   }
 
-  private buildArmoredTruck(side: Side, out: number, along: number, yaw: number, mat: MatFn): void {
+  /** SWAT の装甲車。(x, z) は当たり箱（VEHICLE_DIMS）の中心。ローカル X が車長（+X が前） */
+  private buildArmoredTruckAt(x: number, z: number, rotY: number, mat: MatFn): void {
+    const outer = new THREE.Group();
     const g = new THREE.Group();
+    // 車体は -3.2〜+5.05（荷室＋運転台）。中心を当たり箱の中心へ合わせる
+    g.position.x = -0.925;
+    outer.add(g);
     const body = mat('metal', 0x1d2228);
     const dark = mat('metal', 0x0e1013);
     const glass = mat('glass', 0x22303c);
@@ -439,18 +448,65 @@ export class SiegePerimeter {
     rear.geometry.translate(0, 0.85, 0.58);
     rear.position.set(-3.2, 0.7, 1.2);
     rear.rotation.y = 0.9;
-    const p = place(side, out, along);
-    g.position.set(p.x, 0, p.z);
-    g.rotation.y = yawOut(side) + Math.PI / 2 + yaw;
-    g.traverse((o) => {
+    outer.position.set(x, 0, z);
+    outer.rotation.y = rotY;
+    outer.traverse((o) => {
       if ((o as THREE.Mesh).isMesh && !o.userData.noShadow) (o as THREE.Mesh).castShadow = true;
     });
-    this.root.add(g);
+    this.root.add(outer);
+  }
+
+  /** 屋上の降下点の上でホバリングする SWAT ヘリ（見た目のみ。当たりなし） */
+  private buildHelicopter(target: { x: number; y: number; z: number }, mat: MatFn): void {
+    const heli = new THREE.Group();
+    heli.userData.dynamicHeli = true;
+    const body = mat('metal', 0x1b1f25);
+    const glass = mat('glass', 0x22303c);
+    box(heli, body, 4.2, 1.7, 1.9, 0, 0, 0);
+    box(heli, glass, 1.2, 1.1, 1.7, 2.35, 0.1, 0);
+    box(heli, body, 4.6, 0.45, 0.45, -4.3, 0.35, 0);
+    box(heli, body, 0.25, 1.2, 0.12, -6.5, 0.9, 0);
+    for (const zz of [-1.15, 1.15]) {
+      box(heli, mat('metal', 0x3a3d42), 3.6, 0.08, 0.08, 0.2, -1.25, zz);
+      box(heli, mat('metal', 0x3a3d42), 0.08, 0.4, 0.08, 1.2, -1.05, zz);
+      box(heli, mat('metal', 0x3a3d42), 0.08, 0.4, 0.08, -0.8, -1.05, zz);
+    }
+    const rotor = new THREE.Group();
+    rotor.position.set(0, 1.05, 0);
+    rotor.userData.dynamicHeli = true;
+    const blade = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.6, transparent: true, opacity: 0.55 });
+    for (let i = 0; i < 4; i++) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(11, 0.04, 0.32), blade);
+      b.rotation.y = (i * Math.PI) / 4;
+      b.castShadow = false;
+      b.userData.noShadow = true;
+      rotor.add(b);
+    }
+    heli.add(rotor);
+    this.rotor = rotor;
+    // サーチライト
+    const lamp = new THREE.SpotLight(0xfff2d0, 30, 30, 0.35, 0.5, 1.4);
+    lamp.position.set(1.8, -0.9, 0);
+    lamp.target.position.set(1.8, -12, 0);
+    heli.add(lamp, lamp.target);
+    heli.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh && !o.userData.noShadow) (o as THREE.Mesh).castShadow = true;
+    });
+    heli.position.set(target.x + 7, target.y + 11, target.z + 4);
+    heli.rotation.y = Math.atan2(-(target.z - heli.position.z), target.x - heli.position.x);
+    this.heli = heli;
+    this.heliBase = heli.position.clone();
+    this.root.add(heli);
   }
 
   /** 毎フレーム: 回転灯の点滅と外壁への照り返し。 */
   update(dt: number): void {
     this.time += dt;
+    if (this.rotor) this.rotor.rotation.y += dt * 24;
+    if (this.heli && this.heliBase) {
+      this.heli.position.y = this.heliBase.y + Math.sin(this.time * 0.9) * 0.25;
+      this.heli.position.x = this.heliBase.x + Math.sin(this.time * 0.37) * 0.4;
+    }
     let redSum = 0;
     let blueSum = 0;
     for (const s of this.strobes) {

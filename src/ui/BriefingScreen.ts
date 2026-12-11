@@ -1,4 +1,4 @@
-import type { BriefingRange, MapData, StageEntry } from '../core/types';
+import type { BriefingRange, EntryPointDef, MapData, StageEntry } from '../core/types';
 import type { GameMode } from '../modes/gameMode';
 import { collectFloorLevels, drawFloorPlan, floorLabelAt, resolveActiveFloor } from './Minimap';
 import { getLocale, isEn, setLocale, t, tMotifLabel, tMotifSummary, tStageDesc, tStageName, tStageSize, tStageTagline } from '../core/i18n';
@@ -132,6 +132,12 @@ export interface BriefingScreenOptions {
   seedShareInfo?: SeedShareInfo;
   /** ロードアウト変更時のコールバック */
   onLoadoutChange?: () => void;
+  /** SWAT の突入口の候補（SWAT モードのみ。2 つ以上あれば選択 UI を出す） */
+  entryPoints?: readonly EntryPointDef[];
+  /** いま選んでいる突入口 */
+  activeEntryId?: string;
+  /** 突入口を選び直す（同じマップでミッションを作り直す） */
+  onSelectEntry?: (id: string) => void;
 }
 
 function formatRange(range: BriefingRange | undefined): string {
@@ -389,6 +395,48 @@ export class BriefingScreen {
       this.makeStatBox(suspectMode ? t('人質・民間人', 'Hostages / Civilians') : t('推定人質・民間人', 'Est. Hostages / Civilians'), formatRange(map.briefing?.estimatedHostages), '#ffd24d'),
     );
     intelCol.appendChild(countsGrid);
+
+    // 突入口の選択（メイン玄関・裏口・ヘリで屋上）
+    const entries = options.entryPoints ?? [];
+    if (!suspectMode && entries.length > 1 && options.onSelectEntry) {
+      const onSelectEntry = options.onSelectEntry;
+      const box = document.createElement('div');
+      box.style.cssText = 'background:#16202c;border:1px solid #293b50;border-radius:6px;padding:12px 14px';
+      const title = document.createElement('div');
+      title.textContent = t('突入口', 'Entry Point');
+      title.style.cssText = 'font:bold 14px sans-serif;color:#9cb4cc;margin-bottom:8px';
+      const grid = document.createElement('div');
+      grid.className = 'bfs-lo-grid';
+      for (const ep of entries) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'bfs-lo-btn';
+        const active = ep.id === (options.activeEntryId ?? entries[0]!.id);
+        if (active) btn.classList.add('active');
+        const name = document.createElement('span');
+        name.className = 'bfs-lo-name';
+        const icon = ep.kind === 'roof' ? '🚁' : ep.kind === 'rear' ? '🚪' : '🚓';
+        name.textContent = `${icon} ${t(ep.labelJa, ep.labelEn)}`;
+        const sub = document.createElement('span');
+        sub.className = 'bfs-lo-sub';
+        sub.textContent =
+          ep.method === 'heli'
+            ? t('屋上に降りて上から制圧する', 'Fast-rope onto the roof and clear top-down')
+            : t('車両の陰から突入する', 'Stage behind the vehicles and breach');
+        btn.append(name, sub);
+        if (!active) {
+          const onClick = (): void => {
+            if (this.disposed) return;
+            onSelectEntry(ep.id);
+          };
+          btn.addEventListener('click', onClick);
+          this.stageBtnCleanups.push(() => btn.removeEventListener('click', onClick));
+        }
+        grid.appendChild(btn);
+      }
+      box.append(title, grid);
+      intelCol.appendChild(box);
+    }
 
     // 状況概要
     if (map.briefing?.summary) {

@@ -47,5 +47,10 @@
     "enabled": true,
     "shyRetreatM": 2.5,
     "shyHoldSec": 6
+  },
+  "entry": {
+    "apronDepth": 7.5,
+    "roofAccessChance": 0.35,
+    "suspectModeWeights": { "front": 0.45, "rear": 0.35, "roof": 0.2 }
   }
 }
