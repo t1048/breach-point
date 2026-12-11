@@ -51,6 +51,9 @@
   "entry": {
     "apronDepth": 7.5,
     "roofAccessChance": 0.35,
-    "suspectModeWeights": { "front": 0.45, "rear": 0.35, "roof": 0.2 }
+    "suspectModeWeights": { "front": 0.45, "rear": 0.35, "roof": 0.2 },
+    "vehicleGap": { "min": 1.4, "max": 2.4 },
+    "truckYawJitter": 14,
+    "carYawJitter": 40
   }
 }

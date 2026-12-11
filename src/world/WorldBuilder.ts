@@ -9,7 +9,7 @@ import { buildItem, buildWindow } from './Props';
 import { isLegacyGroundMap, registerGroundPolicy, type StairMark } from './Walk';
 import { subtractRects, type Rect } from './generator/Layout';
 import { RoomLightPool, type LightSpot } from './RoomLightPool';
-import { vehicleBox } from './EntryStaging';
+import { vehicleBoxes } from './EntryStaging';
 import { batchStaticMeshes } from './StaticBatcher';
 import { SiegePerimeter } from './SiegePerimeter';
 
@@ -168,7 +168,7 @@ export class WorldBuilder {
     else this.buildRoomAwareWalls();
     this.buildCovers();
     // 待機エリアの車両（見た目は SiegePerimeter。当たりは描画しないヘッドレスでも同じに持つ）
-    for (const v of map.vehicles ?? []) this.colliders.push({ kind: 'cover', aabb: boxToAABB(vehicleBox(v)) });
+    for (const v of map.vehicles ?? []) for (const b of vehicleBoxes(v)) this.colliders.push({ kind: 'cover', aabb: boxToAABB(b) });
     if (perBox) this.buildBoxes(map.floors, 'floor', this.motif?.groundTex ?? 'wood', 0x8a6844);
     else this.buildFloorSlabs();
     this.buildStairs();
