@@ -74,6 +74,7 @@ import { BreakerControl, BreakerPanelMesh, findPanelPlacement } from './world/Br
 import { allyDarkModeFor, FlashlightSystem, type GlareInfo } from './world/Flashlights';
 import { raycastColliders } from './world/ColliderIndex';
 import { NightVision, nvgGenerationFor, selfLightBounce } from './player/NightVision';
+import { IR_LASER_LAYER, irLaserVisibleFor } from './ai/shared/TacticalOptics';
 import type { NegotiationPowerCtl } from './modes/PreAssaultNegotiation';
 import { PauseMenu } from './ui/PauseMenu';
 import type { SeedShareInfo } from './ui/shareLinks';
@@ -1991,6 +1992,9 @@ export class App {
         if (bounce > gi.intensity) glare = { intensity: bounce, uvX: 0.5, uvY: 0.45 };
       }
       this.nightVision.update(dt, dark, glare);
+      // SWAT のレーザーは赤外線: Gen3 暗視装置を装着しているときだけ見える
+      if (irLaserVisibleFor(this.nightVision)) this.camera.layers.enable(IR_LASER_LAYER);
+      else this.camera.layers.disable(IR_LASER_LAYER);
       // ガス雲は自発光なので、暗視の増幅で白い壁にならないよう装着度とゲインに合わせて絞る
       const nvc = this.nightVision.config;
       this.tearGas.setNightVisionView(this.nightVision.level, this.nightVision.effectiveGain, nvc.gasHaze, nvc.gasOpacity);

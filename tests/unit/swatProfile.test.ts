@@ -43,7 +43,7 @@ import {
 import * as SwatSquadTactics from '../../src/modes/swat_mode/SwatSquadTactics';
 import * as EnemySwatTactics from '../../src/modes/suspect_mode/swat/EnemySwatTactics';
 import * as EnemySwatProfile from '../../src/modes/suspect_mode/swat/EnemySwatProfile';
-import { LASER_MAX_DIST, TacticalOptics } from '../../src/ai/shared/TacticalOptics';
+import { IR_LASER_LAYER, LASER_MAX_DIST, TacticalOptics, irLaserVisibleFor } from '../../src/ai/shared/TacticalOptics';
 import * as SwatTeamModule from '../../src/modes/suspect_mode/SwatTeam';
 import type { Collider } from '../../src/world/WorldBuilder';
 
@@ -290,6 +290,22 @@ describe('TacticalOptics zero-dynamic-light invariant & behavior', () => {
       expect(mat.depthWrite).toBe(false);
       expect(mat.transparent).toBe(true);
     }
+    optics.dispose();
+  });
+
+  it('IR laser lives on its own layer: invisible to the naked eye, visible only through worn Gen3 NVG', () => {
+    const optics = new TacticalOptics();
+    const eye = new THREE.Camera();
+    for (const m of [optics.laserMesh, optics.dotMesh, optics.coneMesh]) {
+      expect(m.layers.isEnabled(IR_LASER_LAYER)).toBe(true);
+      expect(m.layers.test(eye.layers)).toBe(false);
+    }
+    expect(irLaserVisibleFor(null)).toBe(false);
+    expect(irLaserVisibleFor({ generation: 'gen1', level: 1 })).toBe(false);
+    expect(irLaserVisibleFor({ generation: 'gen3', level: 0 })).toBe(false);
+    expect(irLaserVisibleFor({ generation: 'gen3', level: 1 })).toBe(true);
+    eye.layers.enable(IR_LASER_LAYER);
+    expect(optics.laserMesh.layers.test(eye.layers)).toBe(true);
     optics.dispose();
   });
 
