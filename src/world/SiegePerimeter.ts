@@ -490,6 +490,8 @@ export class SiegePerimeter {
     lamp.target.position.set(1.8, -12, 0);
     heli.add(lamp, lamp.target);
     heli.traverse((o) => {
+      // 毎フレーム動かすので静的バッチ・行列凍結の対象から外す
+      o.userData.dynamicHeli = true;
       if ((o as THREE.Mesh).isMesh && !o.userData.noShadow) (o as THREE.Mesh).castShadow = true;
     });
     heli.position.set(target.x + 7, target.y + 11, target.z + 4);

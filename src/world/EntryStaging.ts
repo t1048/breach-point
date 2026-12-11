@@ -357,6 +357,7 @@ function pickRoofStair(map: MapData, tops: readonly RoomDef[], topRects: readonl
   const people = [...map.entities, ...map.items].filter((e) => sameLevel(e.y));
   const covers = map.covers.map((c, i) => ({ i, rc: boxRect(c), y: c.y ?? 0 })).filter((c) => sameLevel(c.y));
   const innerWalls = map.walls.filter((b) => (b.y ?? 0) < floorY + 1 && (b.y ?? 0) + b.height > floorY + 0.3);
+  const backWalls = map.walls.filter((b) => (b.y ?? 0) <= floorY + 0.3 && (b.y ?? 0) + b.height >= floorY + 2);
   const insideUnion = (x: number, z: number): boolean => topRects.some((rc) => inRect(rc, x, z, -0.01));
   const picks: StairPick[] = [];
   for (const room of tops) {
@@ -393,6 +394,17 @@ function pickRoofStair(map: MapData, tops: readonly RoomDef[], topRects: readonl
           if (people.some((p) => distToRect(both, p.x, p.z) < 0.75)) continue;
           if (map.stairs.some((st) => overlaps(boxRect({ x: st.x, z: st.z, width: st.width, depth: st.steps * st.run, height: 1, yaw: st.yaw }), both, 0.4))) continue;
           if (innerWalls.some((b) => overlaps(boxRect(b), both, -0.02))) continue;
+          // 背にする辺は全長が実際の壁（アーチ開口・ひと続きの LDK の境目の前に置くと部屋が分断される）
+          const edge = wall === 'z0' ? rc.z0 : wall === 'z1' ? rc.z1 : wall === 'x0' ? rc.x0 : rc.x1;
+          const a0 = alongX ? both.x0 : both.z0;
+          const a1 = alongX ? both.x1 : both.z1;
+          let solid = true;
+          for (let a = a0; a <= a1 + 1e-6 && solid; a += 0.25) {
+            const px = alongX ? a : edge;
+            const pz = alongX ? edge : a;
+            solid = backWalls.some((b) => inRect(boxRect(b), px, pz, -0.03));
+          }
+          if (!solid) continue;
           const removeCovers = new Set<number>();
           for (const c of covers) if (overlaps(c.rc, both, 0.35)) removeCovers.add(c.i);
           // ascending f = (-sin yaw, -cos yaw)
