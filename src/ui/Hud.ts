@@ -42,6 +42,7 @@ const STYLE = `
 .cqb-hud .roster-el{color:#f2c14e}
 .cqb-hud .ally-row{display:flex;align-items:center;gap:8px;padding:3px 6px;border-radius:3px;font-size:12px;margin-top:2px;border-left:3px solid transparent}
 .cqb-hud .ally-row.selected{background:rgba(86,200,216,.14);border-left-color:#56c8d8}
+.cqb-hud .ally-row.queued .ally-stat{color:#f2c14e;font-weight:bold}
 .cqb-hud .ally-row.down{opacity:.5}
 .cqb-hud .ally-name{font-weight:bold;min-width:86px;color:#dce8f5}
 .cqb-hud .ally-hp{width:46px;height:5px;background:#1e2936;border-radius:2px;overflow:hidden}
@@ -672,7 +673,7 @@ export class Hud {
         for (let i = 0; i < roster.length; i++) {
           const r = roster[i]!;
           const ref = this.ensureRosterRow(i);
-          const cls = 'ally-row' + (r.selected ? ' selected' : '') + (r.down ? ' down' : '');
+          const cls = 'ally-row' + (r.selected ? ' selected' : '') + (r.down ? ' down' : '') + (r.queued ? ' queued' : '');
           if (cls !== ref.lastCls) {
             ref.lastCls = cls;
             ref.row.className = cls;

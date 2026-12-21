@@ -20,7 +20,7 @@ import type { Collider } from '../../../world/WorldBuilder';
 import type { StairMark } from '../../../world/Walk';
 import type { Door, DoorSystem } from '../../../world/Door';
 import type { AIDebugLabel } from '../../../ui/AIDebugLabel';
-import type { CommandMenu } from '../../../ui/CommandMenu';
+import type { CommandMenu, OrderContext } from '../../../ui/CommandMenu';
 import type {
   AllyTarget,
   CombatThreat,
@@ -392,6 +392,13 @@ export interface C2BlastFx {
   t: number;
 }
 
+export interface QueuedOrder {
+  order: SquadOrder;
+  ctx: OrderContext;
+  /** 予約発行時の対象（'gold' | 'alpha' | 'bravo'） */
+  element: SquadElement;
+}
+
 export interface SquadRosterEntry {
   id: string;
   name: string;
@@ -402,6 +409,7 @@ export interface SquadRosterEntry {
   orderLabel: string;
   statusText: string;
   selected: boolean;
+  queued?: boolean;
 }
 
 export interface RestrainTask {
@@ -489,6 +497,8 @@ export interface SquadContext {
   ack: string;
   ackLeft: number;
   selectedElement: SquadElement;
+  /** チームごとの待機予約指示（GOLD 一括予約時は alpha / bravo が同一オブジェクト参照を共有） */
+  queuedOrders?: Partial<Record<'alpha' | 'bravo', QueuedOrder>>;
   postClearActive: boolean;
   postClearAnnounced: boolean;
   burstLife: number;

@@ -9,8 +9,10 @@ import {
   ACK_HOLD,
   ACK_MOVE,
   ACK_OVERWATCH,
+  ACK_QUEUE,
   ACK_RESTRAIN,
   ACK_RESTRAIN_SEARCH,
+  BREACH_COUNTDOWN,
   MODE_DYNAMIC,
   MODE_SLOW,
   doorAck,
@@ -23,6 +25,7 @@ import {
   activeTargets,
   type AllyUnit,
   type EntryPortal,
+  type QueuedOrder,
   type SquadContext,
   type SquadRosterEntry,
 } from './squadTypes';
@@ -108,13 +111,20 @@ export function handleShortcuts(ctx: SquadContext): void {
 
   if (ctx.input.isOrderMenuOpen) return;
 
+  const hold = ctx.input.isDown('holdOrder');
+
   if (ctx.input.wasPressed('regroup')) {
     const orderCtx = ctx.menu.resolveContext(ctx.selectedElement);
-    executeOrder(ctx, 'follow', orderCtx);
+    if (hold) queueOrder(ctx, 'follow', orderCtx);
+    else executeOrder(ctx, 'follow', orderCtx);
     return;
   }
 
   if (ctx.input.wasPressed('quickOrder')) {
+    if (!hold && hasQueuedOrders(ctx, ctx.selectedElement)) {
+      executeQueuedOrders(ctx, ctx.selectedElement);
+      return;
+    }
     const orderCtx = ctx.menu.resolveContext(ctx.selectedElement);
     const info = quickOrderInfo(ctx, orderCtx);
     if (info.busy) {
@@ -127,7 +137,8 @@ export function handleShortcuts(ctx: SquadContext): void {
       ctx.ackLeft = 1.2;
       return;
     }
-    executeOrder(ctx, info.order, orderCtx);
+    if (hold) queueOrder(ctx, info.order, orderCtx);
+    else executeOrder(ctx, info.order, orderCtx);
   }
 }
 
@@ -283,13 +294,29 @@ export function unscoutedText(ctx: Pick<SquadContext, 'wandHintAvailable'>, info
     : t('  ⚠ 未偵察（右クリック: ミラー確認）', '  ⚠ Unscouted (RMB: mirror check)');
 }
 
+const lastHintKeyByCtx = new WeakMap<SquadContext, string>();
+
 /** 画面下部に出す「Z : 〜〜」の文言。指示不可の状況では空文字。 */
 export function quickOrderHint(ctx: SquadContext, dt: number): string {
+  const hold = ctx.input?.isDown?.('holdOrder') === true;
+  const summary = queuedOrderSummary(ctx, ctx.selectedElement);
+  const moving =
+    !hold && summary !== null
+      ? activeTargets(ctx, ctx.selectedElement).some((a) => (a.phase === 'stacking' || a.phase === 'stair_stack') && !a.settled)
+      : false;
+  const key = `${hold ? 1 : 0}|${summary ?? ''}|${moving ? 1 : 0}|${ctx.selectedElement}`;
+  if (lastHintKeyByCtx.get(ctx) !== key) {
+    lastHintKeyByCtx.set(ctx, key);
+    ctx.quickHintTimer = 0;
+  }
   ctx.quickHintTimer -= dt;
   if (ctx.quickHintTimer > 0) return ctx.quickHintCache;
   ctx.quickHintTimer = 0.1;
   if (ctx.disposed || activeTargets(ctx, ctx.selectedElement).length === 0) {
     ctx.quickHintCache = '';
+  } else if (!hold && summary !== null) {
+    const movingSuffix = moving ? t('（配置移動中）', ' (moving to stack)') : '';
+    ctx.quickHintCache = `Z : ${t(`予約指示を実行（${summary}）`, `Execute Queued (${summary})`)}${movingSuffix}`;
   } else {
     const info = quickOrderInfo(ctx, ctx.menu.resolveContext(ctx.selectedElement));
     let text: string;
@@ -318,16 +345,19 @@ export function quickOrderHint(ctx: SquadContext, dt: number): string {
     } else {
       text = `Z : ${orderLabelText(ctx.cfg, info.order)}`;
     }
-    ctx.quickHintCache = text + (info.busy ? '' : recommendText(ctx, info) + unscoutedText(ctx, info));
+    const queueTag = hold && !info.busy ? t(' [Shift: 待機予約]', ' [Shift: Queue]') : '';
+    ctx.quickHintCache = text + (info.busy ? '' : recommendText(ctx, info) + unscoutedText(ctx, info)) + queueTag;
   }
   return ctx.quickHintCache;
 }
 
 export function updateMarkers(ctx: SquadContext): void {
   const markers: ActiveMarker[] = [];
+  const hasMoveMarker = new Set<SquadElement>();
   for (const a of ctx.allies) {
     if (a.down) continue;
     if (a.order === 'move' && a.moveTarget) {
+      hasMoveMarker.add(a.elementKey);
       markers.push({
         key: a.elementKey,
         x: a.moveTarget.x,
@@ -335,6 +365,24 @@ export function updateMarkers(ctx: SquadContext): void {
         z: a.moveTarget.z,
         yawRad: a.moveTarget.yawRad,
         label: a.callsign,
+      });
+    }
+  }
+  if (ctx.queuedOrders) {
+    for (const team of ['alpha', 'bravo'] as const) {
+      if (hasMoveMarker.has(team)) continue;
+      const q = ctx.queuedOrders[team];
+      if (!q || q.order !== 'move' || !q.ctx.groundPoint) continue;
+      const g = q.ctx.groundPoint;
+      const lead = ctx.allies.find((a) => !a.down && a.elementKey === team);
+      if (!lead) continue;
+      markers.push({
+        key: team,
+        x: g.x,
+        y: g.y,
+        z: g.z,
+        yawRad: g.yawRad,
+        label: lead.callsign,
       });
     }
   }
@@ -347,6 +395,292 @@ function isLeadAtStackPos(lead: AllyUnit, portal: EntryPortal): boolean {
     Math.abs(lead.body.footY - portal.sillY) < 0.4 &&
     Math.hypot(lead.body.px - lead.stackPos.x, lead.body.pz - lead.stackPos.z) <= 0.34
   );
+}
+
+const DOOR_ORDER_SET = new Set<SquadOrder>([
+  'stack',
+  'clear',
+  'flashClear',
+  'breachClear',
+  'c2Clear',
+  'gasClear',
+  'pieDoor',
+  'mirror',
+  'check',
+  'disarm',
+  'lockpick',
+]);
+
+const QUEUE_STACK_DOOR_ORDERS = new Set<SquadOrder>([
+  'clear',
+  'flashClear',
+  'breachClear',
+  'c2Clear',
+  'gasClear',
+  'pieDoor',
+  'mirror',
+  'check',
+  'disarm',
+  'lockpick',
+]);
+
+export function ensureQueuedMap(ctx: SquadContext): Partial<Record<'alpha' | 'bravo', QueuedOrder>> {
+  if (!ctx.queuedOrders) ctx.queuedOrders = {};
+  return ctx.queuedOrders;
+}
+
+export function targetTeams(ctx: SquadContext, element: SquadElement): ('alpha' | 'bravo')[] {
+  const candidates: ('alpha' | 'bravo')[] = element === 'gold' ? ['alpha', 'bravo'] : [element];
+  return candidates.filter((team) => ctx.allies.some((a) => !a.down && a.elementKey === team));
+}
+
+export function hasQueuedOrders(ctx: SquadContext, element: SquadElement): boolean {
+  if (!ctx.queuedOrders) return false;
+  return targetTeams(ctx, element).some((team) => Boolean(ctx.queuedOrders?.[team]));
+}
+
+export function clearQueuedOrders(ctx: SquadContext, element: SquadElement): void {
+  if (!ctx.queuedOrders) return;
+  const teams: ('alpha' | 'bravo')[] = element === 'gold' ? ['alpha', 'bravo'] : [element];
+  for (const team of teams) {
+    delete ctx.queuedOrders[team];
+  }
+}
+
+export function queuedOrderSummary(ctx: SquadContext, element: SquadElement): string | null {
+  if (!ctx.queuedOrders) return null;
+  const teams = targetTeams(ctx, element);
+  const entries: { team: 'alpha' | 'bravo'; q: QueuedOrder }[] = [];
+  for (const team of teams) {
+    const q = ctx.queuedOrders[team];
+    if (q) entries.push({ team, q });
+  }
+  if (entries.length === 0) return null;
+  if (element !== 'gold') {
+    return orderLabelText(ctx.cfg, entries[0]!.q.order);
+  }
+  if (entries.length === 2 && entries[0]!.q === entries[1]!.q) {
+    return orderLabelText(ctx.cfg, entries[0]!.q.order);
+  }
+  return entries
+    .map(({ team, q }) => `${team === 'alpha' ? 'ALPHA' : 'BRAVO'}: ${orderLabelText(ctx.cfg, q.order)}`)
+    .join(' / ');
+}
+
+function resolvePortalForOrder(
+  ctx: SquadContext,
+  orderCtx: OrderContext,
+): { portal: EntryPortal | null; targetRoom: RoomDef | null } {
+  if (orderCtx.door) {
+    const approach = approachSign(ctx, orderCtx.door);
+    const portal: EntryPortal = {
+      id: orderCtx.door.id,
+      centerX: orderCtx.door.centerX,
+      centerZ: orderCtx.door.centerZ,
+      sillY: orderCtx.door.sillY,
+      intoX: -approach * orderCtx.door.normalX,
+      intoZ: -approach * orderCtx.door.normalZ,
+      axisX: orderCtx.door.axisX,
+      axisZ: orderCtx.door.axisZ,
+      width: orderCtx.door.width,
+      door: orderCtx.door,
+    };
+    return { portal, targetRoom: findRoomAcrossDoor(ctx, orderCtx.door, approach) };
+  }
+  if (orderCtx.areaTarget) {
+    const a = orderCtx.areaTarget;
+    const portal: EntryPortal = {
+      id: a.door ? a.door.id : `area:${a.room.id}`,
+      centerX: a.entryX,
+      centerZ: a.entryZ,
+      sillY: a.entryY,
+      intoX: a.intoX,
+      intoZ: a.intoZ,
+      axisX: a.axisX,
+      axisZ: a.axisZ,
+      width: a.width,
+      door: a.door,
+    };
+    return { portal, targetRoom: a.room };
+  }
+  return { portal: null, targetRoom: null };
+}
+
+function validateOrderForExecution(
+  ctx: SquadContext,
+  order: SquadOrder,
+  orderCtx: OrderContext,
+  portal: EntryPortal | null,
+): boolean {
+  // 閃光弾・CS ガスはミッション全体で有限（squad.json の inventory）
+  if (order === 'flashClear' && ctx.flashesLeft <= 0) {
+    ctx.ack = t('閃光弾が残っていません', 'Out of flashbangs');
+    ctx.ackLeft = 1.8;
+    return false;
+  }
+  if (order === 'gasClear' && ctx.gasLeft <= 0) {
+    ctx.ack = t('CS ガスが残っていません', 'Out of CS gas');
+    ctx.ackLeft = 1.8;
+    return false;
+  }
+  if (order === 'stairFlashClear' && ctx.flashesLeft <= 0) {
+    ctx.ack = t('閃光弾が残っていません', 'Out of flashbangs');
+    ctx.ackLeft = 1.8;
+    return false;
+  }
+
+  const stairTarget = orderCtx.door || orderCtx.restrainTarget ? null : (orderCtx.stairTarget ?? null);
+  if (order === 'stairClear' || order === 'stairFlashClear' || (order === 'stack' && stairTarget)) {
+    if (!stairTarget) {
+      ctx.ack = t('階段を見て実行します', 'Look at the stairs to do this');
+      ctx.ackLeft = 1.4;
+      return false;
+    }
+    return true;
+  }
+
+  if (order === 'mirror') {
+    if (!portal || !orderCtx.door) {
+      ctx.ack = t('ミラー確認はドアを見て実行します', 'Look at a door to mirror it');
+      ctx.ackLeft = 1.4;
+      return false;
+    }
+    return true;
+  }
+
+  if (order === 'c2Clear' && !ctx.c2Allowed) {
+    ctx.ack = t(`C2 爆破ブリーチは SWAT Lv.${unlockLevel('swat', 'breach:c2')} で解放されます`, `C2 Breach unlocks at SWAT Lv.${unlockLevel('swat', 'breach:c2')}`);
+    ctx.ackLeft = 2.0;
+    return false;
+  }
+
+  if (order === 'check' || order === 'disarm' || order === 'lockpick') {
+    if (!portal || !orderCtx.door) {
+      ctx.ack = t('ドアを見て実行します', 'Look at a door to do this');
+      ctx.ackLeft = 1.4;
+      return false;
+    }
+    if ((order === 'check' || order === 'lockpick') && orderCtx.door.angle >= ctx.cfg.doorOpenAngle) {
+      ctx.ack = t('ドアはすでに開いています', 'The door is already open');
+      ctx.ackLeft = 1.4;
+      return false;
+    }
+    if (order === 'lockpick' && !orderCtx.door.locked) {
+      ctx.ack = t('このドアは施錠されていません', 'This door is already unlocked');
+      ctx.ackLeft = 1.4;
+      return false;
+    }
+    if (order === 'disarm' && ctx.traps?.isDiscovered(orderCtx.door.id) !== true) {
+      ctx.ack = t('解除できる確認済みのトラップがありません', 'No known trap to disarm');
+      ctx.ackLeft = 1.6;
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Shift を押しながら出された指示を待機予約（キュー）する。
+ * ドア/エリア/階段の突入・作業系はスタック位置へ移動して合図を待ち、
+ * 移動・確保・追従等は現在地で待機する。
+ */
+export function queueOrder(ctx: SquadContext, requested: SquadOrder, orderCtx: OrderContext): void {
+  const targets = activeTargets(ctx, orderCtx.element);
+  if (targets.length === 0) {
+    ctx.ack = t('指示可能な生存隊員がいません', 'No living officers available');
+    ctx.ackLeft = 1.4;
+    return;
+  }
+  const { portal, targetRoom } = DOOR_ORDER_SET.has(requested)
+    ? resolvePortalForOrder(ctx, orderCtx)
+    : { portal: null, targetRoom: null };
+  if (!validateOrderForExecution(ctx, requested, orderCtx, portal)) return;
+
+  const q: QueuedOrder = {
+    order: requested,
+    ctx: { ...orderCtx },
+    element: orderCtx.element,
+  };
+  const map = ensureQueuedMap(ctx);
+  for (const team of targetTeams(ctx, orderCtx.element)) {
+    map[team] = q;
+  }
+
+  const stairTarget = orderCtx.door || orderCtx.restrainTarget ? null : (orderCtx.stairTarget ?? null);
+  if (QUEUE_STACK_DOOR_ORDERS.has(requested) && portal) {
+    assignPortalGroup(ctx, targets, portal, targetRoom, 'stack');
+  } else if ((requested === 'stairClear' || requested === 'stairFlashClear') && stairTarget) {
+    beginStairOp(ctx, targets, stairTarget.stair, stairTarget.up, 'stack');
+  } else {
+    targets.forEach((ally, idx) => {
+      if (
+        ally.phase === 'stacking' ||
+        ally.phase === 'stair_stack' ||
+        ally.phase === 'hold' ||
+        ally.phase === 'overwatch'
+      ) {
+        return;
+      }
+      ctx.resetUnitForOrder(ally, 'hold');
+      ally.roleIndex = idx;
+      ally.groupSize = targets.length;
+      ally.holdPos = { x: ally.body.px, y: ally.body.footY, z: ally.body.pz };
+      ally.watchYaw = ally.body.yawRad;
+      ally.phase = 'hold';
+      ally.progress = t('合図待ち', 'Standing By (Go)');
+    });
+  }
+
+  const namesJa = targets.map((a) => a.name).join('・');
+  const namesEn = targets.map((a) => a.name).join(', ');
+  const label = orderLabelText(ctx.cfg, requested);
+  ctx.ack = t(
+    `${namesJa}：${label}を待機予約（Z / メニューで実行）`,
+    `${namesEn}: ${label} queued (Z / Menu to execute)`,
+  );
+  ctx.ackLeft = 2.0;
+  const [ja, en] = pickRadio(ACK_QUEUE);
+  ctx.emitRadio(targets[0]!, ja, en);
+}
+
+/**
+ * 対象チームに保存された待機予約指示を実行する（複数チームに別予約があれば一斉実行）。
+ * GOLD 一括予約で同一参照を共有している場合は重複排除し 1 つのグループとして実行する。
+ */
+export function executeQueuedOrders(ctx: SquadContext, element: SquadElement): boolean {
+  if (!ctx.queuedOrders) return false;
+  const teams = targetTeams(ctx, element);
+  const groups = new Map<QueuedOrder, ('alpha' | 'bravo')[]>();
+  for (const team of teams) {
+    const q = ctx.queuedOrders[team];
+    if (!q) continue;
+    let list = groups.get(q);
+    if (!list) {
+      list = [];
+      groups.set(q, list);
+    }
+    list.push(team);
+  }
+  if (groups.size === 0) return false;
+
+  for (const team of teams) {
+    if (ctx.queuedOrders[team]) delete ctx.queuedOrders[team];
+  }
+
+  for (const [q, qTeams] of groups) {
+    const execElement: SquadElement = qTeams.length === 2 ? 'gold' : qTeams[0]!;
+    executeOrder(ctx, q.order, { ...q.ctx, element: execElement });
+  }
+
+  if (groups.size >= 2) {
+    ctx.ack = t('全班：予約指示を一斉実行！', 'All teams: Executing queued orders!');
+    ctx.ackLeft = 1.8;
+    const lead = ctx.allies.find((a) => !a.down);
+    if (lead) {
+      ctx.emitRadio(lead, BREACH_COUNTDOWN[0], BREACH_COUNTDOWN[1]);
+    }
+  }
+  return true;
 }
 
 export function executeOrder(ctx: SquadContext, requested: SquadOrder, orderCtx: OrderContext): void {
@@ -365,31 +699,20 @@ export function executeOrder(ctx: SquadContext, requested: SquadOrder, orderCtx:
     ctx.ackLeft = 1.4;
     return;
   }
-  // 閃光弾・CS ガスはミッション全体で有限（squad.json の inventory）
-  if (order === 'flashClear' && ctx.flashesLeft <= 0) {
-    ctx.ack = t('閃光弾が残っていません', 'Out of flashbangs');
-    ctx.ackLeft = 1.8;
-    return;
-  }
-  if (order === 'gasClear' && ctx.gasLeft <= 0) {
-    ctx.ack = t('CS ガスが残っていません', 'Out of CS gas');
-    ctx.ackLeft = 1.8;
-    return;
-  }
-  if (order === 'stairFlashClear' && ctx.flashesLeft <= 0) {
-    ctx.ack = t('閃光弾が残っていません', 'Out of flashbangs');
-    ctx.ackLeft = 1.8;
-    return;
-  }
+
+  const isDoorOrder = DOOR_ORDER_SET.has(order);
+  const { portal, targetRoom } = isDoorOrder
+    ? resolvePortalForOrder(ctx, orderCtx)
+    : { portal: null, targetRoom: null };
+
+  if (!validateOrderForExecution(ctx, order, orderCtx, portal)) return;
+
+  // 通常の指示を出したら対象チームの待機予約は解除する
+  clearQueuedOrders(ctx, orderCtx.element);
 
   // 階段クリア（階段を見て stack / stairClear / stairFlashClear）
   const stairTarget = orderCtx.door || orderCtx.restrainTarget ? null : (orderCtx.stairTarget ?? null);
   if (order === 'stairClear' || order === 'stairFlashClear' || (order === 'stack' && stairTarget)) {
-    if (!stairTarget) {
-      ctx.ack = t('階段を見て実行します', 'Look at the stairs to do this');
-      ctx.ackLeft = 1.4;
-      return;
-    }
     const mode = order === 'stack' ? 'stack' : order === 'stairFlashClear' ? 'flash' : 'clear';
     const stairLabel = orderLabelText(ctx.cfg, order);
     ctx.ack = t(
@@ -397,7 +720,7 @@ export function executeOrder(ctx: SquadContext, requested: SquadOrder, orderCtx:
       `${targets.map((a) => a.name).join(', ')}: ${stairLabel}, copy`,
     );
     ctx.ackLeft = 1.5;
-    beginStairOp(ctx, targets, stairTarget.stair, stairTarget.up, mode);
+    beginStairOp(ctx, targets, stairTarget!.stair, stairTarget!.up, mode);
     return;
   }
 
@@ -407,113 +730,34 @@ export function executeOrder(ctx: SquadContext, requested: SquadOrder, orderCtx:
   ctx.ack = t(`${namesJa}：${label}、了解`, `${namesEn}: ${label}, copy`);
   ctx.ackLeft = 1.5;
 
-  const isDoorOrder =
-    order === 'stack' ||
-    order === 'clear' ||
-    order === 'flashClear' ||
-    order === 'breachClear' ||
-    order === 'c2Clear' ||
-    order === 'gasClear' ||
-    order === 'pieDoor' ||
-    order === 'mirror' ||
-    order === 'check' ||
-    order === 'disarm' ||
-    order === 'lockpick';
-  let portal: EntryPortal | null = null;
-  let targetRoom: RoomDef | null = null;
-  if (isDoorOrder) {
-    if (orderCtx.door) {
-      const approach = approachSign(ctx, orderCtx.door);
-      portal = {
-        id: orderCtx.door.id,
-        centerX: orderCtx.door.centerX,
-        centerZ: orderCtx.door.centerZ,
-        sillY: orderCtx.door.sillY,
-        intoX: -approach * orderCtx.door.normalX,
-        intoZ: -approach * orderCtx.door.normalZ,
-        axisX: orderCtx.door.axisX,
-        axisZ: orderCtx.door.axisZ,
-        width: orderCtx.door.width,
-        door: orderCtx.door,
-      };
-      targetRoom = findRoomAcrossDoor(ctx, orderCtx.door, approach);
-    } else if (orderCtx.areaTarget) {
-      const a = orderCtx.areaTarget;
-      portal = {
-        id: a.door ? a.door.id : `area:${a.room.id}`,
-        centerX: a.entryX,
-        centerZ: a.entryZ,
-        sillY: a.entryY,
-        intoX: a.intoX,
-        intoZ: a.intoZ,
-        axisX: a.axisX,
-        axisZ: a.axisZ,
-        width: a.width,
-        door: a.door,
-      };
-      targetRoom = a.room;
-    }
-  }
-
   if (order === 'mirror') {
-    if (!portal || !orderCtx.door) {
-      ctx.ack = t('ミラー確認はドアを見て実行します', 'Look at a door to mirror it');
-      ctx.ackLeft = 1.4;
-      return;
-    }
     // 全員がスタックし、先頭の 1 名が数秒静止してドア下をミラー確認する（右クリックメニューから選んだときだけ）
-    const lead = assignPortalGroup(ctx, targets, portal, targetRoom, 'stack');
+    const lead = assignPortalGroup(ctx, targets, portal!, targetRoom, 'stack');
     startMirror(ctx, lead);
-    if (isLeadAtStackPos(lead, portal)) lead.mirrorStarted = true;
+    if (isLeadAtStackPos(lead, portal!)) lead.mirrorStarted = true;
     const [jaText, enText] = pickRadio(doorAck('mirror', false));
     ctx.emitRadio(lead, jaText, enText);
     return;
   }
 
-  if (order === 'c2Clear' && !ctx.c2Allowed) {
-    ctx.ack = t(`C2 爆破ブリーチは SWAT Lv.${unlockLevel('swat', 'breach:c2')} で解放されます`, `C2 Breach unlocks at SWAT Lv.${unlockLevel('swat', 'breach:c2')}`);
-    ctx.ackLeft = 2.0;
-    return;
-  }
-
   if (order === 'check' || order === 'disarm' || order === 'lockpick') {
-    if (!portal || !orderCtx.door) {
-      ctx.ack = t('ドアを見て実行します', 'Look at a door to do this');
-      ctx.ackLeft = 1.4;
-      return;
-    }
-    if ((order === 'check' || order === 'lockpick') && orderCtx.door.angle >= ctx.cfg.doorOpenAngle) {
-      ctx.ack = t('ドアはすでに開いています', 'The door is already open');
-      ctx.ackLeft = 1.4;
-      return;
-    }
-    if (order === 'lockpick' && !orderCtx.door.locked) {
-      ctx.ack = t('このドアは施錠されていません', 'This door is already unlocked');
-      ctx.ackLeft = 1.4;
-      return;
-    }
-    if (order === 'disarm' && ctx.traps?.isDiscovered(orderCtx.door.id) !== true) {
-      ctx.ack = t('解除できる確認済みのトラップがありません', 'No known trap to disarm');
-      ctx.ackLeft = 1.6;
-      return;
-    }
     // 全員がスタックし、先頭の 1 名がドア際でしゃがんで作業する（突入はしない）
-    const lead = assignPortalGroup(ctx, targets, portal, targetRoom, 'stack');
-    const alreadyAtDoor = isLeadAtStackPos(lead, portal);
+    const lead = assignPortalGroup(ctx, targets, portal!, targetRoom, 'stack');
+    const alreadyAtDoor = isLeadAtStackPos(lead, portal!);
     if (order === 'check') {
       startCheck(ctx, lead);
       if (alreadyAtDoor) lead.checkStarted = true;
     } else if (order === 'lockpick') {
-      startLockpick(lead, orderCtx.door.reinforced ? 3.0 * 1.8 : 3.0);
+      startLockpick(lead, orderCtx.door!.reinforced ? 3.0 * 1.8 : 3.0);
       if (alreadyAtDoor) lead.lockpickStarted = true;
     } else {
-      const sameSide = isOnTrapSide(ctx.traps, orderCtx.door, lead.body.px, lead.body.pz);
-      if (orderCtx.door.locked && !sameSide) {
-        startLockpick(lead, orderCtx.door.reinforced ? 3.0 * 1.8 : 3.0);
+      const sameSide = isOnTrapSide(ctx.traps, orderCtx.door!, lead.body.px, lead.body.pz);
+      if (orderCtx.door!.locked && !sameSide) {
+        startLockpick(lead, orderCtx.door!.reinforced ? 3.0 * 1.8 : 3.0);
         if (alreadyAtDoor) lead.lockpickStarted = true;
       }
       startDisarm(ctx, lead);
-      if (alreadyAtDoor && (!orderCtx.door.locked || sameSide)) lead.disarmStarted = true;
+      if (alreadyAtDoor && (!orderCtx.door!.locked || sameSide)) lead.disarmStarted = true;
     }
     const [jaText, enText] = pickRadio(doorAck(order, false));
     ctx.emitRadio(lead, jaText, enText);
@@ -728,17 +972,41 @@ export function stateText(ally: AllyUnit): string {
 }
 
 export function getRoster(ctx: SquadContext): SquadRosterEntry[] {
-  return ctx.allies.map((a) => ({
-    id: a.id,
-    name: a.name,
-    callsign: a.callsign,
-    hp: Math.max(0, Math.round(a.hp)),
-    maxHp: a.maxHp,
-    down: a.down,
-    orderLabel: orderLabelText(ctx.cfg, a.order),
-    statusText: stateText(a),
-    selected: ctx.selectedElement === 'gold' || ctx.selectedElement === a.elementKey,
-  }));
+  return ctx.allies.map((a) => {
+    const q = !a.down ? ctx.queuedOrders?.[a.elementKey] : undefined;
+    if (q) {
+      const combatOrDebuff = a.blindLeft > 0 || a.rushTimer > 0 || a.holdingFire || a.engaging;
+      const movingToStack = (a.phase === 'stacking' || a.phase === 'stair_stack') && !a.settled;
+      const statusText = combatOrDebuff
+        ? stateText(a)
+        : movingToStack
+          ? t('配置移動中（合図待ち）', 'Moving to Stack (Queued)')
+          : t('合図待ち', 'Standing By (Go)');
+      return {
+        id: a.id,
+        name: a.name,
+        callsign: a.callsign,
+        hp: Math.max(0, Math.round(a.hp)),
+        maxHp: a.maxHp,
+        down: a.down,
+        orderLabel: `⏳ ${orderLabelText(ctx.cfg, q.order)}`,
+        statusText,
+        selected: ctx.selectedElement === 'gold' || ctx.selectedElement === a.elementKey,
+        queued: true,
+      };
+    }
+    return {
+      id: a.id,
+      name: a.name,
+      callsign: a.callsign,
+      hp: Math.max(0, Math.round(a.hp)),
+      maxHp: a.maxHp,
+      down: a.down,
+      orderLabel: orderLabelText(ctx.cfg, a.order),
+      statusText: stateText(a),
+      selected: ctx.selectedElement === 'gold' || ctx.selectedElement === a.elementKey,
+    };
+  });
 }
 
 const aimEyeTmp = new THREE.Vector3();

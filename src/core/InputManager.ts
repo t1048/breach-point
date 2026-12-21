@@ -22,6 +22,7 @@ export type Action =
   | 'quickOrder'
   | 'regroup'
   | 'cycleElement'
+  | 'holdOrder'
   | 'useMedkit'
   | 'nightVision'
   | 'flashlight'
@@ -55,6 +56,8 @@ export const DEFAULT_ACTION_MAP: ActionMap = {
   quickOrder: ['KeyZ'],
   regroup: ['KeyX'],
   cycleElement: ['KeyT'],
+  // 隊員指示の待機予約（Shift を押しながら指示）
+  holdOrder: ['ShiftLeft', 'ShiftRight'],
   // 救急キットを使う（容疑者モード。押し続ける）
   useMedkit: ['KeyH'],
   // 暗視装置の装着 / 跳ね上げ（SWAT モード）

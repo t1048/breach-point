@@ -84,10 +84,13 @@ export interface MenuGearProvider {
   c2Locked?: boolean;
   /** 進行度によりステルス突入（パイ切り）が未解放か */
   stealthLocked?: boolean;
+  /** 対象チームに待機予約された指示の要約（無ければ null） */
+  queuedSummary?(element: SquadElement): string | null;
 }
 
 interface MenuItem {
   order: SquadOrder | null;
+  special?: 'executeQueued';
   label: string;
   enabled: boolean;
 }
@@ -113,11 +116,15 @@ const STYLE = `
 .cqb-cmd{position:fixed;left:calc(50% + 26px);top:50%;transform:translateY(-50%);min-width:270px;max-width:340px;
   background:rgba(10,16,24,.92);border:1px solid #486b8a;border-radius:6px;padding:10px 12px;
   color:#e8f0f8;font:13px/1.4 sans-serif;z-index:90;pointer-events:none;box-shadow:0 8px 24px rgba(0,0,0,.55)}
+.cqb-cmd.hold-mode{border-color:#f2c14e;box-shadow:0 8px 24px rgba(242,193,78,.22)}
 .cqb-cmd-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding-bottom:6px;
   margin-bottom:6px;border-bottom:1px solid #2b4156}
+.cqb-cmd-badges{display:flex;align-items:center;gap:6px}
+.cqb-cmd-hold{font:bold 11px monospace;padding:2px 6px;border-radius:3px;background:rgba(242,193,78,.18);color:#f2c14e;border:1px solid #f2c14e}
 .cqb-cmd-el{font:bold 12px monospace;padding:2px 7px;border-radius:3px;background:#1a2838;border:1px solid currentColor}
 .cqb-cmd-ctx{font-size:11px;color:#9bb6d0;margin-bottom:6px}
 .cqb-cmd-row{display:flex;align-items:center;gap:8px;padding:4px 8px;border-radius:4px;margin:2px 0}
+.cqb-cmd-row.exec-queued{color:#f2c14e;font-weight:bold}
 .cqb-cmd-row.active{background:#2d4a66;color:#fff}
 .cqb-cmd-row.disabled{opacity:.4}
 .cqb-cmd-foot{margin-top:6px;padding-top:5px;border-top:1px solid #243648;font-size:11px;color:#8ba4bc}
@@ -186,6 +193,7 @@ export class CommandMenu {
   private readonly styleEl = document.createElement('style');
   private readonly menuEl = document.createElement('div');
   private readonly titleEl = document.createElement('strong');
+  private readonly holdBadge = document.createElement('span');
   private readonly elBadge = document.createElement('span');
   private readonly ctxEl = document.createElement('div');
   private readonly listEl = document.createElement('div');
@@ -202,6 +210,7 @@ export class CommandMenu {
   private offsetPx = 0;
   private selectedIdx = 0;
   private open = false;
+  private holdMode = false;
   private openContext: OrderContext | null = null;
   private disposed = false;
 
@@ -239,14 +248,20 @@ export class CommandMenu {
     const head = document.createElement('div');
     head.className = 'cqb-cmd-head';
     this.titleEl.textContent = t('部隊指揮', 'SQUAD COMMAND');
+    const badges = document.createElement('div');
+    badges.className = 'cqb-cmd-badges';
+    this.holdBadge.className = 'cqb-cmd-hold';
+    this.holdBadge.textContent = t('⏳ 待機予約', '⏳ QUEUE');
+    this.holdBadge.hidden = true;
     this.elBadge.className = 'cqb-cmd-el';
-    head.append(this.titleEl, this.elBadge);
+    badges.append(this.holdBadge, this.elBadge);
+    head.append(this.titleEl, badges);
 
     this.ctxEl.className = 'cqb-cmd-ctx';
     this.footEl.className = 'cqb-cmd-foot';
     this.footEl.textContent = t(
-      '[マウス上下/ホイール] 選択   [右離し / 左クリック] 実行   [T] チーム切替   [中クリック] 中止',
-      '[Mouse Up/Down/Wheel] Select   [Release RMB / LMB] Execute   [T] Switch Team   [MMB] Cancel',
+      '[マウス上下/ホイール] 選択   [右離し / 左クリック] 実行   [Shift+決定] 待機予約   [T] チーム切替   [中クリック] 中止',
+      '[Mouse Up/Down/Wheel] Select   [Release RMB / LMB] Execute   [Shift+Confirm] Queue   [T] Switch Team   [MMB] Cancel',
     );
     this.menuEl.append(head, this.ctxEl, this.listEl, this.footEl);
     document.body.appendChild(this.menuEl);
@@ -708,6 +723,15 @@ export class CommandMenu {
     this.featureLocks = { ...locks };
   }
 
+  /** Shift 押下による待機予約モードの表示を切り替える。 */
+  setHoldMode(active: boolean): void {
+    if (this.holdMode === active) return;
+    this.holdMode = active;
+    this.menuEl.className = active ? 'cqb-cmd hold-mode' : 'cqb-cmd';
+    this.holdBadge.hidden = !active;
+    this.holdBadge.textContent = t('⏳ 待機予約', '⏳ QUEUE');
+  }
+
   private buildMenuItems(ctx: OrderContext): MenuItem[] {
     // 流れの順に追加し、区分で画面上の配置を決める
     type Zone = 'prep' | 'entry' | 'general';
@@ -715,6 +739,18 @@ export class CommandMenu {
     const add = (zone: Zone, order: SquadOrder, label: string, enabled = true) => {
       flow.push({ item: { order, label, enabled }, zone });
     };
+    const queuedSummary = this.gearProvider?.queuedSummary?.(ctx.element) ?? null;
+    if (queuedSummary) {
+      flow.push({
+        item: {
+          order: null,
+          special: 'executeQueued',
+          label: t(`▶ 予約指示を実行（${queuedSummary}）`, `▶ Execute Queued (${queuedSummary})`),
+          enabled: true,
+        },
+        zone: 'entry',
+      });
+    }
     const gear = this.gearProvider?.gear() ?? null;
     const gasLocked = this.featureLocks.gasLocked === true || this.gearProvider?.gasLocked === true;
     const optiwandLocked = this.featureLocks.optiwandLocked === true || this.gearProvider?.optiwandLocked === true;
@@ -841,9 +877,10 @@ export class CommandMenu {
 
   private refreshHeader(element: SquadElement, ctx: OrderContext): void {
     this.titleEl.textContent = t('部隊指揮', 'SQUAD COMMAND');
+    this.holdBadge.textContent = t('⏳ 待機予約', '⏳ QUEUE');
     this.footEl.textContent = t(
-      '[マウス上下/ホイール] 選択   [右離し / 左クリック] 実行   [T] チーム切替   [中クリック] 中止',
-      '[Mouse Up/Down/Wheel] Select   [Release RMB / LMB] Execute   [T] Switch Team   [MMB] Cancel',
+      '[マウス上下/ホイール] 選択   [右離し / 左クリック] 実行   [Shift+決定] 待機予約   [T] チーム切替   [中クリック] 中止',
+      '[Mouse Up/Down/Wheel] Select   [Release RMB / LMB] Execute   [Shift+Confirm] Queue   [T] Switch Team   [MMB] Cancel',
     );
     this.elBadge.textContent = `[T] ${tElementLabel(element, this.cfg.elementLabels[element])}`;
     this.elBadge.style.color = ELEMENT_CSS[element];
@@ -878,7 +915,11 @@ export class CommandMenu {
     this.listEl.textContent = '';
     this.items.forEach((item, i) => {
       const row = document.createElement('div');
-      row.className = 'cqb-cmd-row' + (i === this.selectedIdx ? ' active' : '') + (item.enabled ? '' : ' disabled');
+      row.className =
+        'cqb-cmd-row' +
+        (item.special === 'executeQueued' ? ' exec-queued' : '') +
+        (i === this.selectedIdx ? ' active' : '') +
+        (item.enabled ? '' : ' disabled');
       const lbl = document.createElement('span');
       lbl.textContent = item.label;
       row.append(lbl);
@@ -890,7 +931,8 @@ export class CommandMenu {
     event: OrderMenuEvent,
     value: number,
     element: SquadElement,
-    onExecute: (order: SquadOrder, ctx: OrderContext) => void,
+    onExecute: (order: SquadOrder, ctx: OrderContext, hold: boolean) => void,
+    onExecuteQueued?: (element: SquadElement) => void,
   ): void {
     if (this.disposed) return;
 
@@ -899,9 +941,11 @@ export class CommandMenu {
       const ctx = this.resolveContext(element);
       this.openContext = ctx;
       this.items = this.buildMenuItems(ctx);
-      this.selectedIdx = Math.max(0, this.items.findIndex((it) => it.order === null));
+      this.selectedIdx = Math.max(0, this.items.findIndex((it) => it.order === null && !it.special));
       this.offsetPx = this.selectedIdx * 28;
       this.open = true;
+      this.menuEl.className = this.holdMode ? 'cqb-cmd hold-mode' : 'cqb-cmd';
+      this.holdBadge.hidden = !this.holdMode;
       this.refreshHeader(element, ctx);
       this.renderRows();
       this.menuEl.hidden = false;
@@ -919,8 +963,13 @@ export class CommandMenu {
     if (event === 'confirm') {
       const item = this.items[this.selectedIdx];
       const ctx = { ...this.openContext, element };
+      const hold = this.holdMode;
       this.close();
-      if (item && item.order && item.enabled) onExecute(item.order, ctx);
+      if (item?.special === 'executeQueued' && item.enabled) {
+        onExecuteQueued?.(element);
+        return;
+      }
+      if (item && item.order && item.enabled) onExecute(item.order, ctx, hold);
       return;
     }
 

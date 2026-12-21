@@ -733,6 +733,13 @@ export const GAS_MASK: readonly RadioLine[] = [
   ['CS投入。マスクを着けて待て。', 'CS deployed. Mask up and wait.'],
 ];
 
+/** 待機予約指示への応答 */
+export const ACK_QUEUE: readonly RadioLine[] = [
+  ['了解、合図を待つ。', 'Copy, standing by on your go.'],
+  ['指示を保留、合図があり次第動く。', 'Holding order, waiting on your signal.'],
+  ['了解、準備して待機する。', 'Roger, getting set and holding for go.'],
+];
+
 export const RESCAN = RESCAN_LINES;
 
 export {

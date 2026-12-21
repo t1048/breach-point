@@ -79,6 +79,7 @@ import {
   type CoverageCamera,
   type DoorCheckResult,
   type PortalGroup,
+  type QueuedOrder,
   type SquadContext,
   type SquadRosterEntry,
   type ThrownFlash,
@@ -131,13 +132,18 @@ import {
   updateRush,
 } from './squad/squadCombat';
 import {
+  clearQueuedOrders as clearQueuedOrdersImpl,
   elementLabelText,
   emitRadio as emitRadioImpl,
   emitRadioNow,
   executeOrder as executeOrderImpl,
+  executeQueuedOrders as executeQueuedOrdersImpl,
   getRoster as getRosterImpl,
   handleShortcuts,
+  hasQueuedOrders as hasQueuedOrdersImpl,
   hudText as hudTextImpl,
+  queueOrder as queueOrderImpl,
+  queuedOrderSummary,
   quickOrderHint as quickOrderHintImpl,
   resetUnitForOrder as resetUnitForOrderImpl,
   stateText,
@@ -178,6 +184,7 @@ export class SquadSystem implements SquadContext {
   ack = '';
   ackLeft = 0;
   selectedElement: SquadElement = 'gold';
+  queuedOrders: Partial<Record<'alpha' | 'bravo', QueuedOrder>> = {};
   postClearActive = false;
   postClearAnnounced = false;
 
@@ -325,13 +332,24 @@ export class SquadSystem implements SquadContext {
     this.menu.setGearProvider({
       gear: () => ({ flash: this.flashesLeft, gas: this.gasLeft }),
       trapKnown: (doorId) => this.traps?.isDiscovered(doorId) === true,
+      queuedSummary: (el) => queuedOrderSummary(this, el),
     });
     this.root.add(this.menu.root);
 
     this.input.onOrderMenu = (event, value) => {
-      this.menu.handleMenuEvent(event, value, this.selectedElement, (order, ctx) => {
-        this.executeOrder(order, ctx);
-      });
+      this.menu.setHoldMode(this.input.isDown('holdOrder'));
+      this.menu.handleMenuEvent(
+        event,
+        value,
+        this.selectedElement,
+        (order, ctx, hold) => {
+          if (hold) this.queueOrder(order, ctx);
+          else this.executeOrder(order, ctx);
+        },
+        (el) => {
+          this.executeQueuedOrders(el);
+        },
+      );
     };
     this.unsubs.push(() => {
       this.input.onOrderMenu = undefined;
@@ -771,6 +789,22 @@ export class SquadSystem implements SquadContext {
     executeOrderImpl(this, order, ctx);
   }
 
+  queueOrder(order: SquadOrder, ctx: OrderContext): void {
+    queueOrderImpl(this, order, ctx);
+  }
+
+  executeQueuedOrders(element: SquadElement = this.selectedElement): boolean {
+    return executeQueuedOrdersImpl(this, element);
+  }
+
+  hasQueuedOrders(element: SquadElement = this.selectedElement): boolean {
+    return hasQueuedOrdersImpl(this, element);
+  }
+
+  clearQueuedOrders(element: SquadElement = this.selectedElement): void {
+    clearQueuedOrdersImpl(this, element);
+  }
+
   emitRadio(ally: AllyUnit, text: string, voiceText?: string): void {
     emitRadioImpl(this, ally, text, voiceText);
   }
@@ -790,6 +824,7 @@ export class SquadSystem implements SquadContext {
     if (this.disposed) return;
     const dt = Math.min(rawDt, MAX_DT);
 
+    this.menu.setHoldMode(this.input.isDown('holdOrder'));
     handleShortcuts(this);
     updateCoverage(this, dt);
     updateThrownFlashes(this, dt);
