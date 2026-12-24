@@ -9,6 +9,7 @@ import {
   makeWindowedSiegeMap,
 } from './helpers/headlessWorld';
 import { EventRecorder, createSwatHarness, type SwatHarness } from './helpers/simDriver';
+import { seedRandom } from './helpers/seededRandom';
 import type { BarricadeHooks, DoorWithExplosive, SwatTeamWithM2M3 } from './helpers/contracts';
 
 const activeHarnesses: SwatHarness[] = [];
@@ -414,6 +415,8 @@ describe('Tier 2 — M2 Boundary & Corner Cases (F6–F9)', () => {
     });
 
     it('F8.B5: C2 breach on a booby-trapped door handles trap interaction without throwing or infinite recursion', () => {
+      // 突入前に罠に気づいて解除するかは乱数で決まる（約 1/3）。罠が処理される場合を確かめるので、気づく種に固定する
+      seedRandom(1);
       const map = makeSingleRoomMap({ lockedDoor: true });
       const h = track(
         createSwatHarness({
