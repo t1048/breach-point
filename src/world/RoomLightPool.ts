@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 
 export interface LightSpot {
   x: number;
@@ -13,7 +13,7 @@ export interface LightSpot {
 }
 
 /**
- * 同時に有効な PointLight の数。three.js の前方レンダリングでは全ライトが全フラグメントで評価されるため、
+ * 同時に有効な PointLight の数。前方レンダリングでは全ライトが全フラグメントで評価されるため、
  * 室数ぶん（大型マップで 30 超）置くと GPU 負荷が室数に比例して増える。数は固定（シェーダ再コンパイル回避）。
  */
 export const ROOM_LIGHT_SLOTS = 8;
@@ -28,7 +28,7 @@ const HYSTERESIS_METERS = 1.5;
 const VERTICAL_WEIGHT = 3;
 
 interface Slot {
-  light: THREE.PointLight;
+  light: GFX.PointLight;
   spot: LightSpot | null;
   w: number;
 }
@@ -48,14 +48,14 @@ export class RoomLightPool {
 
   constructor(
     private readonly spots: readonly LightSpot[],
-    parent: THREE.Object3D,
+    parent: GFX.Object3D,
     /** 割り当てる PointLight の本数・影のシャドウマップ解像度（画質プリセット。既定は「高」） */
     opts: { slots?: number; shadowMap?: number } = {},
   ) {
     const n = Math.min(opts.slots ?? ROOM_LIGHT_SLOTS, Math.max(1, spots.length));
     const shadowMap = opts.shadowMap ?? SHADOW_MAP;
     for (let i = 0; i < n; i++) {
-      const light = new THREE.PointLight(0xffffff, 0, 1, 1);
+      const light = new GFX.PointLight(0xffffff, 0, 1, 1);
       light.name = 'room-light';
       if (i === 0) {
         // 先頭スロットだけ影を落とす（キューブ影 6 面描画なので 1 灯に限定し、手動スロットル更新）

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { validateSquad } from '../../src/core/DataLoader';
 import type { RoomDef, SquadElement } from '../../src/core/types';
 import type { OrderContext } from '../../src/ui/CommandMenu';
@@ -175,8 +175,8 @@ function makeHarness(opts: { flashes?: number; gas?: number; c2Allowed?: boolean
       alive: true,
       yawRad: 0,
       pitchRad: 0,
-      position: new THREE.Vector3(0, 0, 1),
-      getEyePosition: (out = new THREE.Vector3()) => out.set(0, 1.6, 1),
+      position: new GFX.Vector3(0, 0, 1),
+      getEyePosition: (out = new GFX.Vector3()) => out.set(0, 1.6, 1),
     },
     input: {
       isPointerLocked: true,

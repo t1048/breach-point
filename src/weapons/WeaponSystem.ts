@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 import type { InputManager } from '../core/InputManager';
 import type { GameEventBus } from '../core/events';
 import type { WeaponDef } from '../core/types';
@@ -20,7 +20,7 @@ export interface HitTarget {
 
 export interface ShotResult {
   /** 命中点（壁・標的・最大射程の終点） */
-  point: THREE.Vector3;
+  point: GFX.Vector3;
   /** 命中した標的 id（壁やミス時は null） */
   targetId: string | null;
   distance: number;
@@ -53,13 +53,13 @@ export class WeaponSystem {
   onReloadFumble: (() => void) | null = null;
   private currentSpread = 0; // 直近の有効拡散（度、HUD/検証用）
   private readonly targets = new Set<HitTarget>();
-  private readonly origin = new THREE.Vector3();
-  private readonly dir = new THREE.Vector3();
-  private readonly ray = new THREE.Ray();
-  private readonly box = new THREE.Box3();
-  private readonly hitPoint = new THREE.Vector3();
-  private readonly euler = new THREE.Euler(0, 0, 0, 'YXZ');
-  private readonly quat = new THREE.Quaternion();
+  private readonly origin = new GFX.Vector3();
+  private readonly dir = new GFX.Vector3();
+  private readonly ray = new GFX.Ray();
+  private readonly box = new GFX.Box3();
+  private readonly hitPoint = new GFX.Vector3();
+  private readonly euler = new GFX.Euler(0, 0, 0, 'YXZ');
+  private readonly quat = new GFX.Quaternion();
   private disposed = false;
   /** true の間は発射・リロードを無効化（フラッシュバン構え中など）。 */
   suppressFire = false;
@@ -319,7 +319,7 @@ export class WeaponSystem {
   }
 
   /** origin から dir へ最大 range までのレイを壁/遮蔽物/標的に対して判定し、最も近い命中を返す。 */
-  trace(origin: THREE.Vector3, dir: THREE.Vector3, range: number): ShotResult {
+  trace(origin: GFX.Vector3, dir: GFX.Vector3, range: number): ShotResult {
     this.ray.origin.copy(origin);
     this.ray.direction.copy(dir);
     let best = raycastColliders(this.colliders, origin, dir, range);

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { raycastColliders } from '../../src/world/ColliderIndex';
 import { HumanoidBody } from '../../src/ai/shared/HumanoidBody';
 import { SwatTeam, type SwatTeamDeps } from '../../src/modes/suspect_mode/SwatTeam';
@@ -106,7 +106,7 @@ describe('F11 — Tactical Laser & Flashlight Beams', () => {
   it('SwatTeam renders additive MeshBasicMaterial laser/flashlight optics with ZERO dynamic lights, clips to walls, and hides on death', () => {
     const bus = createGameEventBus();
     const wall = boxCollider(-5, 0, -3.2, 5, 3, -3.0);
-    const playerPos = new THREE.Vector3(20, 0, 20);
+    const playerPos = new GFX.Vector3(20, 0, 20);
     const deps: SwatTeamDeps = {
       spawns: [{ x: 0, y: 0, z: 2 }],
       count: 2,
@@ -115,7 +115,7 @@ describe('F11 — Tactical Laser & Flashlight Beams', () => {
         isCrouching: false,
         yawRad: 0,
         position: playerPos,
-        getEyePosition: (out = new THREE.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
+        getEyePosition: (out = new GFX.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
         takeDamage: () => 100,
       },
       colliders: [boxCollider(-30, -0.1, -30, 30, 0, 30, 'floor'), wall],
@@ -134,10 +134,10 @@ describe('F11 — Tactical Laser & Flashlight Beams', () => {
 
     // Only the pre-allocated c2BlastLight should exist in team.root (zero lights added for optics)
     let lightCount = 0;
-    const opticsGroups: THREE.Group[] = [];
+    const opticsGroups: GFX.Group[] = [];
     team.root.traverse((obj) => {
-      if (obj instanceof THREE.Light) lightCount++;
-      if (obj instanceof THREE.Group && obj.name === 'tacticalOptics') opticsGroups.push(obj);
+      if (obj instanceof GFX.Light) lightCount++;
+      if (obj instanceof GFX.Group && obj.name === 'tacticalOptics') opticsGroups.push(obj);
     });
     expect(lightCount).toBe(1);
     expect(opticsGroups.length).toBe(2);
@@ -146,11 +146,11 @@ describe('F11 — Tactical Laser & Flashlight Beams', () => {
     for (const grp of opticsGroups) {
       expect(grp.visible).toBe(false); // Hidden while staging
       grp.traverse((child) => {
-        if (child instanceof THREE.Mesh) {
-          expect(child.material).toBeInstanceOf(THREE.MeshBasicMaterial);
-          const mat = child.material as THREE.MeshBasicMaterial;
+        if (child instanceof GFX.Mesh) {
+          expect(child.material).toBeInstanceOf(GFX.MeshBasicMaterial);
+          const mat = child.material as GFX.MeshBasicMaterial;
           expect(mat.transparent).toBe(true);
-          expect(mat.blending).toBe(THREE.AdditiveBlending);
+          expect(mat.blending).toBe(GFX.AdditiveBlending);
           expect(mat.depthWrite).toBe(false);
         }
       });

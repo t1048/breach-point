@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { createGameEventBus, SuspectState } from '../../src/core/events';
 import type { AIProfile, EntityDef } from '../../src/core/types';
 import type { InputManager } from '../../src/core/InputManager';
@@ -119,8 +119,8 @@ function setup(allies: Accomplice[], colliders: Collider[] = []) {
   const player = {
     alive: true,
     yawRad: 0,
-    position: new THREE.Vector3(0, 0, 0),
-    getEyePosition: () => new THREE.Vector3(0, 1.6, 0),
+    position: new GFX.Vector3(0, 0, 0),
+    getEyePosition: () => new GFX.Vector3(0, 1.6, 0),
   };
   const director = new SuspectAllyDirector({
     suspects: () => allies,
@@ -356,7 +356,7 @@ describe('Suspect allies: rally surrendered accomplices (Space tap)', () => {
       } as unknown as SwatTeam;
       const mission = new SuspectMission(
         team,
-        { alive: true, hp: 100, position: new THREE.Vector3(0, 0, 0) } as unknown as PlayerController,
+        { alive: true, hp: 100, position: new GFX.Vector3(0, 0, 0) } as unknown as PlayerController,
         { hostages: new Map(), accomplices: new Map() } as unknown as SuspectModeEntities,
         { doors: [], aimed: () => null } as unknown as DoorSystem,
         input,

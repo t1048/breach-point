@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 import { HumanoidBody } from '../ai/shared/HumanoidBody';
 import type { AudioEngine } from '../core/Audio';
 import type { StageEntry, Vec3 } from '../core/types';
@@ -35,8 +35,8 @@ import { THEME } from './theme';
  */
 
 export interface TitleScreenOptions {
-  renderer: THREE.WebGLRenderer;
-  envTex: THREE.Texture | null;
+  renderer: GFX.Renderer;
+  environment: GFX.Environment | null;
   audio: AudioEngine | null;
   /** ステージ一覧の読み込み（失敗時はタイトル上の「再試行」から呼び直す） */
   loadStages: () => Promise<readonly StageEntry[]>;
@@ -140,13 +140,13 @@ interface Shooter {
   fireZ: number;
   pose: 'stand' | 'crouch';
   firePose: 'stand' | 'crouch';
-  aim: THREE.Vector3;
+  aim: GFX.Vector3;
 }
 
 interface Tracer {
-  mesh: THREE.Mesh;
-  from: THREE.Vector3;
-  dir: THREE.Vector3;
+  mesh: GFX.Mesh;
+  from: GFX.Vector3;
+  dir: GFX.Vector3;
   dist: number;
   travelled: number;
   live: boolean;
@@ -154,8 +154,8 @@ interface Tracer {
 }
 
 interface Smoke {
-  sprite: THREE.Sprite;
-  vel: THREE.Vector3;
+  sprite: GFX.Sprite;
+  vel: GFX.Vector3;
   life: number;
   maxLife: number;
   grow: number;
@@ -163,8 +163,8 @@ interface Smoke {
 }
 
 interface StrobeLight {
-  light: THREE.PointLight;
-  lens: THREE.MeshBasicMaterial;
+  light: GFX.PointLight;
+  lens: GFX.MeshBasicMaterial;
   color: 'red' | 'blue';
   phase: number;
   rate: number;
@@ -174,14 +174,14 @@ const SPARK_MAX = 360;
 const TRACER_SPEED = 140;
 const TRACER_LEN = 2.4;
 
-function canvasTexture(w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
+function canvasTexture(w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void): GFX.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
   const ctx = c.getContext('2d');
   if (ctx) draw(ctx);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
+  const tex = new GFX.CanvasTexture(c);
+  tex.colorSpace = GFX.SRGBColorSpace;
   tex.anisotropy = 4;
   return tex;
 }
@@ -191,14 +191,14 @@ function rand(a: number, b: number): number {
 }
 
 class StandoffScene {
-  readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(48, 1, 0.1, 220);
+  readonly scene = new GFX.Scene();
+  readonly camera = new GFX.PerspectiveCamera(48, 1, 0.1, 220);
   private readonly shooters: Shooter[] = [];
   private readonly tracers: Tracer[] = [];
   private readonly smokes: Smoke[] = [];
   private readonly strobes: StrobeLight[] = [];
-  private readonly muzzleLights: THREE.PointLight[] = [];
-  private readonly flashSprites: { sprite: THREE.Sprite; life: number }[] = [];
+  private readonly muzzleLights: GFX.PointLight[] = [];
+  private readonly flashSprites: { sprite: GFX.Sprite; life: number }[] = [];
   private flashIdx = 0;
   private muzzleLightIdx = 0;
   private readonly sparkPos = new Float32Array(SPARK_MAX * 3);
@@ -206,43 +206,43 @@ class StandoffScene {
   private readonly sparkVel = new Float32Array(SPARK_MAX * 3);
   private readonly sparkLife = new Float32Array(SPARK_MAX);
   private sparkCursor = 0;
-  private readonly sparkGeo = new THREE.BufferGeometry();
+  private readonly sparkGeo = new GFX.BufferGeometry();
   private suspect!: HumanoidBody;
   private hostage!: HumanoidBody;
   private hostageShake = 0;
-  private readonly windows: { mat: THREE.MeshStandardMaterial; base: number; flicker: number }[] = [];
-  private readonly searchLight: THREE.SpotLight;
-  private readonly searchCone: THREE.Mesh;
-  private readonly searchTarget = new THREE.Object3D();
+  private readonly windows: { mat: GFX.MeshStandardMaterial; base: number; flicker: number }[] = [];
+  private readonly searchLight: GFX.SpotLight;
+  private readonly searchCone: GFX.Mesh;
+  private readonly searchTarget = new GFX.Object3D();
   private searchShadowTimer = 0;
   private time = 0;
   private shake = 0;
-  private readonly camBase = new THREE.Vector3(0.2, 2.5, 10.5);
-  private readonly camLook = new THREE.Vector3(0, 0.55, -16);
-  private readonly tmpA = new THREE.Vector3();
-  private readonly tmpB = new THREE.Vector3();
+  private readonly camBase = new GFX.Vector3(0.2, 2.5, 10.5);
+  private readonly camLook = new GFX.Vector3(0, 0.55, -16);
+  private readonly tmpA = new GFX.Vector3();
+  private readonly tmpB = new GFX.Vector3();
   private readonly tmpO: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly tmpD: Vec3 = { x: 0, y: 0, z: 0 };
-  private readonly smokeTex: THREE.CanvasTexture;
-  private readonly textures: THREE.Texture[] = [];
+  private readonly smokeTex: GFX.CanvasTexture;
+  private readonly textures: GFX.Texture[] = [];
   /** 1 フレーム内の「ストロボの強さ」(-1=青 .. +1=赤)。UI の色かぶり演出に使う */
   strobeTint = 0;
   /** 直近の発砲で画面がわずかに明るくなる量 */
   flashPulse = 0;
   onShot: ((pos: Vec3) => void) | null = null;
 
-  constructor(envTex: THREE.Texture | null, quality: Readonly<QualityProfile>) {
+  constructor(environment: GFX.Environment | null, quality: Readonly<QualityProfile>) {
     const s = this.scene;
-    s.background = new THREE.Color(0x070b14);
-    s.fog = new THREE.FogExp2(0x0a1220, 0.028);
-    if (envTex) {
-      s.environment = envTex;
+    s.background = new GFX.Color(0x070b14);
+    s.fog = new GFX.FogExp2(0x0a1220, 0.028);
+    if (environment) {
+      s.environment = environment;
       s.environmentIntensity = 0.18;
     }
 
     // 環境光: 月明かり + 街の照り返し
-    s.add(new THREE.HemisphereLight(0x3a5478, 0x0c0a08, 0.55));
-    const moon = new THREE.DirectionalLight(0x9db8e8, 0.55);
+    s.add(new GFX.HemisphereLight(0x3a5478, 0x0c0a08, 0.55));
+    const moon = new GFX.DirectionalLight(0x9db8e8, 0.55);
     moon.position.set(-14, 22, 10);
     moon.target.position.set(0, 0, -6);
     moon.castShadow = true;
@@ -276,7 +276,7 @@ class StandoffScene {
     this.buildPeople();
 
     // 装甲車ルーフのサーチライトを入口へ向ける
-    this.searchLight = new THREE.SpotLight(0xfff3d8, 120, 40, 0.2, 0.55, 1.6);
+    this.searchLight = new GFX.SpotLight(0xfff3d8, 120, 40, 0.2, 0.55, 1.6);
     this.searchLight.position.set(-5.0, 3.35, -4.6);
     this.searchTarget.position.set(0.2, 1.6, -15);
     s.add(this.searchTarget);
@@ -286,18 +286,18 @@ class StandoffScene {
     this.searchLight.shadow.needsUpdate = this.searchLight.castShadow;
     this.searchLight.shadow.mapSize.set(512, 512);
     s.add(this.searchLight);
-    const coneGeo = new THREE.ConeGeometry(1.6, 12, 24, 1, true);
+    const coneGeo = new GFX.ConeGeometry(1.6, 12, 24, 1, true);
     coneGeo.translate(0, -6, 0);
     coneGeo.rotateX(-Math.PI / 2);
-    this.searchCone = new THREE.Mesh(
+    this.searchCone = new GFX.Mesh(
       coneGeo,
-      new THREE.MeshBasicMaterial({
+      new GFX.MeshBasicMaterial({
         color: 0xfff1cc,
         transparent: true,
         opacity: 0.05,
-        blending: THREE.AdditiveBlending,
+        blending: GFX.AdditiveBlending,
         depthWrite: false,
-        side: THREE.DoubleSide,
+        side: GFX.DoubleSide,
         fog: false,
       }),
     );
@@ -306,7 +306,7 @@ class StandoffScene {
 
     // 発砲時の閃光（常に同数のライトを置いておき、強さだけ変える = シェーダの再コンパイルを避ける）
     for (let i = 0; i < 3; i++) {
-      const l = new THREE.PointLight(0xffc070, 0, 9, 2);
+      const l = new GFX.PointLight(0xffc070, 0, 9, 2);
       s.add(l);
       this.muzzleLights.push(l);
     }
@@ -328,40 +328,40 @@ class StandoffScene {
     });
     this.textures.push(flashTex);
     for (let i = 0; i < 6; i++) {
-      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+      const sprite = new GFX.Sprite(new GFX.SpriteMaterial({ map: flashTex, transparent: true, blending: GFX.AdditiveBlending, depthWrite: false, fog: false }));
       sprite.visible = false;
       s.add(sprite);
       this.flashSprites.push({ sprite, life: 0 });
     }
 
     // 曳光弾
-    const tracerGeo = new THREE.BoxGeometry(0.05, 0.05, 1);
+    const tracerGeo = new GFX.BoxGeometry(0.05, 0.05, 1);
     tracerGeo.translate(0, 0, -0.5);
-    const tracerMat = new THREE.MeshBasicMaterial({ color: 0xffd890, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+    const tracerMat = new GFX.MeshBasicMaterial({ color: 0xffd890, transparent: true, opacity: 0.95, blending: GFX.AdditiveBlending, depthWrite: false, fog: false });
     for (let i = 0; i < 28; i++) {
-      const mesh = new THREE.Mesh(tracerGeo, tracerMat);
+      const mesh = new GFX.Mesh(tracerGeo, tracerMat);
       mesh.visible = false;
       s.add(mesh);
-      this.tracers.push({ mesh, from: new THREE.Vector3(), dir: new THREE.Vector3(), dist: 0, travelled: 0, live: false, hit: 'none' });
+      this.tracers.push({ mesh, from: new GFX.Vector3(), dir: new GFX.Vector3(), dist: 0, travelled: 0, live: false, hit: 'none' });
     }
 
     // 火花
-    this.sparkGeo.setAttribute('position', new THREE.BufferAttribute(this.sparkPos, 3));
-    this.sparkGeo.setAttribute('color', new THREE.BufferAttribute(this.sparkCol, 3));
+    this.sparkGeo.setAttribute('position', new GFX.BufferAttribute(this.sparkPos, 3));
+    this.sparkGeo.setAttribute('color', new GFX.BufferAttribute(this.sparkCol, 3));
     for (let i = 0; i < SPARK_MAX; i++) this.sparkPos[i * 3 + 1] = -100;
-    const sparks = new THREE.Points(
+    const sparks = new GFX.Points(
       this.sparkGeo,
-      new THREE.PointsMaterial({ size: 0.07, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }),
+      new GFX.PointsMaterial({ size: 0.07, vertexColors: true, transparent: true, blending: GFX.AdditiveBlending, depthWrite: false, fog: false }),
     );
     sparks.frustumCulled = false;
     s.add(sparks);
 
     // 煙
     for (let i = 0; i < 26; i++) {
-      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.smokeTex, transparent: true, depthWrite: false, opacity: 0, color: 0x9aa4b4 }));
+      const sprite = new GFX.Sprite(new GFX.SpriteMaterial({ map: this.smokeTex, transparent: true, depthWrite: false, opacity: 0, color: 0x9aa4b4 }));
       sprite.visible = false;
       s.add(sprite);
-      this.smokes.push({ sprite, vel: new THREE.Vector3(), life: 0, maxLife: 1, grow: 1, live: false });
+      this.smokes.push({ sprite, vel: new GFX.Vector3(), life: 0, maxLife: 1, grow: 1, live: false });
     }
     // 最初から立ちこめている煙（発煙弾の名残）
     for (let i = 0; i < 9; i++) {
@@ -369,8 +369,8 @@ class StandoffScene {
     }
 
     s.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (m.isMesh && !(m.material as THREE.Material).transparent) {
+      const m = o as GFX.Mesh;
+      if (m.isMesh && !(m.material as GFX.Material).transparent) {
         m.castShadow = true;
         m.receiveShadow = true;
       }
@@ -402,42 +402,42 @@ class StandoffScene {
         ctx.restore();
       }
     });
-    asphaltTex.wrapS = asphaltTex.wrapT = THREE.RepeatWrapping;
+    asphaltTex.wrapS = asphaltTex.wrapT = GFX.RepeatWrapping;
     asphaltTex.repeat.set(6, 6);
     this.textures.push(asphaltTex);
-    const road = new THREE.Mesh(
-      new THREE.PlaneGeometry(90, 70),
-      new THREE.MeshStandardMaterial({ map: asphaltTex, color: 0x8a8e96, roughness: 0.38, metalness: 0.15 }),
+    const road = new GFX.Mesh(
+      new GFX.PlaneGeometry(90, 70),
+      new GFX.MeshStandardMaterial({ map: asphaltTex, color: 0x8a8e96, roughness: 0.38, metalness: 0.15 }),
     );
     road.rotation.x = -Math.PI / 2;
     road.position.set(0, 0, -6);
     s.add(road);
 
     // センターライン
-    const lineMat = new THREE.MeshStandardMaterial({ color: 0xc9a640, roughness: 0.6 });
+    const lineMat = new GFX.MeshStandardMaterial({ color: 0xc9a640, roughness: 0.6 });
     for (let i = -10; i <= 10; i++) {
-      const l = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.01, 0.14), lineMat);
+      const l = new GFX.Mesh(new GFX.BoxGeometry(2.2, 0.01, 0.14), lineMat);
       l.position.set(i * 4, 0.006, -6.5);
       s.add(l);
     }
     // 歩道と縁石
-    const walk = new THREE.Mesh(new THREE.BoxGeometry(80, 0.16, 4.2), new THREE.MeshStandardMaterial({ color: 0x4a4c50, roughness: 0.85 }));
+    const walk = new GFX.Mesh(new GFX.BoxGeometry(80, 0.16, 4.2), new GFX.MeshStandardMaterial({ color: 0x4a4c50, roughness: 0.85 }));
     walk.position.set(0, 0.08, -13.9);
     s.add(walk);
 
     // 街灯
-    const poleMat = new THREE.MeshStandardMaterial({ color: 0x2a2e33, roughness: 0.6, metalness: 0.6 });
+    const poleMat = new GFX.MeshStandardMaterial({ color: 0x2a2e33, roughness: 0.6, metalness: 0.6 });
     for (const x of [-11, 12]) {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 6, 8), poleMat);
+      const pole = new GFX.Mesh(new GFX.CylinderGeometry(0.08, 0.1, 6, 8), poleMat);
       pole.position.set(x, 3, -12.6);
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 0.1), poleMat);
+      const arm = new GFX.Mesh(new GFX.BoxGeometry(1.4, 0.08, 0.1), poleMat);
       arm.position.set(x + (x < 0 ? 0.65 : -0.65), 5.95, -12.6);
-      const lamp = new THREE.Mesh(
-        new THREE.BoxGeometry(0.5, 0.12, 0.25),
-        new THREE.MeshStandardMaterial({ color: 0xffd9a0, emissive: 0xffb866, emissiveIntensity: 3 }),
+      const lamp = new GFX.Mesh(
+        new GFX.BoxGeometry(0.5, 0.12, 0.25),
+        new GFX.MeshStandardMaterial({ color: 0xffd9a0, emissive: 0xffb866, emissiveIntensity: 3 }),
       );
       lamp.position.set(x + (x < 0 ? 1.2 : -1.2), 5.88, -12.6);
-      const light = new THREE.PointLight(0xffb56b, 28, 16, 1.8);
+      const light = new GFX.PointLight(0xffb56b, 28, 16, 1.8);
       light.position.set(x + (x < 0 ? 1.2 : -1.2), 5.6, -12.4);
       s.add(pole, arm, lamp, light);
     }
@@ -455,16 +455,16 @@ class StandoffScene {
       }
     });
     this.textures.push(stripeTex);
-    const boardMat = new THREE.MeshStandardMaterial({ map: stripeTex, roughness: 0.7 });
-    const legMat = new THREE.MeshStandardMaterial({ color: 0x5a4a38, roughness: 0.9 });
+    const boardMat = new GFX.MeshStandardMaterial({ map: stripeTex, roughness: 0.7 });
+    const legMat = new GFX.MeshStandardMaterial({ color: 0x5a4a38, roughness: 0.9 });
     const horse = (x: number, z: number, yaw: number): void => {
-      const g = new THREE.Group();
-      const board = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.26, 0.05), boardMat);
+      const g = new GFX.Group();
+      const board = new GFX.Mesh(new GFX.BoxGeometry(2.2, 0.26, 0.05), boardMat);
       board.position.y = 0.9;
       g.add(board);
       for (const sx of [-0.9, 0.9]) {
         for (const sz of [-0.22, 0.22]) {
-          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.0, 0.06), legMat);
+          const leg = new GFX.Mesh(new GFX.BoxGeometry(0.06, 1.0, 0.06), legMat);
           leg.position.set(sx, 0.48, sz * 0.6);
           leg.rotation.x = sz > 0 ? -0.22 : 0.22;
           g.add(leg);
@@ -493,29 +493,29 @@ class StandoffScene {
         }
       }
     });
-    facadeTex.wrapS = facadeTex.wrapT = THREE.RepeatWrapping;
+    facadeTex.wrapS = facadeTex.wrapT = GFX.RepeatWrapping;
     facadeTex.repeat.set(5, 3);
     this.textures.push(facadeTex);
-    const wallMat = new THREE.MeshStandardMaterial({ map: facadeTex, color: 0x9a8c82, roughness: 0.9 });
+    const wallMat = new GFX.MeshStandardMaterial({ map: facadeTex, color: 0x9a8c82, roughness: 0.9 });
     const W = 22;
     const H = 11;
     const front = -16;
-    const bldg = new THREE.Mesh(new THREE.BoxGeometry(W, H, 10), wallMat);
+    const bldg = new GFX.Mesh(new GFX.BoxGeometry(W, H, 10), wallMat);
     bldg.position.set(0, H / 2, front - 5);
     s.add(bldg);
     // 両隣の建物（シルエット）
-    const nbMat = new THREE.MeshStandardMaterial({ color: 0x252a33, roughness: 0.95 });
+    const nbMat = new GFX.MeshStandardMaterial({ color: 0x252a33, roughness: 0.95 });
     for (const [x, w, h] of [[-19, 14, 16], [19, 14, 13], [-33, 14, 22], [32, 12, 19]] as const) {
-      const nb = new THREE.Mesh(new THREE.BoxGeometry(w, h, 12), nbMat);
+      const nb = new GFX.Mesh(new GFX.BoxGeometry(w, h, 12), nbMat);
       nb.position.set(x, h / 2, front - 6.5);
       s.add(nb);
       // まばらな窓明かり
       for (let r = 0; r < Math.floor(h / 3.2); r++) {
         for (let c = 0; c < Math.floor(w / 2.6); c++) {
           if (Math.random() < 0.72) continue;
-          const win = new THREE.Mesh(
-            new THREE.PlaneGeometry(1.1, 1.3),
-            new THREE.MeshStandardMaterial({ color: 0x000000, emissive: Math.random() < 0.5 ? 0xffc98a : 0x9fc4ff, emissiveIntensity: rand(0.3, 0.9) }),
+          const win = new GFX.Mesh(
+            new GFX.PlaneGeometry(1.1, 1.3),
+            new GFX.MeshStandardMaterial({ color: 0x000000, emissive: Math.random() < 0.5 ? 0xffc98a : 0x9fc4ff, emissiveIntensity: rand(0.3, 0.9) }),
           );
           win.position.set(x - w / 2 + 1.4 + c * 2.6, 2.4 + r * 3.2, front - 0.48);
           s.add(win);
@@ -524,24 +524,24 @@ class StandoffScene {
     }
 
     // 窓（上階）。人質事件らしく、明かりの点いた窓とブラインドの降りた窓が混在する
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x2a2622, roughness: 0.7 });
+    const frameMat = new GFX.MeshStandardMaterial({ color: 0x2a2622, roughness: 0.7 });
     for (let floor = 0; floor < 2; floor++) {
       for (let c = 0; c < 6; c++) {
         const x = -8.75 + c * 3.5;
         const y = 5.0 + floor * 3.3;
-        const frame = new THREE.Mesh(new THREE.BoxGeometry(1.7, 2.1, 0.2), frameMat);
+        const frame = new GFX.Mesh(new GFX.BoxGeometry(1.7, 2.1, 0.2), frameMat);
         frame.position.set(x, y, front + 0.02);
         const lit = Math.random() < 0.55;
-        const glassMat = new THREE.MeshStandardMaterial({
+        const glassMat = new GFX.MeshStandardMaterial({
           color: 0x10141a,
           emissive: lit ? 0xffb870 : 0x1c2838,
           emissiveIntensity: lit ? 1.1 : 0.4,
           roughness: 0.15,
           metalness: 0.3,
         });
-        const glass = new THREE.Mesh(new THREE.PlaneGeometry(1.45, 1.85), glassMat);
+        const glass = new GFX.Mesh(new GFX.PlaneGeometry(1.45, 1.85), glassMat);
         glass.position.set(x, y, front + 0.13);
-        const sill = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.12, 0.35), frameMat);
+        const sill = new GFX.Mesh(new GFX.BoxGeometry(1.9, 0.12, 0.35), frameMat);
         sill.position.set(x, y - 1.1, front + 0.15);
         s.add(frame, glass, sill);
         this.windows.push({ mat: glassMat, base: glassMat.emissiveIntensity, flicker: lit && Math.random() < 0.3 ? rand(4, 11) : 0 });
@@ -549,17 +549,17 @@ class StandoffScene {
     }
     // 1 階のショーウィンドウ
     for (const x of [-6.5, 6.5]) {
-      const frame = new THREE.Mesh(new THREE.BoxGeometry(5.2, 2.6, 0.22), frameMat);
+      const frame = new GFX.Mesh(new GFX.BoxGeometry(5.2, 2.6, 0.22), frameMat);
       frame.position.set(x, 1.75, front + 0.02);
-      const glassMat = new THREE.MeshStandardMaterial({ color: 0x0b0f14, emissive: 0x6d8aa8, emissiveIntensity: 0.35, roughness: 0.08, metalness: 0.6 });
-      const glass = new THREE.Mesh(new THREE.PlaneGeometry(4.9, 2.3), glassMat);
+      const glassMat = new GFX.MeshStandardMaterial({ color: 0x0b0f14, emissive: 0x6d8aa8, emissiveIntensity: 0.35, roughness: 0.08, metalness: 0.6 });
+      const glass = new GFX.Mesh(new GFX.PlaneGeometry(4.9, 2.3), glassMat);
       glass.position.set(x, 1.75, front + 0.14);
       s.add(frame, glass);
       this.windows.push({ mat: glassMat, base: 0.35, flicker: 0 });
     }
 
     // 入口: 庇・看板・開いた扉と室内の灯り
-    const awning = new THREE.Mesh(new THREE.BoxGeometry(5, 0.22, 1.6), new THREE.MeshStandardMaterial({ color: 0x1e2c3c, roughness: 0.6 }));
+    const awning = new GFX.Mesh(new GFX.BoxGeometry(5, 0.22, 1.6), new GFX.MeshStandardMaterial({ color: 0x1e2c3c, roughness: 0.6 }));
     awning.position.set(0, 3.6, front + 0.8);
     s.add(awning);
     const signTex = canvasTexture(512, 96, (ctx) => {
@@ -575,51 +575,51 @@ class StandoffScene {
       ctx.fillText('MERIDIAN TRUST', 256, 50);
     });
     this.textures.push(signTex);
-    const sign = new THREE.Mesh(
-      new THREE.PlaneGeometry(4.6, 0.86),
-      new THREE.MeshStandardMaterial({ map: signTex, emissive: 0xffffff, emissiveMap: signTex, emissiveIntensity: 0.55 }),
+    const sign = new GFX.Mesh(
+      new GFX.PlaneGeometry(4.6, 0.86),
+      new GFX.MeshStandardMaterial({ map: signTex, emissive: 0xffffff, emissiveMap: signTex, emissiveIntensity: 0.55 }),
     );
     sign.position.set(0, 4.15, front + 0.14);
     s.add(sign);
-    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(2.6, 3.1, 0.3), frameMat);
+    const doorFrame = new GFX.Mesh(new GFX.BoxGeometry(2.6, 3.1, 0.3), frameMat);
     doorFrame.position.set(0, 1.55, front);
     s.add(doorFrame);
-    const interior = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.2, 2.85),
-      new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffb36a, emissiveIntensity: 0.85 }),
+    const interior = new GFX.Mesh(
+      new GFX.PlaneGeometry(2.2, 2.85),
+      new GFX.MeshStandardMaterial({ color: 0x000000, emissive: 0xffb36a, emissiveIntensity: 0.85 }),
     );
     interior.position.set(0, 1.44, front + 0.16);
     s.add(interior);
-    const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(1.05, 2.75, 0.06), new THREE.MeshStandardMaterial({ color: 0x40311f, roughness: 0.6 }));
+    const doorLeaf = new GFX.Mesh(new GFX.BoxGeometry(1.05, 2.75, 0.06), new GFX.MeshStandardMaterial({ color: 0x40311f, roughness: 0.6 }));
     doorLeaf.position.set(-1.45, 1.47, front + 0.65);
     doorLeaf.rotation.y = -1.15;
     s.add(doorLeaf);
-    const doorLight = new THREE.PointLight(0xffa860, 14, 7, 1.6);
+    const doorLight = new GFX.PointLight(0xffa860, 14, 7, 1.6);
     doorLight.position.set(0, 2.2, front + 0.9);
     s.add(doorLight);
     // 入口前のステップ
-    const step = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.16, 1.4), new THREE.MeshStandardMaterial({ color: 0x5c5e62, roughness: 0.8 }));
+    const step = new GFX.Mesh(new GFX.BoxGeometry(4.2, 0.16, 1.4), new GFX.MeshStandardMaterial({ color: 0x5c5e62, roughness: 0.8 }));
     step.position.set(0, 0.24, front + 0.9);
     s.add(step);
     // 屋上の縁
-    const parapet = new THREE.Mesh(new THREE.BoxGeometry(W + 0.4, 0.5, 0.5), new THREE.MeshStandardMaterial({ color: 0x3b3430, roughness: 0.9 }));
+    const parapet = new GFX.Mesh(new GFX.BoxGeometry(W + 0.4, 0.5, 0.5), new GFX.MeshStandardMaterial({ color: 0x3b3430, roughness: 0.9 }));
     parapet.position.set(0, H + 0.25, front + 0.1);
     s.add(parapet);
   }
 
   // ---------- 車両 ----------
 
-  private addLightBar(parent: THREE.Object3D, x: number, y: number, z: number, width: number): void {
-    const bar = new THREE.Group();
+  private addLightBar(parent: GFX.Object3D, x: number, y: number, z: number, width: number): void {
+    const bar = new GFX.Group();
     bar.position.set(x, y, z);
-    const base = new THREE.Mesh(new THREE.BoxGeometry(width, 0.09, 0.28), new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.5 }));
+    const base = new GFX.Mesh(new GFX.BoxGeometry(width, 0.09, 0.28), new GFX.MeshStandardMaterial({ color: 0x15171a, roughness: 0.5 }));
     bar.add(base);
     for (const [side, color] of [[-1, 'red'], [1, 'blue']] as const) {
-      const lensMat = new THREE.MeshBasicMaterial({ color: color === 'red' ? 0xff2020 : 0x2a5cff, transparent: true, opacity: 0.95, fog: false });
-      const lens = new THREE.Mesh(new THREE.BoxGeometry(width * 0.44, 0.12, 0.24), lensMat);
+      const lensMat = new GFX.MeshBasicMaterial({ color: color === 'red' ? 0xff2020 : 0x2a5cff, transparent: true, opacity: 0.95, fog: false });
+      const lens = new GFX.Mesh(new GFX.BoxGeometry(width * 0.44, 0.12, 0.24), lensMat);
       lens.position.set((side * width) / 4, 0.09, 0);
       bar.add(lens);
-      const light = new THREE.PointLight(color === 'red' ? 0xff1a1a : 0x2850ff, 0, 18, 1.5);
+      const light = new GFX.PointLight(color === 'red' ? 0xff1a1a : 0x2850ff, 0, 18, 1.5);
       light.position.set((side * width) / 4, 0.25, 0);
       bar.add(light);
       this.strobes.push({ light, lens: lensMat, color, phase: Math.random() * 10, rate: rand(5.5, 7.5) });
@@ -627,18 +627,18 @@ class StandoffScene {
     parent.add(bar);
   }
 
-  private wheel(parent: THREE.Object3D, x: number, z: number, r: number, w: number): void {
-    const tire = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 18), new THREE.MeshStandardMaterial({ color: 0x0f0f10, roughness: 0.9 }));
+  private wheel(parent: GFX.Object3D, x: number, z: number, r: number, w: number): void {
+    const tire = new GFX.Mesh(new GFX.CylinderGeometry(r, r, w, 18), new GFX.MeshStandardMaterial({ color: 0x0f0f10, roughness: 0.9 }));
     tire.rotation.x = Math.PI / 2; // 車体は x が前後なので、車軸は z（横）方向
     tire.position.set(x, r, z);
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.55, r * 0.55, w + 0.02, 12), new THREE.MeshStandardMaterial({ color: 0x8a8f96, roughness: 0.35, metalness: 0.8 }));
+    const hub = new GFX.Mesh(new GFX.CylinderGeometry(r * 0.55, r * 0.55, w + 0.02, 12), new GFX.MeshStandardMaterial({ color: 0x8a8f96, roughness: 0.35, metalness: 0.8 }));
     hub.rotation.x = Math.PI / 2;
     hub.position.copy(tire.position);
     parent.add(tire, hub);
   }
 
-  private buildPoliceCar(x: number, z: number, yaw: number): THREE.Group {
-    const g = new THREE.Group();
+  private buildPoliceCar(x: number, z: number, yaw: number): GFX.Group {
+    const g = new GFX.Group();
     const doorTex = canvasTexture(256, 128, (ctx) => {
       ctx.fillStyle = '#f2f3f5';
       ctx.fillRect(0, 0, 256, 128);
@@ -649,21 +649,21 @@ class StandoffScene {
       ctx.fillText('POLICE', 128, 66);
     });
     this.textures.push(doorTex);
-    const white = new THREE.MeshStandardMaterial({ color: 0xf0f1f3, roughness: 0.32, metalness: 0.4 });
-    const black = new THREE.MeshStandardMaterial({ color: 0x0d0f12, roughness: 0.3, metalness: 0.5 });
-    const glass = new THREE.MeshStandardMaterial({ color: 0x0a0e14, roughness: 0.05, metalness: 0.9 });
-    const doorMat = new THREE.MeshStandardMaterial({ map: doorTex, roughness: 0.35, metalness: 0.35 });
+    const white = new GFX.MeshStandardMaterial({ color: 0xf0f1f3, roughness: 0.32, metalness: 0.4 });
+    const black = new GFX.MeshStandardMaterial({ color: 0x0d0f12, roughness: 0.3, metalness: 0.5 });
+    const glass = new GFX.MeshStandardMaterial({ color: 0x0a0e14, roughness: 0.05, metalness: 0.9 });
+    const doorMat = new GFX.MeshStandardMaterial({ map: doorTex, roughness: 0.35, metalness: 0.35 });
     // 車体（x が前後方向）: 下半分は黒、ドアは白（白黒パトカー）
-    const lower = new THREE.Mesh(new THREE.BoxGeometry(4.7, 0.55, 1.82), black);
+    const lower = new GFX.Mesh(new GFX.BoxGeometry(4.7, 0.55, 1.82), black);
     lower.position.y = 0.55;
-    const mid = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.32, 1.84), white);
+    const mid = new GFX.Mesh(new GFX.BoxGeometry(4.6, 0.32, 1.84), white);
     mid.position.y = 0.98;
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.52, 1.64), glass);
+    const cabin = new GFX.Mesh(new GFX.BoxGeometry(2.3, 0.52, 1.64), glass);
     cabin.position.set(-0.2, 1.38, 0);
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.06, 1.6), white);
+    const roof = new GFX.Mesh(new GFX.BoxGeometry(1.9, 0.06, 1.6), white);
     roof.position.set(-0.25, 1.66, 0);
     for (const side of [-1, 1]) {
-      const panel = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.58), doorMat);
+      const panel = new GFX.Mesh(new GFX.PlaneGeometry(1.7, 0.58), doorMat);
       panel.position.set(-0.1, 0.83, side * 0.925);
       if (side < 0) panel.rotation.y = Math.PI;
       g.add(panel);
@@ -671,21 +671,21 @@ class StandoffScene {
     g.add(lower, mid, cabin, roof);
     for (const wx of [-1.45, 1.45]) for (const wz of [-0.86, 0.86]) this.wheel(g, wx, wz, 0.36, 0.26);
     // ヘッドライト
-    const head = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff4dd, emissiveIntensity: 2.4 });
+    const head = new GFX.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff4dd, emissiveIntensity: 2.4 });
     for (const wz of [-0.62, 0.62]) {
-      const h = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.34), head);
+      const h = new GFX.Mesh(new GFX.BoxGeometry(0.05, 0.14, 0.34), head);
       h.position.set(2.36, 0.86, wz);
       g.add(h);
     }
-    const beam = new THREE.SpotLight(0xfff1d6, 30, 26, 0.45, 0.6, 1.5);
+    const beam = new GFX.SpotLight(0xfff1d6, 30, 26, 0.45, 0.6, 1.5);
     beam.position.set(2.4, 0.9, 0);
-    const beamTarget = new THREE.Object3D();
+    const beamTarget = new GFX.Object3D();
     beamTarget.position.set(10, 0, 0);
     g.add(beam, beamTarget);
     beam.target = beamTarget;
     this.addLightBar(g, -0.25, 1.73, 0, 1.25);
     // 開け放した運転席ドア（隊員の盾）
-    const openDoor = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.95, 0.07), white);
+    const openDoor = new GFX.Mesh(new GFX.BoxGeometry(1.1, 0.95, 0.07), white);
     openDoor.position.set(0.55, 0.95, 1.25);
     openDoor.rotation.y = -0.85;
     g.add(openDoor);
@@ -696,8 +696,8 @@ class StandoffScene {
     return g;
   }
 
-  private buildArmoredTruck(x: number, z: number, yaw: number): THREE.Group {
-    const g = new THREE.Group();
+  private buildArmoredTruck(x: number, z: number, yaw: number): GFX.Group {
+    const g = new GFX.Group();
     const sideTex = canvasTexture(512, 192, (ctx) => {
       ctx.fillStyle = '#1a2230';
       ctx.fillRect(0, 0, 512, 192);
@@ -710,50 +710,50 @@ class StandoffScene {
       ctx.fillRect(40, 160, 432, 8);
     });
     this.textures.push(sideTex);
-    const body = new THREE.MeshStandardMaterial({ color: 0x1b2331, roughness: 0.55, metalness: 0.45 });
-    const sideMat = new THREE.MeshStandardMaterial({ map: sideTex, roughness: 0.55, metalness: 0.45 });
-    const glass = new THREE.MeshStandardMaterial({ color: 0x06080c, roughness: 0.05, metalness: 0.9 });
-    const chassis = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.5, 2.5), new THREE.MeshStandardMaterial({ color: 0x0b0d10, roughness: 0.8 }));
+    const body = new GFX.MeshStandardMaterial({ color: 0x1b2331, roughness: 0.55, metalness: 0.45 });
+    const sideMat = new GFX.MeshStandardMaterial({ map: sideTex, roughness: 0.55, metalness: 0.45 });
+    const glass = new GFX.MeshStandardMaterial({ color: 0x06080c, roughness: 0.05, metalness: 0.9 });
+    const chassis = new GFX.Mesh(new GFX.BoxGeometry(6.2, 0.5, 2.5), new GFX.MeshStandardMaterial({ color: 0x0b0d10, roughness: 0.8 }));
     chassis.position.y = 0.75;
-    const hull = new THREE.Mesh(new THREE.BoxGeometry(4.3, 1.9, 2.5), body);
+    const hull = new GFX.Mesh(new GFX.BoxGeometry(4.3, 1.9, 2.5), body);
     hull.position.set(-0.9, 1.95, 0);
-    const hood = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.05, 2.4), body);
+    const hood = new GFX.Mesh(new GFX.BoxGeometry(1.9, 1.05, 2.4), body);
     hood.position.set(2.15, 1.5, 0);
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.95, 2.4), body);
+    const cab = new GFX.Mesh(new GFX.BoxGeometry(1.2, 0.95, 2.4), body);
     cab.position.set(1.7, 2.4, 0);
-    const wind = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.55, 2.0), glass);
+    const wind = new GFX.Mesh(new GFX.BoxGeometry(0.06, 0.55, 2.0), glass);
     wind.position.set(2.31, 2.45, 0);
     wind.rotation.z = -0.22;
     g.add(chassis, hull, hood, cab, wind);
     for (const side of [-1, 1]) {
-      const panel = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 1.27), sideMat);
+      const panel = new GFX.Mesh(new GFX.PlaneGeometry(3.4, 1.27), sideMat);
       panel.position.set(-0.9, 2.0, side * 1.255);
       if (side < 0) panel.rotation.y = Math.PI;
       g.add(panel);
       // 銃眼付きの小窓
-      const port = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.3, 0.02), glass);
+      const port = new GFX.Mesh(new GFX.BoxGeometry(0.5, 0.3, 0.02), glass);
       port.position.set(1.6, 2.5, side * 1.21);
       g.add(port);
     }
     // バンパー・ラム
-    const ram = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.42, 2.6), new THREE.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.5, metalness: 0.7 }));
+    const ram = new GFX.Mesh(new GFX.BoxGeometry(0.25, 0.42, 2.6), new GFX.MeshStandardMaterial({ color: 0x0a0a0a, roughness: 0.5, metalness: 0.7 }));
     ram.position.set(3.15, 0.85, 0);
     g.add(ram);
     for (const wx of [-2.0, 1.9]) for (const wz of [-1.12, 1.12]) this.wheel(g, wx, wz, 0.55, 0.42);
-    const head = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff4dd, emissiveIntensity: 2.6 });
+    const head = new GFX.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff4dd, emissiveIntensity: 2.6 });
     for (const wz of [-0.9, 0.9]) {
-      const h = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.18, 0.3), head);
+      const h = new GFX.Mesh(new GFX.BoxGeometry(0.05, 0.18, 0.3), head);
       h.position.set(3.11, 1.5, wz);
       g.add(h);
     }
     this.addLightBar(g, 1.7, 2.92, 0, 1.6);
     // ルーフのサーチライト本体
-    const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.36, 16), new THREE.MeshStandardMaterial({ color: 0x222, emissive: 0xfff2d0, emissiveIntensity: 1.2 }));
+    const lamp = new GFX.Mesh(new GFX.CylinderGeometry(0.22, 0.26, 0.36, 16), new GFX.MeshStandardMaterial({ color: 0x222, emissive: 0xfff2d0, emissiveIntensity: 1.2 }));
     lamp.rotation.z = Math.PI / 2;
     lamp.position.set(-0.4, 3.12, 0.5);
     g.add(lamp);
     // 後部の開いたドア
-    const rear = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.7, 1.15), body);
+    const rear = new GFX.Mesh(new GFX.BoxGeometry(0.08, 1.7, 1.15), body);
     rear.position.set(-3.35, 1.95, 1.6);
     rear.rotation.y = 0.9;
     g.add(rear);
@@ -801,7 +801,7 @@ class StandoffScene {
       fireZ,
       pose: opts.pose,
       firePose: opts.firePose,
-      aim: new THREE.Vector3(0, 1.5, -15),
+      aim: new GFX.Vector3(0, 1.5, -15),
     });
   }
 
@@ -842,13 +842,13 @@ class StandoffScene {
       fireZ: -14.9,
       pose: 'stand',
       firePose: 'stand',
-      aim: new THREE.Vector3(0, 1.4, -2),
+      aim: new GFX.Vector3(0, 1.4, -2),
     });
   }
 
   // ---------- 効果 ----------
 
-  private spawnSmoke(pos: THREE.Vector3, size: number, life: number, opacity: number, rise: number): void {
+  private spawnSmoke(pos: GFX.Vector3, size: number, life: number, opacity: number, rise: number): void {
     const s = this.smokes.find((m) => !m.live);
     if (!s) return;
     s.live = true;
@@ -858,12 +858,12 @@ class StandoffScene {
     s.sprite.position.copy(pos);
     s.sprite.scale.setScalar(size);
     s.sprite.visible = true;
-    (s.sprite.material as THREE.SpriteMaterial).opacity = opacity;
+    (s.sprite.material as GFX.SpriteMaterial).opacity = opacity;
     s.sprite.userData.opacity = opacity;
     s.vel.set(rand(-0.25, 0.25) + 0.18, rise, rand(-0.12, 0.12));
   }
 
-  private spawnSparks(pos: THREE.Vector3, normal: THREE.Vector3, n: number, hot: boolean): void {
+  private spawnSparks(pos: GFX.Vector3, normal: GFX.Vector3, n: number, hot: boolean): void {
     for (let k = 0; k < n; k++) {
       const i = this.sparkCursor;
       this.sparkCursor = (this.sparkCursor + 1) % SPARK_MAX;
@@ -878,7 +878,7 @@ class StandoffScene {
     }
   }
 
-  private muzzleFlash(pos: THREE.Vector3, strength: number): void {
+  private muzzleFlash(pos: GFX.Vector3, strength: number): void {
     const l = this.muzzleLights[this.muzzleLightIdx]!;
     this.muzzleLightIdx = (this.muzzleLightIdx + 1) % this.muzzleLights.length;
     l.position.copy(pos);
@@ -982,7 +982,7 @@ class StandoffScene {
     this.camera.updateProjectionMatrix();
   }
 
-  update(dt: number): boolean {
+  update(dt: number): void {
     dt = Math.min(dt, 0.05);
     this.time += dt;
     const tm = this.time;
@@ -1010,14 +1010,14 @@ class StandoffScene {
       const b = sh.body;
       if (sh.side === 'swat') {
         b.setPose(e > 0.5 ? sh.firePose : sh.pose);
-        b.setPosition(THREE.MathUtils.lerp(sh.homeX, sh.fireX, e), THREE.MathUtils.lerp(sh.homeZ, sh.fireZ, e), undefined, false);
+        b.setPosition(GFX.MathUtils.lerp(sh.homeX, sh.fireX, e), GFX.MathUtils.lerp(sh.homeZ, sh.fireZ, e), undefined, false);
         sh.aim.set(Math.sin(tm * 0.7 + sh.homeX) * 0.8, 1.5, -15);
       } else {
         // 人質の肩越しに身を乗り出して撃つ
-        b.setPosition(THREE.MathUtils.lerp(sh.homeX, sh.fireX, e), sh.homeZ, undefined, false);
+        b.setPosition(GFX.MathUtils.lerp(sh.homeX, sh.fireX, e), sh.homeZ, undefined, false);
         sh.aim.set(Math.sin(tm * 0.9) * 6 - 1, 1.2, -2.5);
       }
-      b.setLean(THREE.MathUtils.lerp(sh.coverLean, sh.fireLean, e));
+      b.setLean(GFX.MathUtils.lerp(sh.coverLean, sh.fireLean, e));
       b.aimAt(sh.aim.x, sh.aim.y, sh.aim.z, dt, Math.PI);
       b.tick(dt);
     }
@@ -1066,8 +1066,8 @@ class StandoffScene {
       this.sparkCol[i * 3 + 1] = 0.62 * k * k;
       this.sparkCol[i * 3 + 2] = 0.22 * k * k * k;
     }
-    (this.sparkGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-    (this.sparkGeo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
+    (this.sparkGeo.attributes.position as GFX.BufferAttribute).needsUpdate = true;
+    (this.sparkGeo.attributes.color as GFX.BufferAttribute).needsUpdate = true;
 
     // 煙
     for (const s of this.smokes) {
@@ -1084,7 +1084,7 @@ class StandoffScene {
       s.sprite.position.addScaledVector(s.vel, dt);
       s.sprite.scale.addScalar(s.grow * dt);
       const fadeIn = Math.min(1, k * 6);
-      (s.sprite.material as THREE.SpriteMaterial).opacity = (s.sprite.userData.opacity as number) * fadeIn * (1 - k);
+      (s.sprite.material as GFX.SpriteMaterial).opacity = (s.sprite.userData.opacity as number) * fadeIn * (1 - k);
     }
 
     // 回転灯
@@ -1097,7 +1097,7 @@ class StandoffScene {
       st.lens.opacity = on ? 1 : 0.25;
       tint += on * (st.color === 'red' ? 1 : -1);
     }
-    this.strobeTint = THREE.MathUtils.clamp(tint / 4, -1, 1);
+    this.strobeTint = GFX.MathUtils.clamp(tint / 4, -1, 1);
 
     for (const l of this.muzzleLights) l.intensity *= Math.exp(-dt * 38);
     for (const f of this.flashSprites) {
@@ -1119,14 +1119,12 @@ class StandoffScene {
     // サーチライトは入口付近をゆっくり探る
     this.searchTarget.position.set(0.2 + Math.sin(tm * 0.35) * 1.6, 1.6 + Math.sin(tm * 0.53) * 0.5, -15);
     this.searchCone.lookAt(this.searchTarget.position);
-    (this.searchCone.material as THREE.MeshBasicMaterial).opacity = 0.045 + Math.sin(tm * 7) * 0.005;
-    let shadowDirty = false;
+    (this.searchCone.material as GFX.MeshBasicMaterial).opacity = 0.045 + Math.sin(tm * 7) * 0.005;
     if (this.searchLight.castShadow) {
       this.searchShadowTimer -= dt;
       if (this.searchShadowTimer <= 0) {
         this.searchShadowTimer = 1 / 15;
         this.searchLight.shadow.needsUpdate = true;
-        shadowDirty = true;
       }
     }
 
@@ -1142,7 +1140,6 @@ class StandoffScene {
     );
     // 縦長画面では下半分を操作パネルが覆うので、現場を画面上側へ寄せる
     this.camera.lookAt(this.camLook.x + sway * 0.2, this.portrait ? -2.6 : this.camLook.y, this.camLook.z);
-    return shadowDirty;
   }
 
   dispose(): void {
@@ -1178,7 +1175,7 @@ export class TitleScreen {
   private copyTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly staticTexts: (() => void)[] = [];
   private readonly sceneView: StandoffScene;
-  private readonly renderer: THREE.WebGLRenderer;
+  private readonly renderer: GFX.Renderer;
   private readonly audio: AudioEngine | null;
   private stages: readonly StageEntry[] = [];
   private stagesError: string | null = null;
@@ -1190,16 +1187,14 @@ export class TitleScreen {
   private loading = false;
   private lastShotSound = 0;
   private soundStartedAt = -Infinity;
-  private readonly dirTmp = new THREE.Vector3();
+  private readonly dirTmp = new GFX.Vector3();
   private lastStrobeKind: 'pulse' | 'red' | 'blue' | '' = '';
-  private titleShadowDirty = true;
   private readonly unsubLocale: () => void;
   private readonly unsubSound: () => void;
   private readonly unsubProg: () => void;
   private readonly titleAudio = new TitleAudio();
   private readonly settingsMenu: PauseMenu;
-  private readonly prevShadowEnabled: boolean;
-  private readonly prevAutoUpdate: boolean;
+  private readonly prevShadowsEnabled: boolean;
 
   constructor(parent: HTMLElement, private readonly opts: TitleScreenOptions) {
     this.renderer = opts.renderer;
@@ -1217,14 +1212,9 @@ export class TitleScreen {
     // 3D
     const settings = getSettings();
     const quality = getQualityProfile();
-    this.sceneView = new StandoffScene(opts.envTex, quality);
-    this.prevShadowEnabled = this.renderer.shadowMap.enabled;
-    this.prevAutoUpdate = this.renderer.shadowMap.autoUpdate;
-    this.renderer.shadowMap.enabled = settings.shadowsEnabled;
-    this.renderer.shadowMap.autoUpdate = false;
-    this.renderer.shadowMap.needsUpdate = true;
-    this.renderer.setRenderTarget(null);
-    this.renderer.autoClear = true;
+    this.sceneView = new StandoffScene(opts.environment, quality);
+    this.prevShadowsEnabled = this.renderer.shadowsEnabled;
+    this.renderer.shadowsEnabled = settings.shadowsEnabled;
     this.renderer.toneMappingExposure = 1.25;
     this.applyQualityPixelRatio();
     this.renderer.domElement.style.display = 'block';
@@ -1297,8 +1287,7 @@ export class TitleScreen {
     this.unsubSound = subscribeSettings((next, prev) => {
       if (next.muted !== prev.muted || next.language !== prev.language) renderSound();
       if (next.shadowsEnabled !== prev.shadowsEnabled) {
-        this.renderer.shadowMap.enabled = next.shadowsEnabled;
-        this.titleShadowDirty = true;
+        this.renderer.shadowsEnabled = next.shadowsEnabled;
       }
       if (next.graphicsQuality !== prev.graphicsQuality) {
         this.applyQualityPixelRatio();
@@ -1857,7 +1846,7 @@ export class TitleScreen {
     if (cap > 0 && now - this.last < 1000 / cap - 1.5) return;
     const dt = Math.max(0, (now - this.last) / 1000);
     this.last = now;
-    const shadowDirty = this.sceneView.update(dt);
+    this.sceneView.update(dt);
     if (this.audio) {
       const cam = this.sceneView.camera;
       const fwd = cam.getWorldDirection(this.dirTmp);
@@ -1879,10 +1868,6 @@ export class TitleScreen {
             ? 'radial-gradient(ellipse at 20% 60%,rgba(255,30,30,.9),rgba(255,30,30,0) 65%)'
             : 'radial-gradient(ellipse at 80% 60%,rgba(40,90,255,.9),rgba(40,90,255,0) 65%)';
     }
-    if (this.renderer.shadowMap.enabled && (this.titleShadowDirty || shadowDirty)) {
-      this.renderer.shadowMap.needsUpdate = true;
-      this.titleShadowDirty = false;
-    }
     this.renderer.render(this.sceneView.scene, this.sceneView.camera);
   };
 
@@ -1901,8 +1886,8 @@ export class TitleScreen {
     this.titleAudio.dispose();
     this.sceneView.onShot = null;
     this.sceneView.dispose();
-    this.renderer.shadowMap.enabled = this.prevShadowEnabled;
-    this.renderer.shadowMap.autoUpdate = this.prevAutoUpdate;
+    this.renderer.releaseScene(this.sceneView.scene);
+    this.renderer.shadowsEnabled = this.prevShadowsEnabled;
     this.root.remove();
   }
 }

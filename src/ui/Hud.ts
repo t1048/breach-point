@@ -1,4 +1,4 @@
-import type * as THREE from 'three';
+import type * as GFX from '../gfx';
 import type { InputManager } from '../core/InputManager';
 import type { GameEventBus } from '../core/events';
 import type { Interaction } from '../player/Interaction';
@@ -307,7 +307,7 @@ export class Hud {
     private readonly player: PlayerController,
     private readonly weapons: WeaponSystem,
     private readonly input: InputManager,
-    private readonly camera: THREE.PerspectiveCamera,
+    private readonly camera: GFX.PerspectiveCamera,
     bus: GameEventBus,
     private readonly flashbang?: Flashbang,
     private readonly interaction?: Interaction,

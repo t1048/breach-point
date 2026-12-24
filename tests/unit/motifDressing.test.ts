@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { validateGeneratorTemplate, validateMap } from '../../src/core/DataLoader';
 import type { BoxDef, MapData, MotifId } from '../../src/core/types';
 import { remapFurnitureForMotif } from '../../src/world/Motif';
@@ -50,7 +50,7 @@ function footprint(b: BoxDef): { x0: number; z0: number; x1: number; z1: number 
   return { x0: b.x - hx, z0: b.z - hz, x1: b.x + hx, z1: b.z + hz };
 }
 
-const mat = () => new THREE.MeshStandardMaterial();
+const mat = () => new GFX.MeshStandardMaterial();
 
 describe('motif dressing quality floor', () => {
   it('has a multi-part model for every furniture id the templates and motif remaps can produce', () => {

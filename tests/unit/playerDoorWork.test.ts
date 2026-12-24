@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { PlayerDoorWork } from '../../src/player/PlayerDoorWork';
 import type { InteractProvider } from '../../src/player/Interaction';
 
@@ -66,7 +66,7 @@ function setup(opts: { rigged?: boolean; rolls?: number[]; aimed?: () => unknown
     entities: entities as never,
     bus: { emit: (n: string) => events.push(n) } as never,
     subtitle: subtitle as never,
-    root: new THREE.Group(),
+    root: new GFX.Group(),
     check: CHECK,
     trap: TRAP,
     rand: () => rolls.shift() ?? 0.5,

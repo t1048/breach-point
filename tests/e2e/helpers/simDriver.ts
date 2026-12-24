@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../../../src/gfx';
 import { createGameEventBus, type GameEventBus } from '../../../src/core/events';
 import type { MapData, Vec3 } from '../../../src/core/types';
 import type { InputManager } from '../../../src/core/InputManager';
@@ -79,7 +79,7 @@ export class EventRecorder {
 }
 
 export interface HeadlessPlayer {
-  readonly position: THREE.Vector3;
+  readonly position: GFX.Vector3;
   hp: number;
   maxHp: number;
   alive: boolean;
@@ -88,7 +88,7 @@ export interface HeadlessPlayer {
   isCrouching: boolean;
   speedMultiplier: number;
   viewKicks: Array<{ pitch: number; yaw: number }>;
-  getEyePosition(out?: THREE.Vector3): THREE.Vector3;
+  getEyePosition(out?: GFX.Vector3): GFX.Vector3;
   getBodyBounds(): AABB;
   takeDamage(amount: number): number;
   addViewKick(pitch: number, yaw: number): void;
@@ -99,7 +99,7 @@ export function createHeadlessPlayer(
   pos: Vec3 = { x: 0, y: 0, z: -2 },
   opts?: { hp?: number; yawRad?: number; isCrouching?: boolean },
 ): HeadlessPlayer {
-  const position = new THREE.Vector3(pos.x, pos.y, pos.z);
+  const position = new GFX.Vector3(pos.x, pos.y, pos.z);
   const player: HeadlessPlayer = {
     position,
     hp: opts?.hp ?? 100,
@@ -110,7 +110,7 @@ export function createHeadlessPlayer(
     isCrouching: opts?.isCrouching ?? false,
     speedMultiplier: 1,
     viewKicks: [],
-    getEyePosition(out = new THREE.Vector3()) {
+    getEyePosition(out = new GFX.Vector3()) {
       return out.set(position.x, position.y + (player.isCrouching ? 1.05 : 1.6), position.z);
     },
     getBodyBounds(): AABB {

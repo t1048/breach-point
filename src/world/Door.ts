@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 import type { GameEventBus } from '../core/events';
 import { disposeObject } from '../core/dispose';
 import { t as tr } from '../core/i18n';
@@ -66,63 +66,63 @@ export interface DoorRayHit {
 }
 
 interface DoorMaterials {
-  stile: THREE.MeshStandardMaterial;
-  recess: THREE.MeshStandardMaterial;
-  frame: THREE.MeshStandardMaterial;
-  hardware: THREE.MeshStandardMaterial;
-  kickPlate: THREE.MeshStandardMaterial;
-  hinge: THREE.MeshStandardMaterial;
-  transomGlass: THREE.MeshStandardMaterial;
+  stile: GFX.MeshStandardMaterial;
+  recess: GFX.MeshStandardMaterial;
+  frame: GFX.MeshStandardMaterial;
+  hardware: GFX.MeshStandardMaterial;
+  kickPlate: GFX.MeshStandardMaterial;
+  hinge: GFX.MeshStandardMaterial;
+  transomGlass: GFX.MeshStandardMaterial;
 }
 
 interface SharedDoorResources {
   materials: DoorMaterials;
-  leafMaterialPool: Map<string, THREE.Material>;
+  leafMaterialPool: Map<string, GFX.Material>;
 }
 
 function createDoorMaterials(textures?: TextureLibrary, markShared = false): DoorMaterials {
-  const woodTex = textures?.get('doorWood') as THREE.CanvasTexture | undefined;
+  const woodTex = textures?.get('doorWood') as GFX.CanvasTexture | undefined;
   const derived = woodTex && textures?.getDerivedMaps ? textures.getDerivedMaps(woodTex) : null;
-  const glassTex = textures?.get('frostedGlass') as THREE.CanvasTexture | undefined;
+  const glassTex = textures?.get('frostedGlass') as GFX.CanvasTexture | undefined;
   const woodMaps = {
     ...(woodTex ? { map: woodTex } : {}),
     ...(derived ? { bumpMap: derived.bumpMap, bumpScale: 0.015, roughnessMap: derived.roughnessMap } : {}),
   };
   const mats: DoorMaterials = {
-    stile: new THREE.MeshStandardMaterial({
+    stile: new GFX.MeshStandardMaterial({
       color: textures?.doorTint?.stile ?? (woodTex ? COLORS.leafStile : 0x765032),
       roughness: 0.7,
       metalness: 0.04,
       ...woodMaps,
     }),
-    recess: new THREE.MeshStandardMaterial({
+    recess: new GFX.MeshStandardMaterial({
       color: textures?.doorTint?.panel ?? (woodTex ? COLORS.leafPanel : 0x5f3e25),
       roughness: 0.7,
       metalness: 0.04,
       ...woodMaps,
     }),
-    frame: new THREE.MeshStandardMaterial({
+    frame: new GFX.MeshStandardMaterial({
       color: textures?.doorTint?.frame ?? (woodTex ? COLORS.frame : 0x3d2a1c),
       roughness: 0.7,
       metalness: 0.04,
       ...woodMaps,
     }),
-    hardware: new THREE.MeshStandardMaterial({
+    hardware: new GFX.MeshStandardMaterial({
       color: COLORS.hardware,
       roughness: 0.32,
       metalness: 0.78,
     }),
-    kickPlate: new THREE.MeshStandardMaterial({
+    kickPlate: new GFX.MeshStandardMaterial({
       color: COLORS.kickPlate,
       roughness: 0.32,
       metalness: 0.78,
     }),
-    hinge: new THREE.MeshStandardMaterial({
+    hinge: new GFX.MeshStandardMaterial({
       color: COLORS.hinge,
       roughness: 0.32,
       metalness: 0.78,
     }),
-    transomGlass: new THREE.MeshStandardMaterial({
+    transomGlass: new GFX.MeshStandardMaterial({
       color: COLORS.transomGlass,
       roughness: 0.32,
       metalness: 0.08,
@@ -132,7 +132,7 @@ function createDoorMaterials(textures?: TextureLibrary, markShared = false): Doo
     }),
   };
   if (markShared) {
-    for (const m of Object.values(mats) as THREE.Material[]) {
+    for (const m of Object.values(mats) as GFX.Material[]) {
       m.userData.shared = true;
     }
   }
@@ -148,7 +148,7 @@ function createDoorMaterials(textures?: TextureLibrary, markShared = false): Doo
  */
 export class Door {
   readonly id: string;
-  readonly root = new THREE.Group();
+  readonly root = new GFX.Group();
   readonly width: number;
   readonly height: number;
   readonly maxAngle: number;
@@ -169,10 +169,10 @@ export class Door {
   /** 失敗蹴り: out = 少し開く、back = 元の角度へ戻す */
   private kickRecoil: 'out' | 'back' | null = null;
   private kickRecoilReturn = 0;
-  private readonly hinge = new THREE.Vector2(); // 左（単開き）ヒンジ XZ
-  private readonly rightHinge = new THREE.Vector2(); // 両開き時の右ヒンジ XZ
-  private readonly u = new THREE.Vector2(); // 扉に沿った単位ベクトル（閉状態）
-  private readonly n = new THREE.Vector2(); // 扉面の法線
+  private readonly hinge = new GFX.Vector2(); // 左（単開き）ヒンジ XZ
+  private readonly rightHinge = new GFX.Vector2(); // 両開き時の右ヒンジ XZ
+  private readonly u = new GFX.Vector2(); // 扉に沿った単位ベクトル（閉状態）
+  private readonly n = new GFX.Vector2(); // 扉面の法線
   readonly sillY: number;
   private readonly openingHeight: number;
   private readonly yawRad: number;
@@ -184,13 +184,13 @@ export class Door {
   private readonly segHalf: number;
   readonly colliders: Collider[] = [];
   private readonly tmp: AABB[] = [];
-  private readonly frameGroup = new THREE.Group();
-  private readonly pivot = new THREE.Group();
-  private readonly rightPivot: THREE.Group | null;
-  private readonly reinforceMat: THREE.Material;
+  private readonly frameGroup = new GFX.Group();
+  private readonly pivot = new GFX.Group();
+  private readonly rightPivot: GFX.Group | null;
+  private readonly reinforceMat: GFX.Material;
   private reinforceBuilt = false;
-  private reinforceGroup: THREE.Group | null = null;
-  private reinforceRightGroup: THREE.Group | null = null;
+  private reinforceGroup: GFX.Group | null = null;
+  private reinforceRightGroup: GFX.Group | null = null;
   private disposed = false;
 
   constructor(
@@ -223,7 +223,7 @@ export class Door {
     this.leafSegCount = Math.max(1, Math.ceil(this.leafWidth / cfg.segmentLength));
     this.segHalf = this.leafWidth / this.leafSegCount / 2;
     this.totalSegCount = this.double ? this.leafSegCount * 2 : this.leafSegCount;
-    this.rightPivot = this.double ? new THREE.Group() : null;
+    this.rightPivot = this.double ? new GFX.Group() : null;
 
     // 板は蝶番から leafWidth 以内しか動かないので、蝶番中心の正方形を空間索引用の可動範囲とする
     const reach = this.leafWidth + 0.25;
@@ -332,8 +332,8 @@ export class Door {
     const openH = this.openingHeight;
     const leafH = this.height;
 
-    const addBox = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material, name: string): void => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    const addBox = (w: number, h: number, d: number, x: number, y: number, z: number, mat: GFX.Material, name: string): void => {
+      const m = new GFX.Mesh(new GFX.BoxGeometry(w, h, d), mat);
       m.position.set(x, y, z);
       m.name = name;
       m.updateMatrix();
@@ -401,7 +401,7 @@ export class Door {
    * dirSign = +1 はローカル +X 方向へ延びる左/単開き扉、-1 はローカル -X 方向へ延びる右扉。
    */
   private buildLeaf(
-    targetPivot: THREE.Group,
+    targetPivot: GFX.Group,
     leafW: number,
     dirSign: 1 | -1,
     mats: DoorMaterials,
@@ -420,8 +420,8 @@ export class Door {
     const leafH = Math.max(0.4, this.height - floorGap - topGap);
     const leafCy = floorGap + leafH / 2;
 
-    const addBox = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material, name: string): void => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    const addBox = (w: number, h: number, d: number, x: number, y: number, z: number, mat: GFX.Material, name: string): void => {
+      const m = new GFX.Mesh(new GFX.BoxGeometry(w, h, d), mat);
       m.position.set(x, y, z);
       m.name = name;
       targetPivot.add(m);
@@ -478,10 +478,10 @@ export class Door {
     addBox(kickW, kickH, th + 0.004, panelCx, floorGap + kickH / 2 + 0.012, 0, mats.kickPlate, 'door-kickplate');
 
     // 5. ヒンジ側円柱丁番（3点）
-    const hingeGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.088, 8);
+    const hingeGeo = new GFX.CylinderGeometry(0.011, 0.011, 0.088, 8);
     const hingeYs = [floorGap + 0.24, leafCy, floorGap + leafH - 0.24];
     for (const hy of hingeYs) {
-      const hinge = new THREE.Mesh(hingeGeo, mats.hinge);
+      const hinge = new GFX.Mesh(hingeGeo, mats.hinge);
       hinge.position.set(dirSign * 0.006, hy, 0);
       hinge.name = 'door-hinge';
       targetPivot.add(hinge);
@@ -489,42 +489,42 @@ export class Door {
 
     // 6. レバーハンドル＆縦長座金（エスカッション）＋鍵穴シリンダー（両面）
     const handleX = dirSign * (panelEnd - Math.min(0.056, stileW * 0.54));
-    const plateGeo = new THREE.BoxGeometry(0.04, 0.165, 0.008);
-    const spindleGeo = new THREE.CylinderGeometry(0.01, 0.01, 0.044, 10);
-    const cylinderGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.012, 10);
-    const leverGeo = new THREE.BoxGeometry(0.112, 0.019, 0.015);
-    const collarGeo = new THREE.CylinderGeometry(0.015, 0.015, 0.014, 10);
+    const plateGeo = new GFX.BoxGeometry(0.04, 0.165, 0.008);
+    const spindleGeo = new GFX.CylinderGeometry(0.01, 0.01, 0.044, 10);
+    const cylinderGeo = new GFX.CylinderGeometry(0.011, 0.011, 0.012, 10);
+    const leverGeo = new GFX.BoxGeometry(0.112, 0.019, 0.015);
+    const collarGeo = new GFX.CylinderGeometry(0.015, 0.015, 0.014, 10);
 
     for (const side of [-1, 1]) {
       // 縦長座金
-      const plate = new THREE.Mesh(plateGeo, mats.hardware);
+      const plate = new GFX.Mesh(plateGeo, mats.hardware);
       plate.position.set(handleX, handleY - 0.018, side * (th / 2 + 0.004));
       plate.name = 'door-escutcheon';
       targetPivot.add(plate);
 
       // 鍵穴シリンダー
-      const lockCyl = new THREE.Mesh(cylinderGeo, mats.hinge);
+      const lockCyl = new GFX.Mesh(cylinderGeo, mats.hinge);
       lockCyl.rotation.x = Math.PI / 2;
       lockCyl.position.set(handleX, handleY - 0.058, side * (th / 2 + 0.008));
       lockCyl.name = 'door-lock-cylinder';
       targetPivot.add(lockCyl);
 
       // 回転台座カラー
-      const collar = new THREE.Mesh(collarGeo, mats.hardware);
+      const collar = new GFX.Mesh(collarGeo, mats.hardware);
       collar.rotation.x = Math.PI / 2;
       collar.position.set(handleX, handleY, side * (th / 2 + 0.011));
       collar.name = 'door-handle-collar';
       targetPivot.add(collar);
 
       // 円柱軸（スピンドル）
-      const spindle = new THREE.Mesh(spindleGeo, mats.hardware);
+      const spindle = new GFX.Mesh(spindleGeo, mats.hardware);
       spindle.rotation.x = Math.PI / 2;
       spindle.position.set(handleX, handleY, side * (th / 2 + 0.025));
       spindle.name = 'door-handle-spindle';
       targetPivot.add(spindle);
 
       // 横向き L 字レバーハンドル（ヒンジ方向へ伸びる）
-      const lever = new THREE.Mesh(leverGeo, mats.hardware);
+      const lever = new GFX.Mesh(leverGeo, mats.hardware);
       lever.position.set(handleX - dirSign * 0.048, handleY, side * (th / 2 + 0.046));
       lever.name = 'door-lever-handle';
       targetPivot.add(lever);
@@ -644,13 +644,13 @@ export class Door {
     );
     const barY = Math.min(leafH - 0.18, handleY + 0.16);
 
-    const buildLeafBar = (targetPivot: THREE.Group, dirSign: 1 | -1): THREE.Group => {
-      const g = new THREE.Group();
+    const buildLeafBar = (targetPivot: GFX.Group, dirSign: 1 | -1): GFX.Group => {
+      const g = new GFX.Group();
       g.name = 'door-reinforce';
       const barW = Math.max(0.24, this.leafWidth * 0.84);
       const barCx = dirSign * (this.leafWidth * 0.5);
       const addPart = (w: number, h: number, d: number, x: number, y: number, z: number, name: string): void => {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), this.reinforceMat);
+        const m = new GFX.Mesh(new GFX.BoxGeometry(w, h, d), this.reinforceMat);
         m.position.set(x, y, z);
         m.name = name;
         m.updateMatrix();
@@ -823,7 +823,7 @@ export class Door {
   }
 
   /** レイと扉板（現在角度）の最近交点。maxDist 超過/ミスは null。 */
-  raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number): DoorRayHit | null {
+  raycast(origin: GFX.Vector3, dir: GFX.Vector3, maxDist: number): DoorRayHit | null {
     const ox = origin.x;
     const oy = origin.y;
     const oz = origin.z;
@@ -884,13 +884,13 @@ interface DoorTarget {
  * ドア扉板の AABB は渡された共有 colliders に追加される（dispose で除去）。
  */
 export class DoorSystem {
-  readonly root = new THREE.Group();
+  readonly root = new GFX.Group();
   readonly doors: Door[] = [];
   private readonly unregister: () => void;
-  private readonly eye = new THREE.Vector3();
-  private readonly dir = new THREE.Vector3();
+  private readonly eye = new GFX.Vector3();
+  private readonly dir = new GFX.Vector3();
   private readonly sharedMaterials: DoorMaterials;
-  private readonly leafMaterialPool = new Map<string, THREE.Material>();
+  private readonly leafMaterialPool = new Map<string, GFX.Material>();
   private kickCooldown = 0;
   private pendingKick: { door: Door; timer: number } | null = null;
   private kickStartedThisFrame = false;
@@ -1056,7 +1056,7 @@ export class DoorSystem {
     invalidateColliderIndex(this.colliders);
     this.doors.length = 0;
     disposeObject(this.root);
-    for (const m of Object.values(this.sharedMaterials) as THREE.Material[]) m.dispose();
+    for (const m of Object.values(this.sharedMaterials) as GFX.Material[]) m.dispose();
     for (const m of this.leafMaterialPool.values()) m.dispose();
     this.leafMaterialPool.clear();
   }

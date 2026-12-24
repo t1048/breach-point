@@ -9,11 +9,11 @@ export default defineConfig({
         codeSplitting: {
           // ゲーム本体（App）と DataLoader（マップ生成器を含む）は main.ts の動的 import で別チャンクになる。
           // 生成器を手動グループにすると、共有モジュール（core/types・core/seed 等）ごと巻き込んで
-          // 起動チャンクから静的に読まれてしまうため、グループは three だけにする
+          // 起動チャンクから静的に読まれてしまうため、グループは描画エンジンだけにする
           groups: [
             {
-              name: 'three',
-              test: /[\\/]node_modules[\\/]three[\\/]/,
+              name: 'babylon',
+              test: /[\\/]node_modules[\\/]@babylonjs[\\/]/,
             },
           ],
         },

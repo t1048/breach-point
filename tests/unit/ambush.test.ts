@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import {
   ambushProbability,
   ambushReactionSec,
@@ -121,10 +121,10 @@ describe('Perception: pre-aim 状態の反応時間短縮', () => {
     const { s, spotted } = fakeSuspect(ambushReady);
     const bus = createGameEventBus();
     const player = {
-      position: new THREE.Vector3(0, 0, playerZ),
+      position: new GFX.Vector3(0, 0, playerZ),
       isCrouching: false,
       alive: true,
-      getEyePosition: (out = new THREE.Vector3()) => out.set(0, 1.6, playerZ),
+      getEyePosition: (out = new GFX.Vector3()) => out.set(0, 1.6, playerZ),
     };
     const perception = new SwatModePerception(perceptionCfg, () => [s as unknown as EnemySuspect], [], player, bus);
     let t = 0;
@@ -151,10 +151,10 @@ describe('Perception: pre-aim 状態の反応時間短縮', () => {
     const { s, spotted } = fakeSuspect(true);
     const bus = createGameEventBus();
     const player = {
-      position: new THREE.Vector3(0, 0, 30),
+      position: new GFX.Vector3(0, 0, 30),
       isCrouching: false,
       alive: false,
-      getEyePosition: (out = new THREE.Vector3()) => out.set(0, 1.6, 30),
+      getEyePosition: (out = new GFX.Vector3()) => out.set(0, 1.6, 30),
     };
     const perception = new SwatModePerception(perceptionCfg, () => [s as unknown as EnemySuspect], [], player, bus);
     perception.attachAllies(() => [
@@ -202,10 +202,10 @@ describe('Suspect: 待ち伏せ（ファタルファネル）', () => {
     const bus = createGameEventBus();
     const colliders = roomWalls();
     const player = {
-      position: new THREE.Vector3(0, 0, 0),
+      position: new GFX.Vector3(0, 0, 0),
       alive: true,
       isCrouching: false,
-      getEyePosition: (out = new THREE.Vector3()) => out.set(0, 1.6, 0),
+      getEyePosition: (out = new GFX.Vector3()) => out.set(0, 1.6, 0),
       getBodyBounds: () => ({ min: { x: -0.3, y: 0, z: -0.3 }, max: { x: 0.3, y: 1.7, z: 0.3 } }),
       takeDamage: () => 100,
     };
@@ -305,9 +305,9 @@ describe('EngageBehavior: pre-aim 初弾バースト', () => {
     const body = new HumanoidBody(0, 0, 0, 0x2b3440, true, { role: 'suspect' });
     let hits = 0;
     const player = {
-      position: new THREE.Vector3(0, 0, -10),
+      position: new GFX.Vector3(0, 0, -10),
       alive: true,
-      getEyePosition: (out = new THREE.Vector3()) => out.set(0, 1.6, -10),
+      getEyePosition: (out = new GFX.Vector3()) => out.set(0, 1.6, -10),
       getBodyBounds: () => ({ min: { x: -0.3, y: 0, z: -10.3 }, max: { x: 0.3, y: 1.7, z: -9.7 } }),
     };
     const ctx: CombatContext = {

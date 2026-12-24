@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../../gfx';
 import type { GameEventBus } from '../../core/events';
 import { SuspectState } from '../../core/events';
 import { getLocale, t } from '../../core/i18n';
@@ -111,12 +111,12 @@ interface Barricade {
   collider: Collider;
   /** 有効時の AABB */
   on: Collider['aabb'];
-  mesh: THREE.Group;
+  mesh: GFX.Group;
   built: boolean;
   boarded: boolean;
   hp: number;
   /** 被弾で剥がれ落ちる板（裏板は壊れるまで残り、視線を通さない） */
-  planks: THREE.Mesh[];
+  planks: GFX.Mesh[];
   floorY: number;
   cx: number;
   cy: number;
@@ -132,11 +132,11 @@ interface ArchBarricade {
   def: ArchDef;
   collider: Collider;
   on: Collider['aabb'];
-  mesh: THREE.Group;
-  fullGroup: THREE.Group | null;
-  oneWayGroup: THREE.Group | null;
-  fullPlanks: THREE.Mesh[];
-  oneWaySlats: THREE.Mesh[];
+  mesh: GFX.Group;
+  fullGroup: GFX.Group | null;
+  oneWayGroup: GFX.Group | null;
+  fullPlanks: GFX.Mesh[];
+  oneWaySlats: GFX.Mesh[];
   mode: ArchBarricadeMode | null;
   hp: number;
   maxHp: number;
@@ -167,7 +167,7 @@ const RR_ORDER: readonly PrepTaskKind[] = ['ammo', 'barricade', 'trap', 'chemlig
 export interface FortifyDeps {
   windows: readonly WindowDef[];
   colliders: Collider[];
-  scene: THREE.Object3D;
+  scene: GFX.Object3D;
   textures: TextureLibrary;
   player: PlayerController;
   input: InputManager;
@@ -214,7 +214,7 @@ export interface FortifyDeps {
  * - 時間を稼ぐと仲間が武器改造・予備弾装填・補強資材増強・トラップ製作・非常用ライト回収を継続する
  */
 export class Fortify {
-  readonly root = new THREE.Group();
+  readonly root = new GFX.Group();
   private readonly barricades: Barricade[] = [];
   private readonly arches: ArchBarricade[] = [];
   private boardedCountNum = 0;
@@ -254,24 +254,24 @@ export class Fortify {
   private lastStatusSig = '';
   private holdDone = false;
   private readonly unsubs: (() => void)[] = [];
-  private readonly unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
-  private readonly eye = new THREE.Vector3();
-  private readonly woodMat: THREE.MeshStandardMaterial;
-  private readonly backMat: THREE.MeshStandardMaterial;
-  private readonly oneWayFrameMat = new THREE.MeshStandardMaterial({ color: 0x3b444b, roughness: 0.65, metalness: 0.25 });
-  private readonly oneWaySlatMat = new THREE.MeshStandardMaterial({
+  private readonly unitBoxGeo = new GFX.BoxGeometry(1, 1, 1);
+  private readonly eye = new GFX.Vector3();
+  private readonly woodMat: GFX.MeshStandardMaterial;
+  private readonly backMat: GFX.MeshStandardMaterial;
+  private readonly oneWayFrameMat = new GFX.MeshStandardMaterial({ color: 0x3b444b, roughness: 0.65, metalness: 0.25 });
+  private readonly oneWaySlatMat = new GFX.MeshStandardMaterial({
     color: 0x4b7088,
     roughness: 0.45,
     transparent: true,
     opacity: 0.68,
   });
-  private readonly oneWayHazardMat = new THREE.MeshStandardMaterial({ color: 0xe6a82e, roughness: 0.5 });
+  private readonly oneWayHazardMat = new GFX.MeshStandardMaterial({ color: 0xe6a82e, roughness: 0.5 });
 
   constructor(private readonly d: FortifyDeps) {
     this.root.name = 'fortify';
     d.scene.add(this.root);
-    this.woodMat = new THREE.MeshStandardMaterial({ map: d.textures.get('wood'), color: 0x9a7a52, roughness: 0.85 });
-    this.backMat = new THREE.MeshStandardMaterial({ map: d.textures.get('wood'), color: 0x6e5236, roughness: 0.9 });
+    this.woodMat = new GFX.MeshStandardMaterial({ map: d.textures.get('wood'), color: 0x9a7a52, roughness: 0.85 });
+    this.backMat = new GFX.MeshStandardMaterial({ map: d.textures.get('wood'), color: 0x6e5236, roughness: 0.9 });
     this.canWindowBarricade = d.unlocks?.windowBarricade ?? true;
     this.canDoorTrap = d.unlocks?.doorTrap ?? true;
     this.canArchPlank = d.unlocks?.archPlankBarricade ?? true;
@@ -604,7 +604,7 @@ export class Fortify {
       aabb: { min: { ...on.min, y: DISABLED_Y }, max: { ...on.max, y: DISABLED_Y + 0.01 } },
     };
     this.d.colliders.push(collider);
-    const mesh = new THREE.Group();
+    const mesh = new GFX.Group();
     mesh.position.set(def.x, cy, def.z);
     mesh.rotation.y = def.yaw * DEG;
     mesh.visible = false;
@@ -639,7 +639,7 @@ export class Fortify {
     const planks = Math.max(3, Math.ceil(coverH / 0.16));
     const pitch = coverH / planks;
     for (const side of [-1, 1]) {
-      const back = new THREE.Mesh(this.unitBoxGeo, this.backMat);
+      const back = new GFX.Mesh(this.unitBoxGeo, this.backMat);
       back.position.set(0, 0, side * 0.095);
       back.scale.set(coverW, coverH, 0.02);
       back.userData.noShadow = true;
@@ -649,7 +649,7 @@ export class Fortify {
       back.matrixAutoUpdate = false;
       b.mesh.add(back);
       for (let i = 0; i < planks; i++) {
-        const m = new THREE.Mesh(this.unitBoxGeo, this.woodMat);
+        const m = new GFX.Mesh(this.unitBoxGeo, this.woodMat);
         const y = -coverH / 2 + pitch * (i + 0.5);
         m.position.set((Math.random() - 0.5) * 0.04, y, side * 0.115);
         m.rotation.z = (Math.random() - 0.5) * 0.025;
@@ -662,7 +662,7 @@ export class Fortify {
         b.mesh.add(m);
         b.planks.push(m);
       }
-      const brace = new THREE.Mesh(this.unitBoxGeo, this.woodMat);
+      const brace = new GFX.Mesh(this.unitBoxGeo, this.woodMat);
       brace.position.set(0, 0, side * 0.14);
       brace.rotation.z = Math.atan2(def.height, def.width) * (side > 0 ? 1 : -1);
       brace.scale.set(Math.hypot(def.width, def.height) * 0.95, 0.12, 0.03);
@@ -799,7 +799,7 @@ export class Fortify {
       aabb: { min: { ...on.min, y: DISABLED_Y }, max: { ...on.max, y: DISABLED_Y + 0.01 } },
     };
     this.d.colliders.push(collider);
-    const mesh = new THREE.Group();
+    const mesh = new GFX.Group();
     mesh.position.set(def.x, cy, def.z);
     mesh.rotation.y = def.yaw * DEG;
     mesh.visible = false;
@@ -829,13 +829,13 @@ export class Fortify {
   }
 
   private buildArchFullMeshes(a: ArchBarricade): void {
-    const g = new THREE.Group();
+    const g = new GFX.Group();
     const coverW = a.def.width + 0.12;
     const coverH = a.def.height;
     const planks = Math.max(5, Math.ceil(coverH / 0.22));
     const pitch = coverH / planks;
     for (const side of [-1, 1]) {
-      const back = new THREE.Mesh(this.unitBoxGeo, this.backMat);
+      const back = new GFX.Mesh(this.unitBoxGeo, this.backMat);
       back.position.set(0, 0, side * 0.085);
       back.scale.set(coverW, coverH, 0.025);
       back.userData.noShadow = true;
@@ -845,7 +845,7 @@ export class Fortify {
       back.matrixAutoUpdate = false;
       g.add(back);
       for (let i = 0; i < planks; i++) {
-        const m = new THREE.Mesh(this.unitBoxGeo, this.woodMat);
+        const m = new GFX.Mesh(this.unitBoxGeo, this.woodMat);
         const y = -coverH / 2 + pitch * (i + 0.5);
         m.position.set((Math.random() - 0.5) * 0.03, y, side * 0.11);
         m.rotation.z = (Math.random() - 0.5) * 0.02;
@@ -858,7 +858,7 @@ export class Fortify {
         g.add(m);
         a.fullPlanks.push(m);
       }
-      const brace = new THREE.Mesh(this.unitBoxGeo, this.woodMat);
+      const brace = new GFX.Mesh(this.unitBoxGeo, this.woodMat);
       brace.position.set(0, 0, side * 0.135);
       brace.rotation.z = Math.atan2(coverH, coverW) * (side > 0 ? 1 : -1);
       brace.scale.set(Math.hypot(coverW, coverH) * 0.92, 0.13, 0.03);
@@ -877,12 +877,12 @@ export class Fortify {
   }
 
   private buildArchOneWayMeshes(a: ArchBarricade): void {
-    const g = new THREE.Group();
+    const g = new GFX.Group();
     const w = a.def.width;
     const h = a.def.height;
     // 左右ポスト＋上部ヘッダー＋ハザードバー（一方通行の視覚的識別）
     for (const side of [-1, 1]) {
-      const post = new THREE.Mesh(this.unitBoxGeo, this.oneWayFrameMat);
+      const post = new GFX.Mesh(this.unitBoxGeo, this.oneWayFrameMat);
       post.position.set(side * (w / 2 - 0.04), 0, 0);
       post.scale.set(0.08, h, 0.16);
       post.userData.noShadow = true;
@@ -892,7 +892,7 @@ export class Fortify {
       post.matrixAutoUpdate = false;
       g.add(post);
     }
-    const header = new THREE.Mesh(this.unitBoxGeo, this.oneWayHazardMat);
+    const header = new GFX.Mesh(this.unitBoxGeo, this.oneWayHazardMat);
     header.position.set(0, h / 2 - 0.08, 0);
     header.scale.set(w, 0.12, 0.18);
     header.userData.noShadow = true;
@@ -905,7 +905,7 @@ export class Fortify {
     const slats = Math.max(4, Math.ceil(w / 0.24));
     const sw = (w - 0.16) / slats;
     for (let i = 0; i < slats; i++) {
-      const slat = new THREE.Mesh(this.unitBoxGeo, this.oneWaySlatMat);
+      const slat = new GFX.Mesh(this.unitBoxGeo, this.oneWaySlatMat);
       const x = -(w - 0.16) / 2 + sw * (i + 0.5);
       slat.position.set(x, -0.04, 0);
       slat.scale.set(sw * 0.78, h - 0.16, 0.03);

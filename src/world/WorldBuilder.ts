@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 import type { BoxDef, MapData, RoomDef, StairDef } from '../core/types';
 import { disposeObject } from '../core/dispose';
 import type { TextureLibrary, TextureName } from './Materials';
@@ -15,7 +15,7 @@ import { SiegePerimeter } from './SiegePerimeter';
 
 /** 太陽の影を描く範囲（カメラ中心の半径 m） */
 const SUN_SHADOW_HALF = 28;
-const SUN_DIR = new THREE.Vector3(0.45, 0.8, 0.38).normalize();
+const SUN_DIR = new GFX.Vector3(0.45, 0.8, 0.38).normalize();
 
 /** 静的メッシュ統合の空間セル（m）。大きいほどドローコールが減り、小さいほどカリングが効く。 */
 const STATIC_BATCH_CELL = 16;
@@ -83,7 +83,7 @@ function aabbRect(a: AABB): Rect {
 }
 
 /** 同じ向きの面で、部材の境界をまたいでも模様の位相と縮尺をそろえる。 */
-function alignBoxTexture(geometry: THREE.BoxGeometry, x: number, y: number, z: number, yaw: number): void {
+function alignBoxTexture(geometry: GFX.BoxGeometry, x: number, y: number, z: number, yaw: number): void {
   const position = geometry.attributes.position;
   const normal = geometry.attributes.normal;
   const uv = geometry.attributes.uv;
@@ -123,24 +123,24 @@ const KNOWN_BOX_TEXTURES: ReadonlySet<string> = new Set<TextureName>([
  * 床と階段の上面は歩行支持面（kind floor / stair）。
  */
 export class WorldBuilder {
-  readonly root = new THREE.Group();
+  readonly root = new GFX.Group();
   readonly colliders: Collider[] = [];
   readonly stairs: StairMark[] = [];
-  private readonly materials: THREE.Material[] = [];
-  private readonly materialCache = new Map<string, THREE.MeshStandardMaterial>();
-  private readonly diffuserCache = new Map<number, THREE.MeshBasicMaterial>();
+  private readonly materials: GFX.Material[] = [];
+  private readonly materialCache = new Map<string, GFX.MeshStandardMaterial>();
+  private readonly diffuserCache = new Map<number, GFX.MeshBasicMaterial>();
   private disposed = false;
-  private housingGeo?: THREE.BoxGeometry;
-  private housingMat?: THREE.MeshStandardMaterial;
-  private diffuserGeo?: THREE.BoxGeometry;
+  private housingGeo?: GFX.BoxGeometry;
+  private housingMat?: GFX.MeshStandardMaterial;
+  private diffuserGeo?: GFX.BoxGeometry;
   /** 部屋照明。全室分の PointLight を常時置くとフラグメントシェーダが室数ぶん重くなるため、近傍だけに割り当てる。 */
   lights!: RoomLightPool;
-  private sun!: THREE.DirectionalLight;
+  private sun!: GFX.DirectionalLight;
   private sunBase = 2.4;
-  private hemi!: THREE.HemisphereLight;
+  private hemi!: GFX.HemisphereLight;
   private hemiBase = 0.5;
   /** 屋内照明の拡散板（停電で暗くする）。元の色を userData.lit に持つ */
-  private readonly diffuserMats: THREE.MeshBasicMaterial[] = [];
+  private readonly diffuserMats: GFX.MeshBasicMaterial[] = [];
   private powered = true;
   private readonly motif: MotifDef | null;
   /** 敷地外の包囲網（街並み・規制線・警察車両）。見た目のみ */
@@ -172,7 +172,7 @@ export class WorldBuilder {
     if (perBox) this.buildBoxes(map.floors, 'floor', this.motif?.groundTex ?? 'wood', 0x8a6844);
     else this.buildFloorSlabs();
     this.buildStairs();
-    const propPool = new Map<string, THREE.MeshStandardMaterial>();
+    const propPool = new Map<string, GFX.MeshStandardMaterial>();
     for (const w of map.windows) this.root.add(buildWindow(w, textures, propPool));
     for (const item of map.items) this.root.add(buildItem(item, textures, propPool));
     for (const m of propPool.values()) this.materials.push(m);
@@ -182,7 +182,7 @@ export class WorldBuilder {
     batchStaticMeshes(this.root, { cellSize: STATIC_BATCH_CELL });
     // 動的に位置が変わる太陽・点光源を除き、残った全静的オブジェクトのローカル行列更新を凍結する
     this.root.traverse((obj) => {
-      if (obj === this.root || obj === this.sun || obj === this.sun.target || (obj as THREE.Light).isLight) return;
+      if (obj === this.root || obj === this.sun || obj === this.sun.target || (obj as GFX.Light).isLight) return;
       obj.updateMatrix();
       obj.matrixAutoUpdate = false;
     });
@@ -190,7 +190,7 @@ export class WorldBuilder {
 
   /**
    * 敷地外の包囲網（街並み・規制線・警察車両）を足す。描画する App だけが呼ぶ。
-   * three.js は生成のたびに UUID 用に Math.random を引くので、ヘッドレス E2E（乱数を固定）では作らない。
+   * 見た目だけの飾りなので、ヘッドレス E2E では作らない。
    */
   addSiegePerimeter(): void {
     if (this.perimeter || this.disposed) return;
@@ -228,23 +228,23 @@ export class WorldBuilder {
     return this.motif.tint[name] ?? 0xffffff;
   }
 
-  private material(name: TextureName, color: number, doubleSide = false, opacity = 1): THREE.MeshStandardMaterial {
+  private material(name: TextureName, color: number, doubleSide = false, opacity = 1): GFX.MeshStandardMaterial {
     const cacheKey = `${name}|${color}|${doubleSide ? 1 : 0}|${opacity}`;
     const hit = this.materialCache.get(cacheKey);
     if (hit) return hit;
-    const map = this.textures.get(name) as THREE.CanvasTexture | undefined;
+    const map = this.textures.get(name) as GFX.CanvasTexture | undefined;
     const themed = this.motif !== null;
     const metal = name === 'metal' || name === 'corrugated';
     const baseRoughness = themed ? (name === 'marble' ? 0.32 : name === 'carpet' || name === 'linen' ? 0.94 : metal ? 0.42 : 0.84) : metal ? 0.4 : 0.86;
     // ガラス系以外は同一 canvas 派生の bump / roughness で肌理を出す（低〜中プリセットではテクスチャ参照数を抑えるため省略）
     const textured = Boolean(map) && name !== 'glass' && name !== 'frostedGlass';
     const derived = textured && map && this.lighting.detailedMaterials !== false ? this.textures.getDerivedMaps(map) : null;
-    const m = new THREE.MeshStandardMaterial({
+    const m = new GFX.MeshStandardMaterial({
       ...(map ? { map } : {}),
       color,
       roughness: derived ? Math.max(0.05, baseRoughness - 0.05) : baseRoughness,
       metalness: themed ? (name === 'marble' ? 0.14 : metal ? 0.48 : 0.02) : metal ? 0.35 : 0.02,
-      side: doubleSide || opacity < 1 ? THREE.DoubleSide : THREE.FrontSide,
+      side: doubleSide || opacity < 1 ? GFX.DoubleSide : GFX.FrontSide,
       transparent: opacity < 1,
       opacity,
       depthWrite: opacity >= 1,
@@ -305,12 +305,12 @@ export class WorldBuilder {
         if (gw < 0.02 || gd < 0.02) continue;
         const gx = (gr.x0 + gr.x1) / 2;
         const gz = (gr.z0 + gr.z1) / 2;
-        const plane = new THREE.PlaneGeometry(gw, gd);
+        const plane = new GFX.PlaneGeometry(gw, gd);
         const { position, uv } = plane.attributes;
         for (let i = 0; i < position.count; i++) {
           uv.setXY(i, (gx + position.getX(i)) / TEXTURE_TILE_METERS, (gz + position.getY(i)) / TEXTURE_TILE_METERS);
         }
-        const ground = new THREE.Mesh(plane, groundMat);
+        const ground = new GFX.Mesh(plane, groundMat);
         ground.rotation.x = -Math.PI / 2;
         ground.position.set(gx, 0, gz);
         ground.name = 'floor';
@@ -345,10 +345,10 @@ export class WorldBuilder {
 
       if (addIndoorFloors) {
         const isTile = tileIds.some((k) => room.id.includes(k));
-        const slabGeo = new THREE.BoxGeometry(room.width, 0.02, room.depth);
+        const slabGeo = new GFX.BoxGeometry(room.width, 0.02, room.depth);
         alignBoxTexture(slabGeo, room.x, floorY + 0.01, room.z, 0);
         const floorName: TextureName = this.motif ? (isTile ? 'tile' : this.motif.floorTex.private) : isTile ? 'tile' : 'wood';
-        const slab = new THREE.Mesh(slabGeo, this.material(floorName, this.colorFor(floorName, isTile ? 0xa5abb0 : 0x987450)));
+        const slab = new GFX.Mesh(slabGeo, this.material(floorName, this.colorFor(floorName, isTile ? 0xa5abb0 : 0x987450)));
         slab.position.set(room.x, floorY + 0.01, room.z);
         slab.name = `floor:${room.id}`;
         this.root.add(slab);
@@ -434,29 +434,29 @@ export class WorldBuilder {
     });
   }
 
-  private addCeilingMesh(roomId: string, r: Rect, ceilY: number, mat: THREE.Material): void {
+  private addCeilingMesh(roomId: string, r: Rect, ceilY: number, mat: GFX.Material): void {
     const w = r.x1 - r.x0;
     const d = r.z1 - r.z0;
     if (w < 0.01 || d < 0.01) return;
     const ceilDef: BoxDef = { x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2, y: ceilY, width: w, height: CEILING_THICKNESS, depth: d };
-    const ceilGeo = new THREE.BoxGeometry(ceilDef.width, ceilDef.height, ceilDef.depth);
+    const ceilGeo = new GFX.BoxGeometry(ceilDef.width, ceilDef.height, ceilDef.depth);
     alignBoxTexture(ceilGeo, ceilDef.x, ceilY + ceilDef.height / 2, ceilDef.z, 0);
-    const ceilMesh = new THREE.Mesh(ceilGeo, mat);
+    const ceilMesh = new GFX.Mesh(ceilGeo, mat);
     ceilMesh.position.set(ceilDef.x, ceilY + ceilDef.height / 2, ceilDef.z);
     ceilMesh.name = `ceiling:${roomId}`;
     this.root.add(ceilMesh);
     this.colliders.push({ kind: 'ceiling', aabb: boxToAABB(ceilDef) });
   }
 
-  private addRoofMesh(roomId: string, r: Rect, ceilY: number, mat: THREE.Material): void {
+  private addRoofMesh(roomId: string, r: Rect, ceilY: number, mat: GFX.Material): void {
     const w = r.x1 - r.x0;
     const d = r.z1 - r.z0;
     if (w < 0.01 || d < 0.01) return;
     const rx = (r.x0 + r.x1) / 2;
     const rz = (r.z0 + r.z1) / 2;
-    const roofGeo = new THREE.BoxGeometry(w, 0.08, d);
+    const roofGeo = new GFX.BoxGeometry(w, 0.08, d);
     alignBoxTexture(roofGeo, rx, ceilY + CEILING_THICKNESS + 0.04, rz, 0);
-    const roofMesh = new THREE.Mesh(roofGeo, mat);
+    const roofMesh = new GFX.Mesh(roofGeo, mat);
     roofMesh.position.set(rx, ceilY + CEILING_THICKNESS + 0.04, rz);
     roofMesh.name = `roof:${roomId}`;
     this.root.add(roofMesh);
@@ -524,11 +524,11 @@ export class WorldBuilder {
     return exterior;
   }
 
-  private surfaceMat(name: TextureName, fallback: number): THREE.MeshStandardMaterial {
+  private surfaceMat(name: TextureName, fallback: number): GFX.MeshStandardMaterial {
     return this.material(name, this.colorFor(name, fallback));
   }
 
-  private basementCeilingMat(doubleSide = true): THREE.MeshStandardMaterial {
+  private basementCeilingMat(doubleSide = true): GFX.MeshStandardMaterial {
     const name = this.motif?.basementCeilingTex ?? 'concrete';
     return this.material(name, this.colorFor(name, 0x8a8c8e), doubleSide);
   }
@@ -537,9 +537,9 @@ export class WorldBuilder {
    * BoxGeometry の 6 面（+x, -x, +y, -y, +z, -z）を材質ごとのメッシュに分けて追加する。
    * 静的バッチは単一材質メッシュしか統合しないため、面グループを使わず index を分割する。
    */
-  private addBoxFaces(geometry: THREE.BoxGeometry, mats: readonly THREE.Material[], x: number, y: number, z: number, yaw: number, name: string): void {
+  private addBoxFaces(geometry: GFX.BoxGeometry, mats: readonly GFX.Material[], x: number, y: number, z: number, yaw: number, name: string): void {
     const index = geometry.index;
-    const byMat = new Map<THREE.Material, number[]>();
+    const byMat = new Map<GFX.Material, number[]>();
     for (const g of geometry.groups) {
       const m = mats[g.materialIndex ?? 0] ?? mats[0]!;
       let arr = byMat.get(m);
@@ -551,7 +551,7 @@ export class WorldBuilder {
       const geo = k === parts.length - 1 ? geometry : geometry.clone();
       geo.setIndex(idx);
       geo.clearGroups();
-      const mesh = new THREE.Mesh(geo, mat);
+      const mesh = new GFX.Mesh(geo, mat);
       mesh.position.set(x, y, z);
       mesh.rotation.y = yaw;
       mesh.name = name;
@@ -575,7 +575,7 @@ export class WorldBuilder {
       const capMat = this.surfaceMat(capName, 0xc8c0b0);
       const rotated = Math.abs(Math.sin(yaw)) > 1e-3 && Math.abs(Math.cos(yaw)) > 1e-3;
       if (rotated) {
-        const geometry = new THREE.BoxGeometry(def.width, def.height, def.depth);
+        const geometry = new GFX.BoxGeometry(def.width, def.height, def.depth);
         alignBoxTexture(geometry, def.x, yMid, def.z, yaw);
         this.addBoxFaces(geometry, [capMat], def.x, yMid, def.z, yaw, 'wall');
         continue;
@@ -647,7 +647,7 @@ export class WorldBuilder {
         const sw = alongX ? len : w;
         const sd = alongX ? d : len;
         // 端面（短辺）は外側の点で決める。分割の内側の端面は隣の区間に隠れるので天端と同じでよい
-        const endTex = (sign: number): THREE.Material => {
+        const endTex = (sign: number): GFX.Material => {
           const isEnd = sign < 0 ? k === 0 : k === segs.length - 1;
           if (!isEnd) return capMat;
           const p = (sign < 0 ? sg.a : sg.b) + sign * FACE_PROBE;
@@ -663,7 +663,7 @@ export class WorldBuilder {
         const sh = sg.top - y0;
         if (sh >= 0.01) {
           const sy = y0 + sh / 2;
-          const geometry = new THREE.BoxGeometry(sw, sh, sd);
+          const geometry = new GFX.BoxGeometry(sw, sh, sd);
           alignBoxTexture(geometry, cx, sy, cz, 0);
           this.addBoxFaces(geometry, mats, cx, sy, cz, 0, 'wall');
         }
@@ -674,7 +674,7 @@ export class WorldBuilder {
           const fx = (r.x0 + r.x1) / 2;
           const fz = (r.z0 + r.z1) / 2;
           const fy = sg.top + fh / 2;
-          const geometry = new THREE.BoxGeometry(r.x1 - r.x0, fh, r.z1 - r.z0);
+          const geometry = new GFX.BoxGeometry(r.x1 - r.x0, fh, r.z1 - r.z0);
           alignBoxTexture(geometry, fx, fy, fz, 0);
           this.addBoxFaces(geometry, mats, fx, fy, fz, 0, 'wall');
         }
@@ -729,7 +729,7 @@ export class WorldBuilder {
       const raised = this.isRaisedFloorBox(def, y0);
       const below = raised ? null : this.roomUnderSlab(def, y0);
       const underMat = below ? (this.isBasement(below) ? this.basementCeilingMat(false) : ceilMat) : topMat;
-      const geometry = new THREE.BoxGeometry(def.width, def.height, def.depth);
+      const geometry = new GFX.BoxGeometry(def.width, def.height, def.depth);
       alignBoxTexture(geometry, def.x, y0 + def.height / 2, def.z, yaw);
       this.addBoxFaces(geometry, [underMat, underMat, topMat, underMat, underMat, underMat], def.x, y0 + def.height / 2, def.z, yaw, 'floor');
       if (below) {
@@ -740,13 +740,13 @@ export class WorldBuilder {
         const d = a.max.z - a.min.z + SLAB_SEAM_PAD * 2;
         const cx = (a.min.x + a.max.x) / 2;
         const cz = (a.min.z + a.max.z) / 2;
-        const plane = new THREE.PlaneGeometry(w, d);
+        const plane = new GFX.PlaneGeometry(w, d);
         plane.rotateX(Math.PI / 2); // 下向き
         const { position, uv } = plane.attributes;
         for (let i = 0; i < position.count; i++) {
           uv.setXY(i, (cx + position.getX(i)) / TEXTURE_TILE_METERS, -(cz + position.getZ(i)) / TEXTURE_TILE_METERS);
         }
-        const under = new THREE.Mesh(plane, underMat);
+        const under = new GFX.Mesh(plane, underMat);
         under.position.set(cx, y0 - SLAB_UNDER_DROP, cz);
         under.name = 'ceiling-under';
         this.root.add(under);
@@ -757,19 +757,19 @@ export class WorldBuilder {
   private buildBoxes(defs: readonly BoxDef[], kind: ColliderKind, fallback: TextureName, color: number): void {
     for (const def of defs) {
       const safe = def.material !== undefined && KNOWN_BOX_TEXTURES.has(def.material) ? (def.material as TextureName) : fallback;
-      const geometry = new THREE.BoxGeometry(def.width, def.height, def.depth);
+      const geometry = new GFX.BoxGeometry(def.width, def.height, def.depth);
       const y = (def.y ?? 0) + def.height / 2;
       const yaw = (def.yaw ?? 0) * DEG2RAD;
       const largeCover = kind === 'cover' && Math.max(def.width, def.depth, def.height) > 2.4;
       if (kind === 'wall' || kind === 'floor' || largeCover) alignBoxTexture(geometry, def.x, y, def.z, yaw);
       const baseColor = kind === 'cover' && def.material ? 0xb7b2a9 : color;
-      const mesh = new THREE.Mesh(geometry, this.material(safe, this.colorFor(safe, baseColor)));
+      const mesh = new GFX.Mesh(geometry, this.material(safe, this.colorFor(safe, baseColor)));
       mesh.position.set(def.x, y, def.z);
       mesh.rotation.y = yaw;
       mesh.name = kind;
       if (kind === 'cover' && def.material && !largeCover) {
         const detail = (w: number, h: number, d: number, x: number, y: number, z: number, tint: number) => {
-          const trim = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), this.material(safe, tint));
+          const trim = new GFX.Mesh(new GFX.BoxGeometry(w,h,d), this.material(safe, tint));
           trim.position.set(x,y,z);
           mesh.add(trim);
         };
@@ -825,9 +825,9 @@ export class WorldBuilder {
       const top = base + def.rise * (i + 1);
       const height = def.rise * (i + 1);
       const box: BoxDef = { x: cx, z: cz, y: base, width: def.width, height, depth: def.run, yaw: def.yaw };
-      const geometry = new THREE.BoxGeometry(def.width, height, def.run);
+      const geometry = new GFX.BoxGeometry(def.width, height, def.run);
       alignBoxTexture(geometry, cx, base + height / 2, cz, yaw);
-      const mesh = new THREE.Mesh(geometry, wood);
+      const mesh = new GFX.Mesh(geometry, wood);
       mesh.position.set(cx, base + height / 2, cz);
       mesh.rotation.y = yaw;
       mesh.name = 'stair';
@@ -853,18 +853,18 @@ export class WorldBuilder {
     if (railLength > 0) {
       const railHeight = 0.82;
       const railMat = this.material('metal', this.colorFor('metal', 0x6b645c));
-      const geometry = new THREE.BoxGeometry(0.032, 0.032, railLength);
-      const postGeo = new THREE.BoxGeometry(0.028, railHeight, 0.028);
+      const geometry = new GFX.BoxGeometry(0.032, 0.032, railLength);
+      const postGeo = new GFX.BoxGeometry(0.028, railHeight, 0.028);
       for (const side of [-1, 1]) {
         const ox = rx * side * (def.width / 2);
         const oz = rz * side * (def.width / 2);
-        const rail = new THREE.Mesh(geometry, railMat);
+        const rail = new GFX.Mesh(geometry, railMat);
         rail.position.set((low.x + high.x) / 2 + ox, (low.y + high.y) / 2 + railHeight, (low.z + high.z) / 2 + oz);
         rail.lookAt(high.x + ox, high.y + railHeight, high.z + oz);
         rail.name = 'rail';
         this.root.add(rail);
         for (const t of [0, 0.5, 1]) {
-          const post = new THREE.Mesh(postGeo, railMat);
+          const post = new GFX.Mesh(postGeo, railMat);
           post.position.set(
             low.x + (high.x - low.x) * t + ox,
             low.y + (high.y - low.y) * t + railHeight / 2,
@@ -897,9 +897,9 @@ export class WorldBuilder {
         const bx = (sx + ex) / 2 + ox;
         const by = (sy + ey) / 2 + yOff;
         const bz = (sz + ez) / 2 + oz;
-        const boardGeo = new THREE.BoxGeometry(STRINGER_THICKNESS, geoH, boardLen);
+        const boardGeo = new GFX.BoxGeometry(STRINGER_THICKNESS, geoH, boardLen);
         alignBoxTexture(boardGeo, bx, by, bz, yaw);
-        const board = new THREE.Mesh(boardGeo, wood);
+        const board = new GFX.Mesh(boardGeo, wood);
         board.position.set(bx, by, bz);
         board.lookAt(ex + ox, ey + yOff, ez + oz);
         board.name = 'stair-stringer';
@@ -927,11 +927,11 @@ export class WorldBuilder {
     // 環境光は控えめにして、部屋照明の減衰と影で奥行きを作る
     const atm = this.motif?.atmosphere;
     this.hemiBase = atm?.hemiIntensity ?? 0.5;
-    this.hemi = new THREE.HemisphereLight(atm?.hemiSky ?? 0xb8c6dc, atm?.hemiGround ?? 0x2a2620, this.hemiBase);
+    this.hemi = new GFX.HemisphereLight(atm?.hemiSky ?? 0xb8c6dc, atm?.hemiGround ?? 0x2a2620, this.hemiBase);
     this.root.add(this.hemi);
     // 太陽は影付き: 屋外と窓から差す光だけが明るくなり、屋内は部屋照明が主になる
     this.sunBase = atm?.sunIntensity ?? 2.4;
-    const sun = new THREE.DirectionalLight(atm?.sunColor ?? 0xffe6c4, this.sunBase);
+    const sun = new GFX.DirectionalLight(atm?.sunColor ?? 0xffe6c4, this.sunBase);
     sun.castShadow = true;
     sun.shadow.autoUpdate = false;
     sun.shadow.needsUpdate = true;
@@ -970,19 +970,19 @@ export class WorldBuilder {
         x: room.x, y: lightY, z: room.z,
         color: tints[idx % tints.length]!, intensity: roomIntensity, distance: Math.max(room.width, room.depth) * 2.1, decay: 1.7,
       });
-      const housing = new THREE.Mesh(this.housingGeo ??= new THREE.BoxGeometry(1.05, 0.09, 0.27), this.housingMat ??= this.material('metal', this.colorFor('metal', 0x74767a)));
+      const housing = new GFX.Mesh(this.housingGeo ??= new GFX.BoxGeometry(1.05, 0.09, 0.27), this.housingMat ??= this.material('metal', this.colorFor('metal', 0x74767a)));
       housing.position.set(room.x, lightY + 0.24, room.z);
       const tint = tints[idx % tints.length] ?? 0xffebcc;
       const dimmed = (((tint >> 16) & 255) * 0.82 << 16) | (((tint >> 8) & 255) * 0.82 << 8) | ((tint & 255) * 0.82);
       let diffuserMat = this.diffuserCache.get(dimmed);
       if (!diffuserMat) {
-        diffuserMat = new THREE.MeshBasicMaterial({ color: dimmed });
+        diffuserMat = new GFX.MeshBasicMaterial({ color: dimmed });
         diffuserMat.userData.lit = dimmed;
         this.diffuserCache.set(dimmed, diffuserMat);
         this.materials.push(diffuserMat);
         this.diffuserMats.push(diffuserMat);
       }
-      const diffuser = new THREE.Mesh(this.diffuserGeo ??= new THREE.BoxGeometry(0.94, 0.028, 0.2), diffuserMat);
+      const diffuser = new GFX.Mesh(this.diffuserGeo ??= new GFX.BoxGeometry(0.94, 0.028, 0.2), diffuserMat);
       diffuser.position.y = -0.054;
       housing.add(diffuser);
       this.root.add(housing);

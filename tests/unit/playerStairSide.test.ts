@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { validatePlayerConfig } from '../../src/core/DataLoader';
 import { createGameEventBus } from '../../src/core/events';
 import type { InputManager } from '../../src/core/InputManager';
@@ -52,7 +52,7 @@ function makePlayer(colliders: Collider[], x: number, y: number, z: number, base
     wasPressed: () => false,
   } as unknown as InputManager;
   const map = { ...(base ?? {}), playerSpawn: { x, y, z, yaw: 0 } } as unknown as MapData;
-  const p = new PlayerController(new THREE.PerspectiveCamera(), input, colliders, playerCfg, createGameEventBus(), map);
+  const p = new PlayerController(new GFX.PerspectiveCamera(), input, colliders, playerCfg, createGameEventBus(), map);
   const walkTo = (tx: number, tz: number, maxSec = 10): boolean => {
     for (let t = 0; t < maxSec; t += 1 / 60) {
       const dx = tx - p.position.x;

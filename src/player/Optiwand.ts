@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 import type { SwatModeEntities } from '../modes/swat_mode/SwatModeEntities';
 import type { EnemySuspect } from '../modes/swat_mode/EnemySuspect';
 import { type ScoutContact, ScoutIntel } from '../modes/swat_mode/ScoutIntel';
@@ -55,60 +55,6 @@ const FRAME_CSS = `
 /** 前方（角越し）カメラのピッチ上下限（度） */
 const FREE_PITCH_LIMIT_DEG = 60;
 
-const VERT = `
-varying vec2 vUv;
-void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
-`;
-
-/** 魚眼歪み・色収差・粒状ノイズ・ビネット・走査線・緑がかった色調で「ファイバースコープ映像」に見せる。 */
-const FRAG = `
-varying vec2 vUv;
-uniform sampler2D tDiffuse;
-uniform float time;
-uniform float gain;
-uniform float nvg;
-uniform float nvgGain;
-uniform float nvgGrain;
-uniform vec3 phosphor;
-uniform vec2 glarePos;
-uniform float bloom;
-uniform float whiteout;
-float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-void main(){
-  vec2 p = vUv * 2.0 - 1.0;
-  float r2 = dot(p, p);
-  vec2 q = p * (1.0 + 0.24 * r2);
-  vec2 uv = q * 0.5 + 0.5;
-  if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
-  vec3 c;
-  c.r = texture2D(tDiffuse, uv + p * 0.004).r;
-  c.g = texture2D(tDiffuse, uv).g;
-  c.b = texture2D(tDiffuse, uv - p * 0.004).b;
-  c *= gain;
-  if (nvg > 0.5) {
-    // 停電中は暗視映像（プレイヤーの暗視装置と同じ世代の蛍光体色・増幅・白飛び）
-    float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    float amp = lum * nvgGain;
-    amp = amp / (1.0 + amp * 0.9);
-    amp += (hash(uv * vec2(160.0, 120.0) + fract(time * 1.7) * 31.0) - 0.5) * 0.07 * nvgGrain + 0.015;
-    vec2 gd = (uv - glarePos) * vec2(1.333, 1.0);
-    float wd = length(gd);
-    amp += (exp(-wd * wd * 60.0) * 1.2 + exp(-wd * 6.0) * 0.35) * bloom;
-    amp = mix(amp, 1.6, whiteout * 0.92) + (exp(-wd * 3.0) * 1.4 + 0.25) * whiteout;
-    c = mix(phosphor, vec3(1.0), clamp((amp - 1.1) * 0.6, 0.0, 0.7)) * max(amp, 0.0);
-  }
-  float l = dot(c, vec3(0.299, 0.587, 0.114));
-  c = mix(vec3(l), c, 0.6) * vec3(0.86, 1.06, 0.9);
-  float g = hash(uv * vec2(320.0, 240.0) + fract(time) * 17.0);
-  c += (g - 0.5) * 0.10;
-  c *= 0.93 + 0.07 * sin(uv.y * 240.0 * 3.14159);
-  c *= 1.0 - smoothstep(0.55, 1.25, length(p));
-  gl_FragColor = vec4(c, 1.0);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}
-`;
-
 /** RoomDef 内の点か（床高さ ±0.75m、水平は矩形内）。 */
 export function roomAtPoint(rooms: readonly RoomDef[], x: number, z: number, y: number): RoomDef | null {
   for (const r of rooms) {
@@ -134,7 +80,7 @@ export interface OptiwandDeps {
   weapons: WeaponSystem;
   host: HTMLElement;
   /** 先端カメラの描画時だけ非表示にするオブジェクト（プレイヤーの体など） */
-  hideDuringRender?: THREE.Object3D[];
+  hideDuringRender?: GFX.Object3D[];
   /** 隊員がドア下ワンド（ミラー確認）で偵察中の情報。あればプレイヤー非使用時にその映像を PiP に出す */
   allyFeed?: () => AllyScoutFeed | null;
   /** ドア・ブービートラップ（ドア下から見れば仕掛けのワイヤーを確実に見つけられる） */
@@ -194,15 +140,24 @@ export function fisheyeInverse(nx: number, ny: number): { x: number; y: number }
  *   向きは伸ばし始めた時点のプレイヤーの向きで、マウスで首振りする。
  * - 映った容疑者・民間人は ScoutIntel に登録し、部屋を「確認済み」にして隊と共有する。
  * - 気付かれる確率あり（正面を向く容疑者が近いとき）。
- * 描画は低解像度の RenderTarget に先端カメラでシーンを描き、魚眼/ノイズのシェーダで画面隅へ合成する。
+ * 描画は低解像度の RenderTarget に先端カメラでシーンを描き、Renderer.drawFeed（魚眼・ノイズ）で画面へ合成する。
  */
 export class Optiwand {
-  readonly camera: THREE.PerspectiveCamera;
-  private readonly rt: THREE.WebGLRenderTarget;
-  private readonly quadScene = new THREE.Scene();
-  private readonly quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  private readonly quadMat: THREE.ShaderMaterial;
-  private readonly quadGeo: THREE.PlaneGeometry;
+  readonly camera: GFX.PerspectiveCamera;
+  private readonly target: GFX.RenderTarget;
+  /** 映像の見え方（魚眼・ノイズ・暗視）。描くのは Renderer.drawFeed */
+  private readonly feed: GFX.FeedUniforms = {
+    time: 0,
+    gain: 1.25,
+    nvg: 0,
+    nvgGain: 11,
+    nvgGrain: 1,
+    phosphor: [0.32, 1.0, 0.42],
+    glareX: 0.5,
+    glareY: 0.5,
+    bloom: 0,
+    whiteout: 0,
+  };
   private readonly frame = document.createElement('div');
   private readonly styleEl = document.createElement('style');
   private readonly depEl = document.createElement('div');
@@ -213,7 +168,7 @@ export class Optiwand {
   private readonly lblEl = document.createElement('div');
   private readonly marksEl = document.createElement('div');
   private readonly markEls: HTMLDivElement[] = [];
-  private readonly projTmp = new THREE.Vector3();
+  private readonly projTmp = new GFX.Vector3();
   /** 現在 PiP に出している映像のマーカー */
   private marks: FeedMark[] = [];
   /** 隊員映像の現在姿勢（プレイヤーが見ていないときだけ使う） */
@@ -224,11 +179,8 @@ export class Optiwand {
   private allyFloorY = 0;
   /** 今フレーム、プレイヤー／隊員のワンド映像に映っている接触（発見待ちを含む） */
   private readonly visibleNow = new Map<string, WandContactSource>();
-  private readonly eyeTmp = new THREE.Vector3();
-  private readonly eyeScratch = new THREE.Vector3();
-  private readonly vpTmp = new THREE.Vector4();
-  private readonly scTmp = new THREE.Vector4();
-  private readonly sizeTmp = new THREE.Vector2();
+  private readonly eyeTmp = new GFX.Vector3();
+  private readonly eyeScratch = new GFX.Vector3();
 
   private readonly freeLook: FreeLook;
   private readonly hudHint = document.createElement('div');
@@ -250,9 +202,9 @@ export class Optiwand {
   private nightWhiteout = 0;
   private nightBloom = 0;
   private nightLastT = 0;
-  private readonly glareDir = new THREE.Vector3();
+  private readonly glareDir = new GFX.Vector3();
   /** 先端カメラに向けられたライトの照射（main が FlashlightSystem.glareInfo を渡す） */
-  glareProvider: ((eye: THREE.Vector3, dir: THREE.Vector3, cam: THREE.Camera) => GlareInfo) | null = null;
+  glareProvider: ((eye: GFX.Vector3, dir: GFX.Vector3, cam: GFX.Camera) => GlareInfo) | null = null;
   private readonly dwell = new Map<string, number>();
   private readonly noticeCd = new Map<string, number>();
   private batch: { armed: number; unarmed: number; civilians: number; timer: number; roomId: string | null } | null = null;
@@ -260,38 +212,14 @@ export class Optiwand {
 
   constructor(private readonly d: OptiwandDeps) {
     const [rw, rh] = d.cfg.renderSize;
-    this.camera = new THREE.PerspectiveCamera(d.cfg.fovDeg, rw / rh, 0.03, 28);
+    this.camera = new GFX.PerspectiveCamera(d.cfg.fovDeg, rw / rh, 0.03, 28);
     this.camera.rotation.order = 'YXZ';
     this.freeLook = new FreeLook(
       d.cfg.yawLimitDeg * DEG2RAD,
       -FREE_PITCH_LIMIT_DEG * DEG2RAD,
       FREE_PITCH_LIMIT_DEG * DEG2RAD,
     );
-    // 低照度のドア下映像でバンディングしないよう半精度浮動小数（トーンマップは合成パスで掛ける）
-    this.rt = new THREE.WebGLRenderTarget(rw, rh, { depthBuffer: true, samples: 0, type: THREE.HalfFloatType });
-    this.rt.texture.minFilter = THREE.LinearFilter;
-    this.rt.texture.magFilter = THREE.LinearFilter;
-    this.rt.texture.generateMipmaps = false;
-    this.quadMat = new THREE.ShaderMaterial({
-      vertexShader: VERT,
-      fragmentShader: FRAG,
-      uniforms: {
-        tDiffuse: { value: this.rt.texture },
-        time: { value: 0 },
-        gain: { value: 1.25 },
-        nvg: { value: 0 },
-        nvgGain: { value: 11 },
-        nvgGrain: { value: 1 },
-        phosphor: { value: new THREE.Vector3(0.32, 1.0, 0.42) },
-        glarePos: { value: new THREE.Vector2(0.5, 0.5) },
-        bloom: { value: 0 },
-        whiteout: { value: 0 },
-      },
-      depthTest: false,
-      depthWrite: false,
-    });
-    this.quadGeo = new THREE.PlaneGeometry(2, 2);
-    this.quadScene.add(new THREE.Mesh(this.quadGeo, this.quadMat));
+    this.target = new GFX.RenderTarget(rw, rh);
 
     this.styleEl.textContent = FRAME_CSS;
     document.head.appendChild(this.styleEl);
@@ -330,24 +258,27 @@ export class Optiwand {
     return this.nightWhiteout;
   }
 
-  /** 暗視映像の白飛び・ハローを更新して uniforms に反映（render から呼ぶ。テストからも直接呼べる） */
+  /** 暗視映像の白飛び・ハローを更新して映像の設定に反映（render から呼ぶ。テストからも直接呼べる） */
   updateNight(dt: number, glare: GlareInfo | null): void {
-    const u = this.quadMat.uniforms;
+    const u = this.feed;
     const cfg = this.night;
     if (!cfg) {
-      u.nvg!.value = 0;
+      u.nvg = 0;
       return;
     }
     const intensity = Math.max(0, Math.min(1, glare?.intensity ?? 0));
-    if (glare && intensity > 0.001) (u.glarePos!.value as THREE.Vector2).set(glare.uvX, glare.uvY);
+    if (glare && intensity > 0.001) {
+      u.glareX = glare.uvX;
+      u.glareY = glare.uvY;
+    }
     this.nightBloom += (intensity - this.nightBloom) * Math.min(1, dt * (intensity > this.nightBloom ? 16 : 6));
     this.nightWhiteout = stepWhiteout(this.nightWhiteout, intensity, dt, cfg);
-    u.nvg!.value = 1;
-    u.nvgGain!.value = cfg.autoGate ? THREE.MathUtils.lerp(cfg.gainDark, cfg.gainAutogate, this.nightBloom) : cfg.gainDark;
-    u.nvgGrain!.value = cfg.grain;
-    (u.phosphor!.value as THREE.Vector3).set(cfg.phosphor[0], cfg.phosphor[1], cfg.phosphor[2]);
-    u.bloom!.value = this.nightBloom;
-    u.whiteout!.value = this.nightWhiteout;
+    u.nvg = 1;
+    u.nvgGain = cfg.autoGate ? GFX.MathUtils.lerp(cfg.gainDark, cfg.gainAutogate, this.nightBloom) : cfg.gainDark;
+    u.nvgGrain = cfg.grain;
+    u.phosphor = [cfg.phosphor[0], cfg.phosphor[1], cfg.phosphor[2]];
+    u.bloom = this.nightBloom;
+    u.whiteout = this.nightWhiteout;
   }
 
   get equipped(): boolean {
@@ -444,7 +375,7 @@ export class Optiwand {
   }
 
   /** 左クリック長押し開始: ドア下（しゃがみ + ドア前）か前方（角越し）かを決めて先端を伸ばす。 */
-  private startView(eye: THREE.Vector3): void {
+  private startView(eye: GFX.Vector3): void {
     const { player, cfg } = this.d;
     const aimed = this.d.doors.aimed(cfg.doorRange + 0.3) ?? this.doorInFront(eye);
     const mode = chooseWandViewMode(player.isCrouching, aimed, eye, cfg);
@@ -477,7 +408,7 @@ export class Optiwand {
    * 照準がドアの合わせ目・枠に外れていても、目の前（正面・戸幅内・doorRange 以内）の閉じたドアを対象にする。
    * 両開きドアの中央など、狙いにくい位置でもドア下を覗けるようにする。
    */
-  private doorInFront(eye: THREE.Vector3): Door | null {
+  private doorInFront(eye: GFX.Vector3): Door | null {
     const { player, cfg } = this.d;
     const fx = -Math.sin(player.yawRad);
     const fz = -Math.cos(player.yawRad);
@@ -820,7 +751,7 @@ export class Optiwand {
   }
 
   /** メイン描画後に PiP を描く。非展開時は何もしない（低コスト）。 */
-  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene): void {
+  render(renderer: GFX.Renderer, scene: GFX.Scene): void {
     if (this.disposed) return;
     const own = this.equippedFlag && this.viewingFlag && this.pose;
     if (!own && !this.allyPose) {
@@ -841,43 +772,29 @@ export class Optiwand {
       this.camera.updateMatrixWorld(true);
     }
     this.frame.classList.toggle('ally', !own);
-    const prevRT = renderer.getRenderTarget();
-    const prevAuto = renderer.autoClear;
     if (this.time - this.lastRenderTime >= 1 / 30) {
       this.lastRenderTime = this.time;
       const hide = this.d.hideDuringRender ?? [];
       const prevVis = hide.map((o) => o.visible);
       for (const o of hide) o.visible = false;
-
-      renderer.setRenderTarget(this.rt);
-      renderer.autoClear = true;
-      renderer.render(scene, this.camera);
-      renderer.setRenderTarget(prevRT);
+      renderer.renderToTarget(scene, this.camera, this.target);
       hide.forEach((o, i) => (o.visible = prevVis[i]!));
     }
 
-    renderer.getSize(this.sizeTmp);
-    const w = Math.min(360, Math.round(this.sizeTmp.x * this.d.cfg.viewWidthRatio));
-    const h = Math.round((w * this.rt.height) / this.rt.width);
+    const screen = renderer.getSize();
+    const width = Math.min(360, Math.round(screen.width * this.d.cfg.viewWidthRatio));
+    const height = Math.round((width * this.target.height) / this.target.width);
     // 左上のミニマップ・右上の目標パネルと重ならないよう上端中央に置く
-    const left = Math.max(16, Math.round((this.sizeTmp.x - w) / 2));
+    const left = Math.max(16, Math.round((screen.width - width) / 2));
     const top = 16;
     this.frame.style.display = 'block';
     this.frame.style.left = `${left}px`;
     this.frame.style.top = `${top}px`;
-    this.frame.style.width = `${w}px`;
-    this.frame.style.height = `${h}px`;
-    this.drawMarks(w, h);
+    this.frame.style.width = `${width}px`;
+    this.frame.style.height = `${height}px`;
+    this.drawMarks(width, height);
 
-    renderer.getViewport(this.vpTmp);
-    renderer.getScissor(this.scTmp);
-    const prevScissorTest = renderer.getScissorTest();
-    const y = this.sizeTmp.y - top - h;
-    renderer.setViewport(left, y, w, h);
-    renderer.setScissor(left, y, w, h);
-    renderer.setScissorTest(true);
-    renderer.autoClear = false;
-    this.quadMat.uniforms.time!.value = this.time;
+    this.feed.time = this.time;
     const nightDt = Math.max(0, Math.min(0.1, this.time - this.nightLastT));
     this.nightLastT = this.time;
     let glare: GlareInfo | null = null;
@@ -886,11 +803,7 @@ export class Optiwand {
       glare = this.glareProvider(this.camera.position, this.glareDir, this.camera);
     }
     this.updateNight(nightDt, glare);
-    renderer.render(this.quadScene, this.quadCam);
-    renderer.setScissorTest(prevScissorTest);
-    renderer.setViewport(this.vpTmp);
-    renderer.setScissor(this.scTmp);
-    renderer.autoClear = prevAuto;
+    renderer.drawFeed(this.target, this.feed, { left, top, width, height });
   }
 
   dispose(): void {
@@ -900,9 +813,7 @@ export class Optiwand {
     this.d.player.externalMoveScale = 1;
     this.d.player.stanceLocked = false;
     this.d.weapons.externalFireBlock = false;
-    this.rt.dispose();
-    this.quadMat.dispose();
-    this.quadGeo.dispose();
+    this.target.dispose();
     this.frame.remove();
     this.hudHint.remove();
     this.styleEl.remove();

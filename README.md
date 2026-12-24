@@ -1,6 +1,6 @@
 # BREACH POINT
 
-SWAT 4 テイストのブラウザ完結型 3D CQB タクティカル FPS「BREACH POINT」（Three.js + TypeScript + Vite）。
+SWAT 4 テイストのブラウザ完結型 3D CQB タクティカル FPS「BREACH POINT」（Babylon.js + TypeScript + Vite）。
 
 **▶ [インストール不要・ブラウザですぐ遊ぶ](https://t1048.github.io/breach-point/)**
 

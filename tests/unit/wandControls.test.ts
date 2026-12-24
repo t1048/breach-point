@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { validatePlayerConfig } from '../../src/core/DataLoader';
 import { createGameEventBus } from '../../src/core/events';
 import { InputManager } from '../../src/core/InputManager';
@@ -101,7 +101,7 @@ describe('C しゃがみのトグル', () => {
     };
     const map = { playerSpawn: { x: 0, y: 0, z: 0, yaw: 0 } } as unknown as MapData;
     const p = new PlayerController(
-      new THREE.PerspectiveCamera(),
+      new GFX.PerspectiveCamera(),
       input as never,
       [],
       playerCfg,

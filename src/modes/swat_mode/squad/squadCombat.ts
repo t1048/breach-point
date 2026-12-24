@@ -1,7 +1,7 @@
 import { DEFAULT_ALLY_WOUNDS, DEFAULT_ENTRY_CONTACT } from '../../../core/DataLoader';
 import { isAnticipatedContact } from '../ScoutIntel';
 import { reportSighting } from './squadScout';
-import * as THREE from 'three';
+import * as GFX from '../../../gfx';
 import type { GameEventBus } from '../../../core/events';
 import { SuspectState } from '../../../core/events';
 import { t } from '../../../core/i18n';
@@ -71,7 +71,7 @@ const hostileTargetsBuf: AllyTarget[] = [];
 const combatFromTmp: Vec3 = { x: 0, y: 0, z: 0 };
 const combatTargetChestTmp: Vec3 = { x: 0, y: 0, z: 0 };
 const combatAabbTmp: AABB = { min: { x: 0, y: 0, z: 0 }, max: { x: 0, y: 0, z: 0 } };
-const combatPlayerEyeTmp = new THREE.Vector3();
+const combatPlayerEyeTmp = new GFX.Vector3();
 const roomCoverScratch: Collider[] = [];
 const friendliesPool: FriendlyPos[] = [];
 const friendliesScratch: FriendlyPos[] = [];
@@ -921,7 +921,7 @@ export function onFlashDetonated(
   ) {
     return;
   }
-  const eye = new THREE.Vector3();
+  const eye = new GFX.Vector3();
   for (const ally of ctx.allies) {
     if (ally.down) continue;
     ally.body.eye(eye);

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { createGameEventBus } from '../../src/core/events';
 import type { RoomDef } from '../../src/core/types';
 import {
@@ -107,14 +107,14 @@ describe('F6 — Multi-Door Simultaneous Entry', () => {
     const doorFront = new Door({ id: 'door_front', x: 0, z: 5, yaw: 0, maxAngle: 90, locked: false }, DOOR_CFG, 2.8, bus);
     const doorBack = new Door({ id: 'door_back', x: 0, z: -5, yaw: 0, maxAngle: 90, locked: false }, DOOR_CFG, 2.8, bus);
     const rooms: RoomDef[] = [{ id: 'r1', name: 'Main Hall', x: 0, z: 0, width: 10, depth: 10, floorY: 0 }];
-    const playerPos = new THREE.Vector3(0, 0, 0);
+    const playerPos = new GFX.Vector3(0, 0, 0);
     const player = {
       position: playerPos,
       alive: true,
       isCrouching: false,
       yawRad: 0,
       hp: 100,
-      getEyePosition: (out = new THREE.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
+      getEyePosition: (out = new GFX.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
       getBodyBounds: () => ({
         min: { x: -0.3, y: 0, z: -0.3 },
         max: { x: 0.3, y: 1.75, z: 0.3 },
@@ -175,7 +175,7 @@ describe('F6 — Multi-Door Simultaneous Entry', () => {
     const bus = createGameEventBus();
     const doorFront = new Door({ id: 'door_front', x: 0, z: 5, yaw: 0, maxAngle: 90, locked: false }, DOOR_CFG, 2.8, bus);
     const rooms: RoomDef[] = [{ id: 'r1', name: 'Main Hall', x: 0, z: 0, width: 10, depth: 10, floorY: 0 }];
-    const playerPos = new THREE.Vector3(0, 0, 0);
+    const playerPos = new GFX.Vector3(0, 0, 0);
     const team = new SwatTeam({
       spawns: [
         { x: -1, y: 0, z: 12 },
@@ -188,7 +188,7 @@ describe('F6 — Multi-Door Simultaneous Entry', () => {
         isCrouching: false,
         yawRad: 0,
         hp: 100,
-        getEyePosition: (out = new THREE.Vector3()) => out.set(0, 1.6, 0),
+        getEyePosition: (out = new GFX.Vector3()) => out.set(0, 1.6, 0),
         getBodyBounds: () => ({ min: { x: -0.3, y: 0, z: -0.3 }, max: { x: 0.3, y: 1.75, z: 0.3 } }),
         takeDamage: vi.fn(() => 100),
       },
@@ -222,7 +222,7 @@ describe('F6 — Multi-Door Simultaneous Entry', () => {
     const doorFront = new Door({ id: 'door_front', x: 0, z: 5, yaw: 0, maxAngle: 90, locked: false }, DOOR_CFG, 2.8, bus);
     const doorBack = new Door({ id: 'door_back', x: 0, z: -5, yaw: 0, maxAngle: 90, locked: false }, DOOR_CFG, 2.8, bus);
     const rooms: RoomDef[] = [{ id: 'r1', name: 'Main Hall', x: 0, z: 0, width: 10, depth: 10, floorY: 0 }];
-    const playerPos = new THREE.Vector3(0, 0, 2);
+    const playerPos = new GFX.Vector3(0, 0, 2);
     const team = new SwatTeam({
       spawns: [
         { x: -1, y: 0, z: 8 },
@@ -237,7 +237,7 @@ describe('F6 — Multi-Door Simultaneous Entry', () => {
         isCrouching: false,
         yawRad: 0,
         hp: 100,
-        getEyePosition: (out = new THREE.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
+        getEyePosition: (out = new GFX.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
         getBodyBounds: () => ({ min: { x: -0.3, y: 0, z: -0.3 }, max: { x: 0.3, y: 1.75, z: 0.3 } }),
         takeDamage: vi.fn(() => 100),
       },
@@ -307,12 +307,12 @@ describe('F6 — Multi-Door Simultaneous Entry', () => {
       spawns: [{ x: 8, y: 0, z: 0 }],
       count: 1,
       player: {
-        position: new THREE.Vector3(0, 0, 0),
+        position: new GFX.Vector3(0, 0, 0),
         alive: true,
         isCrouching: false,
         yawRad: 0,
         hp: 100,
-        getEyePosition: (out = new THREE.Vector3()) => out.set(0, 1.6, 0),
+        getEyePosition: (out = new GFX.Vector3()) => out.set(0, 1.6, 0),
         getBodyBounds: () => ({ min: { x: -0.3, y: 0, z: -0.3 }, max: { x: 0.3, y: 1.75, z: 0.3 } }),
         takeDamage: vi.fn(() => 100),
       },

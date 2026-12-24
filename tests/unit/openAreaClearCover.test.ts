@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { createGameEventBus, SuspectState, type GameEventBus } from '../../src/core/events';
 import type { AIProfile, AllyDef, ArrestConfig, EntityDef, RoomDef, SquadConfig, Vec3 } from '../../src/core/types';
 import type { InputManager } from '../../src/core/InputManager';
@@ -169,7 +169,7 @@ function makeBoxCollider(
 }
 
 function makeStubPlayer(pos: Vec3 = { x: 0, y: 0, z: 3.5 }, yawRad = 0) {
-  const position = new THREE.Vector3(pos.x, pos.y, pos.z);
+  const position = new GFX.Vector3(pos.x, pos.y, pos.z);
   return {
     position,
     yawRad,
@@ -179,7 +179,7 @@ function makeStubPlayer(pos: Vec3 = { x: 0, y: 0, z: 3.5 }, yawRad = 0) {
     get hp() {
       return 100;
     },
-    getEyePosition(out = new THREE.Vector3()) {
+    getEyePosition(out = new GFX.Vector3()) {
       return out.set(position.x, position.y + 1.6, position.z);
     },
     getBodyBounds() {

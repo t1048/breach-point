@@ -1,11 +1,11 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 import type { BoxDef } from '../core/types';
 import type { TextureName } from './Materials';
 
 const DEG = Math.PI / 180;
 
 /** WorldBuilder が破棄するマテリアルを返す。opacity < 1 はガラス。 */
-export type SceneMat = (name: TextureName, color: number, opacity?: number) => THREE.Material;
+export type SceneMat = (name: TextureName, color: number, opacity?: number) => GFX.Material;
 
 /** 箱ではなく部品メッシュで描く小道具。 */
 export const SCENERY_PROPS: ReadonlySet<string> = new Set([
@@ -25,25 +25,25 @@ export const SCENERY_PROPS: ReadonlySet<string> = new Set([
   'mic_stand', 'speaker',
 ]);
 
-type Builder = (g: THREE.Group, def: BoxDef, mat: SceneMat) => void;
+type Builder = (g: GFX.Group, def: BoxDef, mat: SceneMat) => void;
 
-function box(g: THREE.Group, material: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number): void {
+function box(g: GFX.Group, material: GFX.Material, w: number, h: number, d: number, x: number, y: number, z: number): void {
   if (w < 0.008 || h < 0.008 || d < 0.008) return;
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+  const mesh = new GFX.Mesh(new GFX.BoxGeometry(w, h, d), material);
   mesh.position.set(x, y, z);
   g.add(mesh);
 }
 
-function cyl(g: THREE.Group, material: THREE.Material, r: number, h: number, x: number, y: number, z: number, axis: 'y' | 'x' | 'z' = 'y'): void {
+function cyl(g: GFX.Group, material: GFX.Material, r: number, h: number, x: number, y: number, z: number, axis: 'y' | 'x' | 'z' = 'y'): void {
   if (r < 0.004 || h < 0.008) return;
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 10), material);
+  const mesh = new GFX.Mesh(new GFX.CylinderGeometry(r, r, h, 10), material);
   mesh.position.set(x, y, z);
   if (axis === 'x') mesh.rotation.z = Math.PI / 2;
   if (axis === 'z') mesh.rotation.x = Math.PI / 2;
   g.add(mesh);
 }
 
-function bed(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function bed(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const wood = mat('wood', 0xffffff);
   const linen = mat('linen', 0xffffff);
@@ -61,7 +61,7 @@ function bed(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 病棟用。金属フレーム、キャスター、サイドレール、白い寝台。 */
-function hbed(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function hbed(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const metal = mat('metal', 0xd5dee6);
   const linen = mat('linen', 0xdfe4de);
@@ -82,7 +82,7 @@ function hbed(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   }
 }
 
-function piano(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function piano(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const body = mat('wood', 0xffffff);
   const wood = mat('wood', 0xdcc9a8);
@@ -102,7 +102,7 @@ function piano(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   box(g, body, w * 0.88, h * 0.05, d * 0.5, 0, h * 0.04, -d * 0.1);
 }
 
-function stretcher(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function stretcher(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const metal = mat('metal', 0xffffff);
   const pad = mat('linen', 0xcfd8d2);
@@ -118,11 +118,11 @@ function stretcher(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   }
 }
 
-function linenMat(mat: SceneMat): THREE.Material {
+function linenMat(mat: SceneMat): GFX.Material {
   return mat('linen', 0xdfe4de);
 }
 
-function ivstand(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function ivstand(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { height: h } = def;
   const metal = mat('metal', 0xd5dde4);
   const bag = mat('linen', 0xdff5ea);
@@ -132,7 +132,7 @@ function ivstand(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   box(g, bag, 0.12, 0.18, 0.04, 0.12, h * 0.72, 0);
 }
 
-function curtain(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function curtain(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const metal = mat('metal', 0xc5ccd2);
   const cloth = mat('linen', 0xd3dcd6);
@@ -141,7 +141,7 @@ function curtain(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   box(g, cloth, w * 0.46, h * 0.86, d * 0.7, w * 0.24, h * 0.44, 0);
 }
 
-function medcab(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function medcab(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const body = mat('metal', 0xdde2e2);
   const glass = mat('glass', 0xd5eee8, 0.45);
@@ -153,7 +153,7 @@ function medcab(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   box(g, cross, w * 0.22, h * 0.08, 0.025, 0, h * 0.55, d * 0.44);
 }
 
-function bar(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function bar(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const wood = mat('wood', 0xe8dcc4);
   const front = mat('wood', 0xffffff);
@@ -167,7 +167,7 @@ function bar(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   }
 }
 
-function sofa(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function sofa(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const cloth = mat('fabric', 0xffffff);
   const seat = mat('linen', 0xd0ccc2);
@@ -183,7 +183,7 @@ function sofa(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   box(g, seat, w * 0.36, h * 0.1, d * 0.42, w * 0.18, h * 0.5, d * 0.06);
 }
 
-function table(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function table(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const wood = mat('wood', 0xffffff);
   box(g, wood, w, Math.min(0.06, h * 0.14), d, 0, h - 0.03, 0);
@@ -195,7 +195,7 @@ function table(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   }
 }
 
-function teller(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function teller(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const stone = mat('marble', 0xffffff);
   const metal = mat('metal', 0xd8dee6);
@@ -210,7 +210,7 @@ function teller(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   box(g, metal, w * 0.76, 0.04, 0.05, 0, h * 1.34, d * 0.02);
 }
 
-function vault(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function vault(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const metal = mat('metal', 0xc5ccd4);
   const dark = mat('metal', 0x6e7680);
@@ -222,7 +222,7 @@ function vault(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   }
 }
 
-function bench(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function bench(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const wood = mat('wood', 0xffffff);
   const metal = mat('metal', 0xb7bdc4);
@@ -233,7 +233,7 @@ function bench(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   }
 }
 
-function column(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function column(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const stone = mat('marble', 0xffffff);
   const r = Math.min(w, d) * 0.42;
@@ -242,7 +242,7 @@ function column(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   cyl(g, stone, r, h * 0.78, 0, h * 0.48, 0);
 }
 
-function desk(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function desk(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const wood = mat('wood', 0xffffff);
   const screen = mat('metal', 0x243040);
@@ -253,7 +253,7 @@ function desk(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   box(g, mat('metal', 0x9aa3ad), 0.04, h * 0.08, 0.04, w * 0.12, h + 0.01, -d * 0.12);
 }
 
-function chair(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function chair(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const wood = mat('wood', 0xffffff);
   const cloth = mat('fabric', 0xffffff);
@@ -266,7 +266,7 @@ function chair(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   }
 }
 
-function partition(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function partition(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const panel = mat('panel', 0xdde2e8);
   const metal = mat('metal', 0x5d6b7a);
@@ -280,7 +280,7 @@ function partition(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   box(g, cap, w * 0.96, 0.045, Math.max(d, 0.06), 0, h * 0.84, 0);
 }
 
-function shelf(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function shelf(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const metal = mat('metal', 0xffffff);
   box(g, metal, 0.05, h, d * 0.9, -w * 0.46, h / 2, 0);
@@ -291,14 +291,14 @@ function shelf(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   box(g, mat('wood', 0xc4a574), w * 0.28, h * 0.12, d * 0.5, -w * 0.12, h * 0.28, 0);
 }
 
-function pallet(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function pallet(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const wood = mat('wood', 0xd7b07a);
   for (const z of [-d * 0.32, 0, d * 0.32]) box(g, wood, w, h * 0.35, d * 0.12, 0, h * 0.2, z);
   for (const x of [-w * 0.32, 0, w * 0.32]) box(g, wood, w * 0.1, h * 0.45, d * 0.9, x, h * 0.62, 0);
 }
 
-function container(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function container(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const metal = mat('corrugated', 0xffffff);
   const dark = mat('metal', 0x3d4450);
@@ -311,7 +311,7 @@ function container(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   box(g, dark, w * 0.16, 0.05, 0.03, w * 0.22, h * 0.48, d * 0.49);
 }
 
-function toilet(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function toilet(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const ceramic = mat('plaster', 0xdfe0da);
   box(g, ceramic, w * 0.7, h * 0.42, d * 0.55, 0, h * 0.28, -d * 0.08);
@@ -320,7 +320,7 @@ function toilet(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   box(g, ceramic, w * 0.55, h * 0.32, d * 0.22, 0, h * 0.78, -d * 0.32);
 }
 
-function sink(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function sink(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const ceramic = mat('plaster', 0xdfe0da);
   const metal = mat('metal', 0xd5dbe2);
@@ -331,7 +331,7 @@ function sink(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   box(g, metal, 0.08, 0.02, 0.04, 0, h * 0.95, d * 0.02);
 }
 
-function stall(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function stall(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const panel = mat('plaster', 0xd8dcd8);
   const metal = mat('metal', 0x8e9894);
@@ -340,7 +340,7 @@ function stall(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   box(g, metal, 0.04, h * 0.9, d * 1.15, -w * 0.48, h * 0.48, 0);
 }
 
-function rail(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function rail(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const metal = mat('metal', 0xd5dbe3);
   const alongX = w >= d;
@@ -355,7 +355,7 @@ function rail(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   }
 }
 
-function wardrobe(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function wardrobe(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const wood = mat('wood', 0xffffff);
   const door = mat('wood', 0xb08d5e);
@@ -366,7 +366,7 @@ function wardrobe(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   box(g, mat('wood', 0x3d2a1c), 0.03, h * 0.82, 0.02, 0, h * 0.48, d * 0.47);
 }
 
-function fridge(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function fridge(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const metal = mat('metal', 0xd0d4d8);
   box(g, metal, w, h * 0.62, d, 0, h * 0.68, 0);
@@ -374,7 +374,7 @@ function fridge(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   box(g, mat('metal', 0x9aa3ad), w * 0.08, 0.28, 0.03, w * 0.36, h * 0.62, d * 0.5);
 }
 
-function bathtub(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function bathtub(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const ceramic = mat('plaster', 0xd8dcd8);
   box(g, ceramic, w, h * 0.7, d, 0, h * 0.35, 0);
@@ -382,7 +382,7 @@ function bathtub(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   cyl(g, mat('metal', 0xd5dbe2), 0.02, h * 0.28, -w * 0.28, h * 0.85, -d * 0.2);
 }
 
-function counter(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function counter(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const wood = mat('wood', 0xffffff);
   const top = mat('wood', 0xc9b48e);
@@ -396,7 +396,7 @@ function counter(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   box(g, wood, w, h * 0.18, 0.04, 0, h * 0.88, -d * 0.48);
 }
 
-function planter(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function planter(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const wood = mat('wood', 0x8a6f52);
   const darkWood = mat('wood', 0x5c4632);
@@ -412,7 +412,7 @@ function planter(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   box(g, foliage, w * 0.3, h * 0.2, d * 0.3, w * 0.05, h * 0.92, -d * 0.16);
 }
 
-function engawa(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function engawa(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const wood = mat('wood', 0xffffff);
   const dark = mat('wood', 0x5c4030);
@@ -424,7 +424,7 @@ function engawa(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   for (const x of [-w * 0.32, 0, w * 0.32]) box(g, dark, w * 0.08, h * 0.55, d * 0.9, x, h * 0.28, 0);
 }
 
-function post(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function post(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const wood = mat('wood', 0xffffff);
   box(g, wood, w * 0.72, h, d * 0.72, 0, h / 2, 0);
@@ -432,12 +432,12 @@ function post(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   box(g, mat('wood', 0x5c4030), w, h * 0.05, d, 0, h * 0.08, 0);
 }
 
-function lamp(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function lamp(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { height: h } = def;
   const metal = mat('metal', 0xc8a860);
   const glass = mat('glass', 0xf2e2c0);
-  if (glass instanceof THREE.MeshStandardMaterial) {
-    glass.emissive = new THREE.Color(0xffd98a);
+  if (glass instanceof GFX.MeshStandardMaterial) {
+    glass.emissive = new GFX.Color(0xffd98a);
     glass.emissiveIntensity = 0.6;
   }
   cyl(g, metal, 0.015, h * 0.42, 0, h * 0.76, 0);
@@ -450,7 +450,7 @@ function lamp(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
  * レストランのボックス席。ローカル X に「背もたれ付きベンチ／テーブル／ベンチ」が並び、
  * テーブルの短辺が壁（-Z）に付く。背もたれは立位の目線より低く、しゃがむと身を隠せる高さ。
  */
-function booth_seat(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function booth_seat(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const vinyl = mat('fabric', 0xa83c34);
   const cushion = mat('fabric', 0xc8584c);
@@ -477,7 +477,7 @@ function booth_seat(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 業務用ステンレス調理台。下段棚とコンロ天板、奥の跳ね返し板。 */
-function kitchen_counter(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function kitchen_counter(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const steel = mat('metal', 0xd2d6da);
   const dark = mat('metal', 0x3a3e44);
@@ -500,7 +500,7 @@ function kitchen_counter(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 注文カウンター。客席側は化粧板、天板にレジ、奥に低いメニューボード支柱。 */
-function order_counter(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function order_counter(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const front = mat('wood', 0xffffff);
   const top = mat('marble', 0xe2dcd0);
@@ -523,7 +523,7 @@ function order_counter(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
  * サーバーラック列。幅に応じて 19 インチ筐体を並べ、前面（+Z）に小さな LED 列を描く。
  * LED は emissive を弱く入れ、停電時の暗視でも筐体の輪郭が読める程度に留める。
  */
-function server_rack(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function server_rack(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const body = mat('metal', 0x6c747e);
   const frame = mat('metal', 0x464c54);
@@ -531,7 +531,7 @@ function server_rack(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
   const cyan = mat('glass', 0x7ad8e8);
   const amber = mat('glass', 0xe8b860);
   for (const m of [cyan, amber]) {
-    if (m instanceof THREE.MeshStandardMaterial) {
+    if (m instanceof GFX.MeshStandardMaterial) {
       m.emissive = m.color.clone();
       m.emissiveIntensity = 0.45;
     }
@@ -554,13 +554,13 @@ function server_rack(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 監視卓（NOC）。天板の奥にモニターを 2〜3 面、collision 箱の高さ内に収める。 */
-function noc_console(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function noc_console(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const desk = mat('metal', 0x8c949c);
   const dark = mat('metal', 0x24282e);
   const screen = mat('glass', 0x4a7ea0);
-  if (screen instanceof THREE.MeshStandardMaterial) {
-    screen.emissive = new THREE.Color(0x3a6a8a);
+  if (screen instanceof GFX.MeshStandardMaterial) {
+    screen.emissive = new GFX.Color(0x3a6a8a);
     screen.emissiveIntensity = 0.5;
   }
   const deskH = Math.min(0.76, h * 0.6);
@@ -581,7 +581,7 @@ function noc_console(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 精密空調（CRAC）ユニット。前面に吸気ルーバー、上部に操作パネル。 */
-function cooling_unit(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function cooling_unit(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const body = mat('metal', 0xc8ccd0);
   const dark = mat('metal', 0x4a5058);
@@ -670,7 +670,7 @@ function cabinet(doors: number, legs: boolean, top: number): Builder {
 }
 
 /** 玄関脇のコンソール台。引き出しと花瓶。 */
-function consoleTable(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function consoleTable(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const wood = mat('wood', 0xffffff);
   box(g, wood, w, 0.04, d, 0, h - 0.02, 0);
@@ -682,7 +682,7 @@ function consoleTable(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 金庫。厚い扉・ダイヤル・ハンドル・蝶番。 */
-function safeBox(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function safeBox(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const body = mat('metal', 0x4e565e);
   const door = mat('metal', 0x5e666e);
@@ -696,7 +696,7 @@ function safeBox(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 本棚。棚板ごとに色違いの本を並べる。 */
-function bookshelf(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function bookshelf(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const wood = mat('wood', 0xffffff);
   const covers = [0x7a3a32, 0x3a5a6a, 0x5a6a3a, 0x8a7448, 0x4a4058].map((c) => mat('fabric', c));
@@ -722,7 +722,7 @@ function bookshelf(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** スチール書類キャビネット（4 段）を幅に応じて並べる。 */
-function fileCabinet(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function fileCabinet(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const steel = mat('metal', 0x9aa2a8);
   const dark = mat('metal', 0x50565c);
@@ -742,7 +742,7 @@ function fileCabinet(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 展示台。台座＋ガラスケース＋中の展示物。 */
-function pillarDisplay(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function pillarDisplay(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const stone = mat('marble', 0xffffff);
   const brass = mat('metal', 0xb8a070);
@@ -757,7 +757,7 @@ function pillarDisplay(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 連結式の待合椅子（ビーム脚に座面が並ぶ）。 */
-function chairRow(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function chairRow(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const seat = mat('fabric', 0xffffff);
   const steel = mat('metal', 0x8a929a);
@@ -777,7 +777,7 @@ function chairRow(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 装備ロッカー（通気スリット付きの縦長扉）。 */
-function gearLocker(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function gearLocker(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const steel = mat('metal', 0x5a6a5c);
   const dark = mat('metal', 0x2e3630);
@@ -793,7 +793,7 @@ function gearLocker(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 車止め・警備バリケード（台形断面のコンクリート＋反射帯）。 */
-function barrier(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function barrier(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const conc = mat('concrete', 0xc8c4bc);
   box(g, conc, w, h * 0.25, d, 0, h * 0.125, 0);
@@ -804,13 +804,13 @@ function barrier(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 監視・通信コンソール列。傾斜した操作面とモニター。 */
-function consoleBank(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function consoleBank(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const body = mat('metal', 0x5a626a);
   const dark = mat('metal', 0x24282e);
   const screen = mat('glass', 0x4a7ea0);
-  if (screen instanceof THREE.MeshStandardMaterial) {
-    screen.emissive = new THREE.Color(0x3a6a8a);
+  if (screen instanceof GFX.MeshStandardMaterial) {
+    screen.emissive = new GFX.Color(0x3a6a8a);
     screen.emissiveIntensity = 0.45;
   }
   box(g, body, w, h * 0.7, d * 0.7, 0, h * 0.35, -d * 0.12);
@@ -825,7 +825,7 @@ function consoleBank(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 執務机。天板・袖・幕板、卓上ランプと書類。 */
-function execDesk(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function execDesk(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const wood = mat('wood', 0xffffff);
   const dark = mat('wood', 0x4a3020);
@@ -843,7 +843,7 @@ function execDesk(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 通信卓。デスク＋無線機ラック＋ハンドセット。 */
-function commDesk(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function commDesk(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const steel = mat('metal', 0x8a929a);
   const dark = mat('metal', 0x2a2e34);
@@ -859,7 +859,7 @@ function commDesk(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 演台。前面に紋章、上面は傾斜した原稿台。 */
-function podium(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function podium(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const wood = mat('wood', 0xffffff);
   box(g, wood, w * 0.9, h * 0.1, d * 0.9, 0, h * 0.05, 0);
@@ -871,7 +871,7 @@ function podium(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 警備受付カウンター。腰高の前板、天板の奥にモニター。 */
-function securityDesk(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function securityDesk(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const front = mat('wood', 0xffffff);
   const top = mat('marble', 0xffffff);
@@ -888,7 +888,7 @@ function securityDesk(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** ローテーブル（ガラス天板・金属フレーム）。 */
-function coffeeTable(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function coffeeTable(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const metal = mat('metal', 0x8a7a5a);
   box(g, mat('glass', 0xcfdde4, 0.45), w, 0.02, d, 0, h - 0.01, 0);
@@ -900,7 +900,7 @@ function coffeeTable(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 洗面化粧台。天板にボウル、奥に鏡。 */
-function vanity(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function vanity(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const wood = mat('wood', 0xffffff);
   const ceramic = mat('plaster', 0xdfe0da);
@@ -918,7 +918,7 @@ function vanity(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 // ---------------------------------------------------------------- 施設モチーフの作り込み用（列配置・目玉家具）
 
 /** 背中合わせのワークステーション列。中央に背の高いパーテーション、両側に机と椅子。 */
-function cubicleRow(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function cubicleRow(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const panel = mat('panel', 0xb8c4cc);
   const cap = mat('metal', 0x5d6b7a);
@@ -951,7 +951,7 @@ function cubicleRow(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 重量パレットラック。オレンジのビーム・青い支柱、段ごとにパレット荷。 */
-function palletRack(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function palletRack(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const upright = mat('metal', 0x3a5a8a);
   const beam = mat('metal', 0xd8742a);
@@ -980,7 +980,7 @@ function palletRack(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 銀行の窓口列。一定間隔の窓口ブース（防弾ガラス・番号札・受け渡し口）。 */
-function tellerLine(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function tellerLine(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const stone = mat('marble', 0xffffff);
   const metal = mat('metal', 0xd8dee6);
@@ -1009,7 +1009,7 @@ function tellerLine(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** ナースステーション。L 字の受付カウンターとモニター・カルテ棚。 */
-function nurseStation(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function nurseStation(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const panel = mat('panel', 0xd5e0dc);
   const top = mat('marble', 0xffffff);
@@ -1028,7 +1028,7 @@ function nurseStation(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** ビリヤード台。緑ラシャ・木枠・脚・ボール。 */
-function poolTable(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function poolTable(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const wood = mat('wood', 0xffffff);
   const felt = mat('fabric', 0x2e7a50);
@@ -1045,7 +1045,7 @@ function poolTable(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** フォークリフト。ローカル +X がフォーク側。 */
-function forklift(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function forklift(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const body = mat('metal', 0xd8a030);
   const dark = mat('metal', 0x2a2e34);
@@ -1065,7 +1065,7 @@ function forklift(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** ドラム缶の固まり（2×2）。 */
-function drums(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function drums(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const cols = [0x2a5a8a, 0x8a3a2a, 0x2a5a8a, 0x5a6a3a];
   const r = Math.min(w, d) * 0.24;
@@ -1080,7 +1080,7 @@ function drums(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 主翼下のジェットエンジン。ローカル X が機首方向（-X が吸気口）。当たりの箱に収まる円筒ナセル。 */
-function jetEngine(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function jetEngine(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const skin = mat('metal', 0xd8dce0);
   const dark = mat('metal', 0x2a2e34);
@@ -1100,7 +1100,7 @@ function jetEngine(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 // ---------------------------------------------------------------- 美術館・モーテル・研究所・スーパー・貨物船
 
 /** 美術館の展示ケース。腰高の台座に透明ガラスの覆い、内部に展示品。 */
-function displayCase(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function displayCase(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const plinth = mat('plaster', 0xe6e2da);
   const trim = mat('metal', 0x5a5e64);
@@ -1118,7 +1118,7 @@ function displayCase(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 彫刻台座。石の角柱の上に抽象彫刻。 */
-function pedestal(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function pedestal(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const stone = mat('marble', 0xe0dcd2);
   const bronze = mat('metal', 0x8a6a3a);
@@ -1133,7 +1133,7 @@ function pedestal(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 展示室中央の自立パーティション壁。両面に額装作品、足元に幅木。 */
-function galleryWall(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function galleryWall(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const wall = mat('plaster', 0xf0ede6);
   const base = mat('wood', 0x4a3a2c);
@@ -1151,7 +1151,7 @@ function galleryWall(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** モーテルの受付カウンター。客側は化粧板、奥に鍵ラックの背板。 */
-function receptionDesk(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function receptionDesk(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const wood = mat('wood', 0xffffff);
   const top = mat('marble', 0xd8d0c2);
@@ -1176,13 +1176,13 @@ function receptionDesk(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 自動販売機。前面にガラスの商品窓・ボタン列・取り出し口。窓は薄く発光させる。 */
-function vendingMachine(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function vendingMachine(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const body = mat('metal', 0xc83a32);
   const dark = mat('metal', 0x24282e);
   const pane = mat('glass', 0xe8f2f6, 0.8);
-  if (pane instanceof THREE.MeshStandardMaterial) {
-    pane.emissive = new THREE.Color(0xcfe0e8);
+  if (pane instanceof GFX.MeshStandardMaterial) {
+    pane.emissive = new GFX.Color(0xcfe0e8);
     pane.emissiveIntensity = 0.35;
   }
   box(g, body, w, h * 0.98, d, 0, h * 0.49, 0);
@@ -1195,7 +1195,7 @@ function vendingMachine(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** ランドリーのドラム式洗濯機の列。幅 0.7m ごとに 1 台。 */
-function laundryWasher(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function laundryWasher(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const body = mat('metal', 0xe4e6e8);
   const dark = mat('metal', 0x3a3e44);
@@ -1212,7 +1212,7 @@ function laundryWasher(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 島型実験台。黒い天板・下部キャビネット・中央の試薬棚・流し。 */
-function labBench(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function labBench(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const cab = mat('metal', 0xd8dee0);
   const top = mat('metal', 0x2a2e32);
@@ -1239,7 +1239,7 @@ function labBench(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** ドラフトチャンバー。下部キャビネット・ガラスサッシの作業室・上部の排気フード。 */
-function fumeHood(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function fumeHood(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const body = mat('metal', 0xdfe4e6);
   const dark = mat('metal', 0x3a3e44);
@@ -1258,7 +1258,7 @@ function fumeHood(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 金属フレームに収まった大型培養・試薬タンク。 */
-function bioTank(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function bioTank(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const steel = mat('metal', 0xc8ced2);
   const frame = mat('metal', 0x5a6268);
@@ -1274,7 +1274,7 @@ function bioTank(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** スーパーの陳列ゴンドラ棚。両面に 4 段の棚と商品、上端に値札レール。 */
-function gondolaShelf(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function gondolaShelf(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const frame = mat('metal', 0xd4d8dc);
   const back = mat('metal', 0xb8bec4);
@@ -1298,7 +1298,7 @@ function gondolaShelf(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** レジレーン。ベルトコンベア付きの腰高カウンター、レジ端末、袋詰め台。 */
-function checkoutLane(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function checkoutLane(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const body = mat('metal', 0xe6e8ea);
   const belt = mat('metal', 0x24282c);
@@ -1317,7 +1317,7 @@ function checkoutLane(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 平置き冷凍ショーケース。腰高の箱にガラスのスライド蓋、内部に冷凍食品。 */
-function freezerCase(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function freezerCase(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const body = mat('metal', 0xe8eaec);
   const glass = mat('glass', 0xd8eef6, 0.35);
@@ -1331,7 +1331,7 @@ function freezerCase(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** カート置き場。金属の柵の中に買い物カートが入れ子で並ぶ。 */
-function cartBay(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function cartBay(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const rail = mat('metal', 0xc8ccd0);
   const cart = mat('metal', 0x9aa0a6);
@@ -1348,18 +1348,18 @@ function cartBay(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 操舵盤。斜めの計器パネル、レーダー表示、中央の舵輪。 */
-function helmConsole(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function helmConsole(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const body = mat('metal', 0x5a6670);
   const dark = mat('metal', 0x24282e);
   const screen = mat('glass', 0x5ac08a);
-  if (screen instanceof THREE.MeshStandardMaterial) {
-    screen.emissive = new THREE.Color(0x3a8a5a);
+  if (screen instanceof GFX.MeshStandardMaterial) {
+    screen.emissive = new GFX.Color(0x3a8a5a);
     screen.emissiveIntensity = 0.5;
   }
   const deskH = h * 0.75;
   box(g, body, w, deskH, d * 0.8, 0, deskH / 2, -d * 0.1);
-  const panel = new THREE.Mesh(new THREE.BoxGeometry(w * 0.96, 0.04, d * 0.5), dark);
+  const panel = new GFX.Mesh(new GFX.BoxGeometry(w * 0.96, 0.04, d * 0.5), dark);
   panel.position.set(0, deskH + 0.08, d * 0.02);
   panel.rotation.x = -0.35;
   g.add(panel);
@@ -1370,7 +1370,7 @@ function helmConsole(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 船員用の二段寝台。鋼製フレーム・上下段のマットレス・転落防止柵・はしご。 */
-function shipBunk(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function shipBunk(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const frame = mat('metal', 0x8a949c);
   const linen = mat('linen', 0xd8dcd4);
@@ -1387,7 +1387,7 @@ function shipBunk(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 救命いかだのコンテナ架台。白い樽型筐体を鋼製の架台に載せる。 */
-function lifeRaftBox(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function lifeRaftBox(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const cradle = mat('metal', 0x5a6670);
   const shell = mat('plaster', 0xeceae4);
@@ -1401,7 +1401,7 @@ function lifeRaftBox(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 車両止めボラード。鋼製円柱に控えめな反射帯。 */
-function bollard(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function bollard(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const r = Math.min(w, d) * 0.42;
   const body = mat('metal', 0x5c646c);
@@ -1414,7 +1414,7 @@ function bollard(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 銀行外壁の ATM キオスク。暗色金属筐体に画面と操作棚。 */
-function atmKiosk(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function atmKiosk(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const body = mat('metal', 0x485464);
   const trim = mat('metal', 0x7c8692);
@@ -1428,7 +1428,7 @@ function atmKiosk(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** クラブハウス前のバレーパーキング台。木目筐体に真鍮の天板枠。 */
-function valetStand(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function valetStand(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const wood = mat('wood', 0x7a5034);
   const brass = mat('metal', 0xb89852);
@@ -1440,16 +1440,16 @@ function valetStand(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 屋外の案内看板（A 型スタンド）。 */
-function signBoard(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function signBoard(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const frame = mat('wood', 0x62503e);
   const face = mat('plaster', 0xc8c2b4);
   const panel = (zSign: number): void => {
-    const p = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, h * 0.86, 0.03), frame);
+    const p = new GFX.Mesh(new GFX.BoxGeometry(w * 0.9, h * 0.86, 0.03), frame);
     p.position.set(0, h * 0.46, zSign * d * 0.22);
     p.rotation.x = zSign * -0.18;
     g.add(p);
-    const f = new THREE.Mesh(new THREE.BoxGeometry(w * 0.76, h * 0.66, 0.015), face);
+    const f = new GFX.Mesh(new GFX.BoxGeometry(w * 0.76, h * 0.66, 0.015), face);
     f.position.set(0, h * 0.5, zSign * (d * 0.22 + 0.022));
     f.rotation.x = zSign * -0.18;
     g.add(f);
@@ -1459,7 +1459,7 @@ function signBoard(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 屋外の非常用発電機ユニット。金属筐体・排気管・吸気ルーバー。 */
-function generatorUnit(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function generatorUnit(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const body = mat('metal', 0x6c747a);
   const base = mat('metal', 0x3e444a);
@@ -1474,7 +1474,7 @@ function generatorUnit(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** 大使館正面の掲揚ポール。細い金属柱と落ち着いた布地の旗。 */
-function flagpole(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function flagpole(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const plinth = mat('concrete', 0x8a8880);
   const pole = mat('metal', 0xb8bcc0);
@@ -1488,7 +1488,7 @@ function flagpole(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** モーテル外壁の製氷機。金属筐体と取り出し口凹み。 */
-function iceMachine(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function iceMachine(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const body = mat('metal', 0xc4c8cc);
   const trim = mat('metal', 0x5c6670);
@@ -1500,7 +1500,7 @@ function iceMachine(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** ステージ用のマイクスタンド。円形ベース・細支柱・マイクヘッド。 */
-function micStand(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function micStand(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const base = mat('metal', 0x2e3238);
   const pole = mat('metal', 0x8c929a);
@@ -1513,7 +1513,7 @@ function micStand(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
 }
 
 /** ステージ用の PA スピーカー。暗色キャビネット・グリル・ウーファー/ツイーター。 */
-function speaker(g: THREE.Group, def: BoxDef, mat: SceneMat): void {
+function speaker(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const cab = mat('wood', 0x2c2e32);
   const grille = mat('metal', 0x464a50);
@@ -1551,11 +1551,11 @@ const BUILDERS: Record<string, Builder> = {
 };
 
 /** 小道具メッシュ。未知の prop は null（呼び出し側が箱のまま描く）。原点は足元中心。 */
-export function buildScenery(def: BoxDef, mat: SceneMat): THREE.Group | null {
+export function buildScenery(def: BoxDef, mat: SceneMat): GFX.Group | null {
   const kind = def.prop;
   const build = kind ? BUILDERS[kind] : undefined;
   if (!build) return null;
-  const g = new THREE.Group();
+  const g = new GFX.Group();
   g.name = `prop:${kind}`;
   build(g, def, mat);
   g.position.set(def.x, def.y ?? 0, def.z);

@@ -93,7 +93,7 @@ function showTitle(): void {
   const shared = acquireSharedRenderer(document.body);
   title = new TitleScreen(document.body, {
     renderer: shared.renderer,
-    envTex: shared.envTex,
+    environment: shared.environment,
     audio: acquireSharedAudio(),
     loadStages: ensureStages,
     initialMode: currentMode,

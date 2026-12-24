@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../../gfx';
 import { blockedAtFiltered } from '../../ai/shared/SquadRoute';
 import { CivilianState } from '../../core/events';
 import type { GameEventBus } from '../../core/events';
@@ -67,7 +67,7 @@ export class HostageGrab {
   private shownResist = -1;
   private readonly unsubShot: () => void;
   private readonly unsubLocale: () => void;
-  private readonly eye = new THREE.Vector3();
+  private readonly eye = new GFX.Vector3();
   private readonly unreg: () => void;
 
   constructor(

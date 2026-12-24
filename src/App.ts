@@ -1,6 +1,7 @@
-import * as THREE from 'three';
+import * as GFX from './gfx';
 import { AdaptiveResolution } from './core/AdaptiveResolution';
-import { PostFX } from './core/PostFX';
+import { PostFX } from './gfx/babylon/PostFX';
+import type { BabylonRenderer } from './gfx/babylon/BabylonRenderer';
 import { GameLoop } from './core/GameLoop';
 import { InputManager } from './core/InputManager';
 import { disposeObject } from './core/dispose';
@@ -106,7 +107,7 @@ const CIVILIAN_DOT_MIN_ALPHA = 0.45;
 
 /** 1 回の起動で生成した全リソースをまとめて破棄できるアプリ。リトライ = destroy → 再 create。 */
 export class App {
-  private readonly renderer: THREE.WebGLRenderer;
+  private readonly renderer: BabylonRenderer;
   private readonly resolution: AdaptiveResolution;
   private readonly postfx: PostFX;
   private lastDpr = window.devicePixelRatio || 1;
@@ -114,17 +115,17 @@ export class App {
   private lastFortifyChildren = 0;
   private lastSquadChildren = 0;
   private lastReloadP = -1;
-  private readonly replyProjScratch = new THREE.Vector3();
-  private readonly replyEyeScratch = new THREE.Vector3();
-  private readonly minimapEyeScratch = new THREE.Vector3();
-  private readonly camDirScratch = new THREE.Vector3();
+  private readonly replyProjScratch = new GFX.Vector3();
+  private readonly replyEyeScratch = new GFX.Vector3();
+  private readonly minimapEyeScratch = new GFX.Vector3();
+  private readonly camDirScratch = new GFX.Vector3();
   private readonly enemySightings = new Map<
     string,
     { x: number; y: number; z: number; t: number; kind: 'threat' | 'civilian' | 'unarmed' }
   >();
-  private readonly scene = new THREE.Scene();
-  private readonly equipmentScene = new THREE.Scene();
-  private readonly camera: THREE.PerspectiveCamera;
+  private readonly scene = new GFX.Scene();
+  private readonly equipmentScene = new GFX.Scene();
+  private readonly camera: GFX.PerspectiveCamera;
   private readonly input: InputManager;
   private readonly loop: GameLoop;
   private readonly world: WorldBuilder;
@@ -176,7 +177,7 @@ export class App {
   private readonly suspectReserveMagazines?: number;
   private readonly resultScreen: ResultScreen;
   private readonly textures: TextureLibrary;
-  private readonly envTex: THREE.Texture;
+  private readonly environment: GFX.Environment;
   private readonly viewModel: ViewModel;
   private readonly squad: SquadSystem | null = null;
   /** オプティワンド（SWAT モードのみ）。偵察情報は隊と共有する */
@@ -220,9 +221,9 @@ export class App {
   /** 暗視装置（SWAT モードのみ。最初は旧世代 Gen1 の緑、UNLOCK_ROADMAP の gadget:nvg で Gen3 白色蛍光へ） */
   private nightVision: NightVision | null = null;
   private readonly nvgCfg: NightVisionConfig;
-  private readonly equipLights: { light: THREE.Light; color: number; intensity: number }[] = [];
+  private readonly equipLights: { light: GFX.Light; color: number; intensity: number }[] = [];
   /** 通電時の霧色（停電時に暗くし、復旧時に戻す） */
-  private readonly baseFogColor: THREE.Color;
+  private readonly baseFogColor: GFX.Color;
   /** SWAT モード: 突入と同時に停電させる（交渉の突入プラン） */
   private breachBlackout = false;
   /** 交渉の結果（どちらのモードでも同じ形。startMission で applyNegotiationOutcome がワールドへ反映） */
@@ -315,34 +316,30 @@ export class App {
     const quality = getQualityProfile();
     const shared = acquireSharedRenderer(container);
     this.renderer = shared.renderer;
-    this.envTex = shared.envTex;
+    this.environment = shared.environment;
     this.resolution = new AdaptiveResolution(this.renderer, initialSettings.aoEnabled, quality);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.autoClear = true;
-    this.renderer.shadowMap.enabled = initialSettings.shadowsEnabled;
+    this.renderer.shadowsEnabled = initialSettings.shadowsEnabled;
 
-    this.camera = new THREE.PerspectiveCamera(initialSettings.fov, window.innerWidth / window.innerHeight, 0.1, 160);
+    this.camera = new GFX.PerspectiveCamera(initialSettings.fov, window.innerWidth / window.innerHeight, 0.1, 160);
     // モチーフがあれば空・霧・露出を施設ごとに変える。未設定は従来の夕暮れ。
     const motif = map.motif ? motifById(map.motif) : null;
     const visual = motif?.id === 'residence' ? null : motif;
     const atm = visual?.atmosphere;
-    this.scene.background = new THREE.Color(atm?.background ?? 0x3a4656);
-    this.baseFogColor = new THREE.Color(atm?.fog ?? 0x3a4656);
-    this.scene.fog = new THREE.Fog(this.baseFogColor.clone(), atm?.fogNear ?? 30, atm?.fogFar ?? 100);
+    this.scene.background = new GFX.Color(atm?.background ?? 0x3a4656);
+    this.baseFogColor = new GFX.Color(atm?.fog ?? 0x3a4656);
+    this.scene.fog = new GFX.Fog(this.baseFogColor.clone(), atm?.fogNear ?? 30, atm?.fogFar ?? 100);
     this.renderer.toneMappingExposure = atm?.exposure ?? 1.15;
     this.textures = acquireSharedTextures(() => new TextureLibrary());
     this.textures.bindPalette(visual ? visual.palette : null);
     this.world = new WorldBuilder(map, this.textures, quality);
     this.world.addSiegePerimeter();
     this.scene.add(this.world.root);
-    this.scene.environment = this.envTex;
+    this.scene.environment = this.environment;
     this.scene.environmentIntensity = 0.35;
     this.postfx = new PostFX(this.renderer, this.scene, this.camera, quality.msaaSamples);
     this.postfx.setAO(this.resolution.aoActive);
-    this.resolution.onChange = (r, aoAllowed) => {
-      this.postfx.setPixelRatio(r);
-      this.postfx.setAO(aoAllowed);
-    };
+    this.resolution.onChange = (_ratio, aoAllowed) => this.postfx.setAO(aoAllowed);
 
     this.input = new InputManager(this.renderer.domElement);
     this.input.allowAutoPointerLock = false;
@@ -553,13 +550,13 @@ export class App {
     });
     this.equipmentScene.add(
       this.viewModel.root,
-      new THREE.HemisphereLight(0xfff0dc, 0x5a6270, 3.0),
+      new GFX.HemisphereLight(0xfff0dc, 0x5a6270, 3.0),
     );
-    const equipmentLight = new THREE.DirectionalLight(0xfff1d6, 2.6);
+    const equipmentLight = new GFX.DirectionalLight(0xfff1d6, 2.6);
     equipmentLight.position.set(-1, 2, 1);
     this.equipmentScene.add(equipmentLight);
     for (const c of this.equipmentScene.children) {
-      const l = c as THREE.Light;
+      const l = c as GFX.Light;
       if (l.isLight) this.equipLights.push({ light: l, color: l.color.getHex(), intensity: l.intensity });
     }
     if (!suspect) {
@@ -1102,10 +1099,8 @@ export class App {
         this.invalidateStaticFrame();
       }
       if (s.shadowsEnabled !== prev.shadowsEnabled) {
-        this.renderer.shadowMap.enabled = s.shadowsEnabled;
-        this.renderer.shadowMap.needsUpdate = true;
+        this.renderer.shadowsEnabled = s.shadowsEnabled;
         this.world.markSunShadowDirty();
-        this.markMaterialsShadowUpdate();
         this.resolution.reset(undefined, s.aoEnabled);
         this.invalidateStaticFrame();
       }
@@ -1609,9 +1604,9 @@ export class App {
   }
 
   /** 不透明メッシュに影の投影/受けを設定する（noShadow 指定メッシュは投影せず受けのみ）。 */
-  private applyShadowFlags(root: THREE.Object3D = this.scene): void {
+  private applyShadowFlags(root: GFX.Object3D = this.scene): void {
     root.traverse((o) => {
-      const m = o as THREE.Mesh;
+      const m = o as GFX.Mesh;
       if (!m.isMesh || m.userData.shadowSet) return;
       if (m.userData.noShadow) {
         m.castShadow = false;
@@ -1621,23 +1616,9 @@ export class App {
       }
       m.userData.shadowSet = true;
       const mats = Array.isArray(m.material) ? m.material : [m.material];
-      const opaque = mats.every((x) => !x.transparent && !(x instanceof THREE.MeshBasicMaterial));
+      const opaque = mats.every((x) => !x.transparent && !(x instanceof GFX.MeshBasicMaterial));
       m.receiveShadow = opaque;
       m.castShadow = opaque;
-    });
-  }
-
-  /** 影設定の途中切替時に USE_SHADOWMAP のシェーダ再選択を強制する。 */
-  private markMaterialsShadowUpdate(): void {
-    this.scene.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (!m.isMesh || !m.material) return;
-      const mats = Array.isArray(m.material) ? m.material : [m.material];
-      for (const mat of mats) {
-        if (mat && !(mat instanceof THREE.MeshBasicMaterial)) {
-          mat.needsUpdate = true;
-        }
-      }
     });
   }
 
@@ -1654,18 +1635,13 @@ export class App {
       this.staticFrameRendered = false;
     }
     const inWorld = playing || this.phase === 'paused';
-    this.renderer.autoClear = true;
-    if (this.renderer.shadowMap.enabled) {
-      this.renderer.shadowMap.needsUpdate = true;
+    if (!inWorld) {
+      this.renderer.render(this.scene, this.camera);
+      return;
     }
-    if (inWorld) this.postfx.render();
-    else this.renderer.render(this.scene, this.camera);
-    if (inWorld) {
-      this.renderer.autoClear = false;
-      this.renderer.clearDepth();
-      this.renderer.render(this.equipmentScene, this.viewModel.camera);
-      this.optiwand?.render(this.renderer, this.scene);
-    }
+    this.postfx.render();
+    this.renderer.render(this.equipmentScene, this.viewModel.camera, { overlay: true });
+    this.optiwand?.render(this.renderer, this.scene);
   }
 
   /**
@@ -1867,7 +1843,7 @@ export class App {
     const playing = this.phase === 'playing';
     this.world.setPower(c.on, !playing);
     this.scene.environmentIntensity = c.on ? 0.35 : 0.008;
-    if (this.scene.fog instanceof THREE.Fog) {
+    if (this.scene.fog instanceof GFX.Fog) {
       this.scene.fog.color.copy(this.baseFogColor);
       if (!c.on) this.scene.fog.color.multiplyScalar(0.12);
     }
@@ -2432,7 +2408,6 @@ export class App {
     this.camera.updateProjectionMatrix();
     this.viewModel.resize(this.camera.aspect);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.postfx.setSize(window.innerWidth, window.innerHeight);
     this.invalidateStaticFrame();
   };
 
@@ -2450,10 +2425,10 @@ export class App {
       phase: this.phase,
       swat: this.swatTeam?.hunters.map((h) => ({ id: h.id, state: h.state, hp: h.hp, x: h.body.px, z: h.body.pz, y: h.body.footY })),
       memory: {
-        geometries: this.renderer.info.memory.geometries,
-        textures: this.renderer.info.memory.textures,
+        geometries: this.renderer.stats.geometries,
+        textures: this.renderer.stats.textures,
       },
-      programs: this.renderer.info.programs?.length ?? 0,
+      programs: this.renderer.stats.programs,
     };
   }
 
@@ -2518,8 +2493,8 @@ export class App {
     disposeObject(this.equipmentScene);
     disposeObject(this.scene);
     this.postfx.dispose();
-    this.renderer.setRenderTarget(null);
-    this.renderer.autoClear = true;
+    this.renderer.releaseScene(this.scene);
+    this.renderer.releaseScene(this.equipmentScene);
   }
 }
 

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { onHit, isAllyHeadHit } from '../../src/modes/swat_mode/squad/squadCombat';
 import type { AllyUnit, SquadContext } from '../../src/modes/swat_mode/squad/squadTypes';
 import {
@@ -35,7 +35,7 @@ function makePlayer(woundsEnabled = true) {
     wasPressed: () => false,
   } as unknown as InputManager;
   const map = { playerSpawn: { x: 0, y: 0, z: 0, yaw: 0 } } as unknown as MapData;
-  const p = new PlayerController(new THREE.PerspectiveCamera(), input, [], playerCfg, bus, map);
+  const p = new PlayerController(new GFX.PerspectiveCamera(), input, [], playerCfg, bus, map);
   p.woundsEnabled = woundsEnabled;
   return { p, bus, events };
 }

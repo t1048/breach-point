@@ -405,10 +405,10 @@ describe('Tier 3 — Cross-Feature Pairwise Combinations (F1–F13)', () => {
         startAssault: true,
       }),
     );
-    const countLights = (root: import('three').Object3D): number => {
+    const countLights = (root: import('../../src/gfx').Object3D): number => {
       let n = 0;
       root.traverse((o) => {
-        if ((o as import('three').Light).isLight) n++;
+        if ((o as import('../../src/gfx').Light).isLight) n++;
       });
       return n;
     };
@@ -423,9 +423,9 @@ describe('Tier 3 — Cross-Feature Pairwise Combinations (F1–F13)', () => {
     }
     let additiveBeams = 0;
     h.team.root.traverse((o) => {
-      const mesh = o as import('three').Mesh;
+      const mesh = o as import('../../src/gfx').Mesh;
       if (!mesh.isMesh) return;
-      const mat = mesh.material as import('three').MeshBasicMaterial;
+      const mat = mesh.material as import('../../src/gfx').MeshBasicMaterial;
       if (mat && mat.isMeshBasicMaterial && mat.depthWrite === false) additiveBeams++;
     });
     expect(additiveBeams).toBeGreaterThanOrEqual(1);

@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { describe, expect, it } from 'vitest';
 import {
   BASE_SHIELD_COMBAT,
@@ -276,17 +276,17 @@ describe('TacticalOptics zero-dynamic-light invariant & behavior', () => {
   it('contains zero dynamic lights and uses additive MeshBasicMaterial with depthWrite=false', () => {
     const optics = new TacticalOptics();
     let lightCount = 0;
-    const meshes: THREE.Mesh[] = [];
+    const meshes: GFX.Mesh[] = [];
     optics.group.traverse((obj) => {
-      if ((obj as THREE.Light).isLight) lightCount++;
-      if ((obj as THREE.Mesh).isMesh) meshes.push(obj as THREE.Mesh);
+      if ((obj as GFX.Light).isLight) lightCount++;
+      if ((obj as GFX.Mesh).isMesh) meshes.push(obj as GFX.Mesh);
     });
     expect(lightCount).toBe(0);
     expect(meshes).toHaveLength(3);
     for (const mesh of meshes) {
-      expect(mesh.material).toBeInstanceOf(THREE.MeshBasicMaterial);
-      const mat = mesh.material as THREE.MeshBasicMaterial;
-      expect(mat.blending).toBe(THREE.AdditiveBlending);
+      expect(mesh.material).toBeInstanceOf(GFX.MeshBasicMaterial);
+      const mat = mesh.material as GFX.MeshBasicMaterial;
+      expect(mat.blending).toBe(GFX.AdditiveBlending);
       expect(mat.depthWrite).toBe(false);
       expect(mat.transparent).toBe(true);
     }
@@ -295,7 +295,7 @@ describe('TacticalOptics zero-dynamic-light invariant & behavior', () => {
 
   it('IR laser lives on its own layer: invisible to the naked eye, visible only through worn Gen3 NVG', () => {
     const optics = new TacticalOptics();
-    const eye = new THREE.Camera();
+    const eye = new GFX.Camera();
     for (const m of [optics.laserMesh, optics.dotMesh, optics.coneMesh]) {
       expect(m.layers.isEnabled(IR_LASER_LAYER)).toBe(true);
       expect(m.layers.test(eye.layers)).toBe(false);
@@ -310,7 +310,7 @@ describe('TacticalOptics zero-dynamic-light invariant & behavior', () => {
   });
 
   it('updates laser and impact dot on open space vs wall hit, keeps the flashlight cone hidden, and hides/disposes cleanly', () => {
-    const parent = new THREE.Group();
+    const parent = new GFX.Group();
     const optics = new TacticalOptics();
     parent.add(optics.group);
     expect(optics.group.visible).toBe(false);
@@ -327,7 +327,7 @@ describe('TacticalOptics zero-dynamic-light invariant & behavior', () => {
     // Wall at z = -5: laser clipped to 5m, impact dot visible near z = -4.985
     const wall: Collider = {
       kind: 'wall',
-      aabb: new THREE.Box3(new THREE.Vector3(-4, 0, -5.2), new THREE.Vector3(4, 3, -5.0)),
+      aabb: new GFX.Box3(new GFX.Vector3(-4, 0, -5.2), new GFX.Vector3(4, 3, -5.0)),
     };
     optics.update({ x: 0, y: 1.4, z: 0 }, { x: 0, y: 0, z: -1 }, [wall]);
     expect(optics.laserMesh.scale.z).toBeCloseTo(5.0, 2);

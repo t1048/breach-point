@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../../../gfx';
 import { SuspectState } from '../../../core/events';
 import { t } from '../../../core/i18n';
 import { DEFAULT_ENTRY_CONTACT } from '../../../core/DataLoader';
@@ -25,7 +25,7 @@ import { approachSign } from './squadMovement';
 import type { AllyUnit, DoorCheckMethod, EntryPortal, SquadContext } from './squadTypes';
 
 const DEG2RAD = Math.PI / 180;
-const eyeTmp = new THREE.Vector3();
+const eyeTmp = new GFX.Vector3();
 
 /** プレイヤーから見てドアの向こう側の部屋。 */
 export function roomBehindDoor(ctx: SquadContext, door: Door): RoomDef | null {
@@ -86,7 +86,7 @@ export function roomContaining(rooms: readonly RoomDef[], x: number, y: number, 
   return null;
 }
 
-const sightEye = new THREE.Vector3();
+const sightEye = new GFX.Vector3();
 const sightChest: Vec3 = { x: 0, y: 0, z: 0 };
 
 /**

@@ -202,9 +202,9 @@ describe('Tier 2 — M3 Boundary & Corner Cases (F10–F13)', () => {
       expect(typeof idx.raycastColliders).toBe('function');
       let visibleBeams = 0;
       h.team.root.traverse((obj) => {
-        const m = obj as import('three').Mesh;
+        const m = obj as import('../../src/gfx').Mesh;
         if (!m.isMesh) return;
-        const mat = m.material as import('three').MeshBasicMaterial;
+        const mat = m.material as import('../../src/gfx').MeshBasicMaterial;
         if (mat && mat.isMeshBasicMaterial && mat.depthWrite === false && m.visible) visibleBeams++;
       });
       expect(visibleBeams).toBe(0);

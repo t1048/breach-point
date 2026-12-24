@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { createGameEventBus } from '../../src/core/events';
 import { AudioEngine, pickEnglishVoice, radioVoiceProfile } from '../../src/core/Audio';
 import { AudioBridge, type AudioBridgeSink } from '../../src/core/AudioBridge';
@@ -94,7 +94,7 @@ describe('F12 — Tactical Radio Chatter & Stack/C2/Gas Audio', () => {
     const bridge = new AudioBridge(
       bus,
       sink,
-      { getEyePosition: (out = new THREE.Vector3()) => out.set(0, 1.6, 0) },
+      { getEyePosition: (out = new GFX.Vector3()) => out.set(0, 1.6, 0) },
       [],
     );
 
@@ -125,7 +125,7 @@ describe('F12 — Tactical Radio Chatter & Stack/C2/Gas Audio', () => {
     const footsteps: { pos: { x: number; y: number; z: number }; heavy: boolean }[] = [];
     bus.on('swatFootstep', (e) => footsteps.push(e));
 
-    const playerPos = new THREE.Vector3(30, 0, 30);
+    const playerPos = new GFX.Vector3(30, 0, 30);
     const deps: SwatTeamDeps = {
       spawns: [{ x: 0, y: 0, z: 5 }],
       count: 2,
@@ -134,7 +134,7 @@ describe('F12 — Tactical Radio Chatter & Stack/C2/Gas Audio', () => {
         isCrouching: false,
         yawRad: 0,
         position: playerPos,
-        getEyePosition: (out = new THREE.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
+        getEyePosition: (out = new GFX.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
         takeDamage: () => 100,
       },
       colliders: [{ kind: 'floor', aabb: { min: { x: -40, y: -0.1, z: -40 }, max: { x: 40, y: 0, z: 40 } } }],
@@ -186,7 +186,7 @@ describe('F12 — Tactical Radio Chatter & Stack/C2/Gas Audio', () => {
       { kind: 'floor', aabb: { min: { x: -30, y: -0.1, z: -30 }, max: { x: 30, y: 0, z: 30 } } },
     ];
     const rooms: RoomDef[] = [{ id: 'r1', name: 'リビング', x: 0, z: 0, width: 10, depth: 10, floorY: 0 }];
-    const playerPos = new THREE.Vector3(50, 0, 50);
+    const playerPos = new GFX.Vector3(50, 0, 50);
 
     const team = new SwatTeam({
       spawns: [{ x: 0, y: 0, z: 10 }],
@@ -196,7 +196,7 @@ describe('F12 — Tactical Radio Chatter & Stack/C2/Gas Audio', () => {
         isCrouching: false,
         yawRad: 0,
         position: playerPos,
-        getEyePosition: (out = new THREE.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
+        getEyePosition: (out = new GFX.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
         takeDamage: () => 100,
       },
       colliders,

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { ScoutIntel } from '../../src/modes/swat_mode/ScoutIntel';
 import { pickQuickOrder, quickOrderInfo, recommendEntry } from '../../src/modes/swat_mode/squad/squadOrders';
 import type { AllyUnit, SquadContext } from '../../src/modes/swat_mode/squad/squadTypes';
@@ -78,8 +78,8 @@ function makeCtx(opts: {
     gasLeft: opts.gas ?? 1,
     allies: [makeAlly(door, opts.stacked ?? false, opts.allyExtra)],
     player: {
-      position: new THREE.Vector3(0, 0, 0),
-      getEyePosition: (out = new THREE.Vector3()) => out.set(0, 1.6, 0),
+      position: new GFX.Vector3(0, 0, 0),
+      getEyePosition: (out = new GFX.Vector3()) => out.set(0, 1.6, 0),
     },
   } as unknown as SquadContext;
   const orderCtx: OrderContext = {

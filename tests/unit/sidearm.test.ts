@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { validateWeapons } from '../../src/core/DataLoader';
 import { createGameEventBus } from '../../src/core/events';
 import type { InputManager } from '../../src/core/InputManager';
@@ -13,7 +13,7 @@ const defs = validateWeapons(JSON.parse(readFileSync(resolve(__dirname, '../../p
 const byId = (id: string) => defs.find((w) => w.id === id)!;
 
 function makePlayer() {
-  const position = new THREE.Vector3();
+  const position = new GFX.Vector3();
   return {
     position,
     alive: true,
@@ -21,7 +21,7 @@ function makePlayer() {
     yawRad: 0,
     pitchRad: 0,
     speedMultiplier: 1,
-    getEyePosition: (out = new THREE.Vector3()) => out.set(position.x, 1.6, position.z),
+    getEyePosition: (out = new GFX.Vector3()) => out.set(position.x, 1.6, position.z),
     addViewKick: vi.fn(),
   };
 }

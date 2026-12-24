@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../../gfx';
 import type { GameEventBus } from '../../core/events';
 import { SuspectState } from '../../core/events';
 import { disposeObject } from '../../core/dispose';
@@ -27,7 +27,7 @@ const CIVILIAN_GAS_SEC = 1.0;
 
 /** CS ガス濃度サンプリングの軽量構造型（TearGas が構造的に満たす） */
 export interface GasField {
-  exposureAt(pos: THREE.Vector3): number;
+  exposureAt(pos: GFX.Vector3): number;
 }
 
 export interface SquadCoordinator {
@@ -50,7 +50,7 @@ export interface PlayerCombatReceiver extends PerceptionTarget, CombatTarget {
  * warningCall を購読し、距離・視野角・視線(LOS)を満たす対象に警告を適用。entityHit でダメージ適用。
  */
 export class SwatModeEntities {
-  readonly root = new THREE.Group();
+  readonly root = new GFX.Group();
   readonly suspects = new Map<string, EnemySuspect>();
   readonly civilians = new Map<string, SwatModeCivilian>();
   private readonly unsubs: (() => void)[] = [];
@@ -69,7 +69,7 @@ export class SwatModeEntities {
   private standoff: StandoffView | null = null;
   /** 民間人ごとの CS ガス曝露の累積（秒）。一定を超えると行動不能 + 減点 */
   private readonly civilianGasSec = new Map<string, number>();
-  private readonly gasProbe = new THREE.Vector3();
+  private readonly gasProbe = new GFX.Vector3();
   private readonly chestTmp: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly recentGasClouds: { pos: Vec3; radius: number; remainingSec: number }[] = [];
   private readonly suspectTargets = new Map<string, AllyTarget>();
@@ -128,7 +128,7 @@ export class SwatModeEntities {
         );
         this.suspects.set(s.id, s);
         const b = s.body;
-        const eyeScratch = new THREE.Vector3();
+        const eyeScratch = new GFX.Vector3();
         const chestScratch: Vec3 = { x: 0, y: 0, z: 0 };
         const aabbScratch: AABB = { min: { x: 0, y: 0, z: 0 }, max: { x: 0, y: 0, z: 0 } };
         this.suspectTargets.set(s.id, {

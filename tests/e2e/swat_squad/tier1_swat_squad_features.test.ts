@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../../src/gfx';
 import { SuspectState } from '../../../src/core/events';
 import type { AllyDef, EntityDef, Vec3 } from '../../../src/core/types';
 import { hasLineOfSight } from '../../../src/weapons/Flashbang';
@@ -855,7 +855,7 @@ describe('Tier 1 — SWAT-Mode Squad Feature Coverage (F1–F14)', () => {
     it('F12.1: TacticalOptics.ts module exists and renders laser/dot/cone with zero dynamic lights', async () => {
       const mod = await loadTacticalOpticsModule();
       expect(mod?.TacticalOptics, 'M1 src/ai/shared/TacticalOptics.ts is required').toBeDefined();
-      const scene = new THREE.Scene();
+      const scene = new GFX.Scene();
       const optics = new mod!.TacticalOptics!(scene);
       optics.update({ x: 0, y: 1.4, z: 0 }, { x: 0, y: 0, z: -1 }, [], true);
 

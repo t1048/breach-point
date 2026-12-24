@@ -1,7 +1,7 @@
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { describe, expect, it, vi } from 'vitest';
 import { SuspectState } from '../../src/core/events';
-import type { PostFX } from '../../src/core/PostFX';
+import type { PostFX } from '../../src/gfx/babylon/PostFX';
 import type { EnemySuspect } from '../../src/modes/swat_mode/EnemySuspect';
 import { GAIN_AUTOGATE, GAIN_DARK, NightVision } from '../../src/player/NightVision';
 import { FlashlightSystem } from '../../src/world/Flashlights';
@@ -19,7 +19,7 @@ function wallCollider(minX: number, maxX: number, minZ: number, maxZ: number, ma
 }
 
 function makeSuspect(id: string, x: number, z: number, yawRad = 0): EnemySuspect {
-  const group = new THREE.Group();
+  const group = new GFX.Group();
   group.position.set(x, 0, z);
   group.rotation.y = yawRad;
   group.updateMatrixWorld(true);
@@ -44,14 +44,14 @@ describe('停電時のライティング設定', () => {
   });
 
   it('RoomLightPool は停電時に屋内スポットを外し、影付きスロット 0 を屋外照明へ割り当てる', () => {
-    const parent = new THREE.Group();
+    const parent = new GFX.Group();
     const spots: LightSpot[] = [
       { x: 0, y: 2.6, z: 0, color: 0xffe6c4, intensity: 10, distance: 12, decay: 1.7 },
       { x: 6, y: 4.8, z: 0, color: 0xc8d8f0, intensity: 4.5, distance: 10, decay: 1.4, outdoor: true },
     ];
     const pool = new RoomLightPool(spots, parent);
     pool.snap({ x: 0, y: 1.6, z: 0 });
-    const shadowLight = parent.children[0] as THREE.PointLight;
+    const shadowLight = parent.children[0] as GFX.PointLight;
     expect(shadowLight.castShadow).toBe(true);
     // 通電時は最寄りの屋内照明 (x=0) が影付きスロット 0 に入る
     expect(shadowLight.position.x).toBeCloseTo(0);
@@ -66,8 +66,8 @@ describe('停電時のライティング設定', () => {
 
 describe('FlashlightSystem: 壁貫通防止とシャドウマップ', () => {
   it('壁が正面にあると光芒コーンが壁手前でクリップされ、SpotLight は影付き・点灯時のみ更新される', () => {
-    const scene = new THREE.Scene();
-    const cam = new THREE.PerspectiveCamera(75, 16 / 9, 0.1, 100);
+    const scene = new GFX.Scene();
+    const cam = new GFX.PerspectiveCamera(75, 16 / 9, 0.1, 100);
     cam.position.set(0, 1.6, 5);
     cam.lookAt(0, 1.6, 0);
     cam.updateMatrixWorld(true);
@@ -86,8 +86,8 @@ describe('FlashlightSystem: 壁貫通防止とシャドウマップ', () => {
       playerLight: true,
     });
 
-    const poolSpots = scene.children.filter((o): o is THREE.SpotLight => o instanceof THREE.SpotLight && o.name === 'flashlight-pool');
-    const playerSpot = scene.children.find((o): o is THREE.SpotLight => o instanceof THREE.SpotLight && o.name === 'player-flashlight')!;
+    const poolSpots = scene.children.filter((o): o is GFX.SpotLight => o instanceof GFX.SpotLight && o.name === 'flashlight-pool');
+    const playerSpot = scene.children.find((o): o is GFX.SpotLight => o instanceof GFX.SpotLight && o.name === 'player-flashlight')!;
     expect(poolSpots.length).toBeGreaterThan(0);
     expect(poolSpots[0]!.castShadow).toBe(true);
     expect(poolSpots[0]!.shadow.autoUpdate).toBe(false);
@@ -113,7 +113,7 @@ describe('FlashlightSystem: 壁貫通防止とシャドウマップ', () => {
     const holder = suspect.body.group.children[0]!;
     // 光芒メッシュは持たない（壁を貫通して見えるため）。レンズの発光球のみ
     expect(holder.children.length).toBe(1);
-    expect((holder.children[0] as THREE.Mesh).visible).toBe(true);
+    expect((holder.children[0] as GFX.Mesh).visible).toBe(true);
     expect(poolSpots[0]!.intensity).toBeGreaterThan(0);
     expect(poolSpots[0]!.shadow.needsUpdate).toBe(true);
     expect(poolSpots[0]!.distance).toBeLessThan(3.0);
@@ -132,8 +132,8 @@ describe('FlashlightSystem: 壁貫通防止とシャドウマップ', () => {
   });
 
   it('レンズ自体が壁にめり込む距離ではレンズも照射も止まる', () => {
-    const scene = new THREE.Scene();
-    const cam = new THREE.PerspectiveCamera(75, 16 / 9, 0.1, 100);
+    const scene = new GFX.Scene();
+    const cam = new GFX.PerspectiveCamera(75, 16 / 9, 0.1, 100);
     const suspect = makeSuspect('s1', 0, 0, 0);
     scene.add(suspect.body.group);
     // 胸 (z=0) とレンズ (z=-0.42) の間にある壁
@@ -151,7 +151,7 @@ describe('FlashlightSystem: 壁貫通防止とシャドウマップ', () => {
     fl.update(2.0);
 
     const holder = suspect.body.group.children[0]!;
-    const lens = holder.children[0] as THREE.Mesh;
+    const lens = holder.children[0] as GFX.Mesh;
     expect(lens.visible).toBe(false);
     expect(fl.glareInfo({ x: 0, y: 1.24, z: -3 }, { x: 0, y: 0, z: 1 }, cam).intensity).toBe(0);
 
@@ -159,8 +159,8 @@ describe('FlashlightSystem: 壁貫通防止とシャドウマップ', () => {
   });
 
   it('glareInfo は視線が通るときスクリーン UV と強度を返し、壁に遮られると 0 を返す', () => {
-    const scene = new THREE.Scene();
-    const cam = new THREE.PerspectiveCamera(75, 16 / 9, 0.1, 100);
+    const scene = new GFX.Scene();
+    const cam = new GFX.PerspectiveCamera(75, 16 / 9, 0.1, 100);
     cam.position.set(0, 1.24, -4);
     cam.lookAt(0, 1.24, 0);
     cam.updateMatrixWorld(true);
@@ -180,7 +180,7 @@ describe('FlashlightSystem: 壁貫通防止とシャドウマップ', () => {
     fl.adapted = true;
     fl.update(2.0);
 
-    const dir = cam.getWorldDirection(new THREE.Vector3());
+    const dir = cam.getWorldDirection(new GFX.Vector3());
     const info = fl.glareInfo({ x: 0, y: 1.24, z: -4 }, { x: dir.x, y: dir.y, z: dir.z }, cam);
     expect(info.intensity).toBeGreaterThan(0.5);
     expect(info.uvX).toBeGreaterThan(0.4);
@@ -217,8 +217,8 @@ describe('NightVision: 現代的オートゲートと局所ハロー', () => {
       const postfx = {
         setNightVision: (...args: number[]) => calls.push(args),
       } as unknown as PostFX;
-      const scene = new THREE.Scene();
-      const cam = new THREE.PerspectiveCamera(75, 16 / 9, 0.1, 100);
+      const scene = new GFX.Scene();
+      const cam = new GFX.PerspectiveCamera(75, 16 / 9, 0.1, 100);
       const host = { appendChild: vi.fn() } as unknown as HTMLElement;
 
       const nv = new NightVision({

@@ -1,5 +1,4 @@
-import * as THREE from 'three';
-import type { PostFX } from '../core/PostFX';
+import * as GFX from '../gfx';
 import type { GlareInfo } from '../world/Flashlights';
 import type { NvgGenConfig, NvgGeneration } from '../core/types';
 import { DEFAULT_NIGHT_VISION } from '../core/DataLoader';
@@ -36,13 +35,27 @@ export const GAIN_DARK = 14;
 export const GAIN_AUTOGATE = 4.0;
 export const GAIN_LIT = 1.3;
 
+/** 暗視の画面効果を掛ける先（実体は gfx/babylon/PostFX） */
+export interface NightVisionScreen {
+  setNightVision(
+    amount: number,
+    gain: number,
+    bloom: number,
+    time: number,
+    flare?: number,
+    glareUvX?: number,
+    glareUvY?: number,
+    opts?: { phosphor?: readonly [number, number, number]; grain?: number; whiteout?: number },
+  ): void;
+}
+
 export interface NightVisionOptions {
-  postfx: PostFX;
-  scene: THREE.Object3D;
-  camera: THREE.PerspectiveCamera;
+  postfx: NightVisionScreen;
+  scene: GFX.Object3D;
+  camera: GFX.PerspectiveCamera;
   host: HTMLElement;
   /** 一人称装備シーンのライト（装着中は蛍光色に寄せる） */
-  equipmentLights: { light: THREE.Light; color: number; intensity: number }[];
+  equipmentLights: { light: GFX.Light; color: number; intensity: number }[];
   /** 上げ下げの音 */
   click?: () => void;
   /** 上げ下げの音（on = 装着。指定時は click より優先） */
@@ -76,19 +89,19 @@ export class NightVision {
   private whiteout = 0;
   private gen: NvgGeneration;
   private cfg: NvgGenConfig;
-  private readonly ir: THREE.PointLight;
+  private readonly ir: GFX.PointLight;
   private readonly mask: HTMLCanvasElement;
   private maskW = 0;
   private maskH = 0;
-  private readonly fwd = new THREE.Vector3();
-  private readonly tint = new THREE.Color(0xcfe4ff);
-  private readonly tmpColor = new THREE.Color();
+  private readonly fwd = new GFX.Vector3();
+  private readonly tint = new GFX.Color(0xcfe4ff);
+  private readonly tmpColor = new GFX.Color();
 
   constructor(private readonly o: NightVisionOptions) {
     this.gen = o.generation ?? 'gen3';
     this.cfg = (o.config ?? DEFAULT_NIGHT_VISION)[this.gen];
     this.tint.setRGB(...this.cfg.phosphor);
-    this.ir = new THREE.PointLight(0xffffff, 0, 16, 1.7);
+    this.ir = new GFX.PointLight(0xffffff, 0, 16, 1.7);
     this.ir.name = 'nvg-ir';
     this.ir.visible = false;
     o.scene.add(this.ir);
@@ -226,7 +239,7 @@ export class NightVision {
     this.whiteout = stepWhiteout(this.whiteout, intensity, dt, cfg);
 
     const gateLevel = cfg.autoGate ? this.autoGate : 0;
-    const gain = dark ? THREE.MathUtils.lerp(cfg.gainDark, cfg.gainAutogate, gateLevel) : cfg.gainLit;
+    const gain = dark ? GFX.MathUtils.lerp(cfg.gainDark, cfg.gainAutogate, gateLevel) : cfg.gainLit;
     this.lastGain = gain;
     const active = this.amount > 0;
     this.o.postfx.setNightVision(

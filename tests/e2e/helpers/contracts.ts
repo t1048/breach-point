@@ -4,7 +4,7 @@
  * on real SUT instances without syntax/transform failures or SUT mocking.
  */
 
-import type * as THREE from 'three';
+import type * as GFX from '../../../src/gfx';
 import type { GameEventBus, GameEvents } from '../../../src/core/events';
 import type { Vec3 } from '../../../src/core/types';
 import type { Collider } from '../../../src/world/WorldBuilder';
@@ -99,7 +99,7 @@ export interface TearGasCloudInfo {
 }
 
 export interface TearGasInstance {
-  readonly root?: THREE.Group;
+  readonly root?: GFX.Group;
   throwFrom(origin: Vec3, velocity: Vec3, thrower: string, fuseSec?: number): void;
   update(dt: number): void;
   sampleDensity?(pos: Vec3): number;

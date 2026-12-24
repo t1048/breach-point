@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { createGameEventBus, SuspectState } from '../../src/core/events';
 import { DataError, SQUAD_ORDERS, validateSquad } from '../../src/core/DataLoader';
 import type { AIProfile, EntityDef, RoomDef, SquadOrder, Vec3, WarningConfig } from '../../src/core/types';
@@ -260,11 +260,11 @@ describe('M2 SWAT-Mode Target Hooks & Schema', () => {
       const profile = makeSuspectProfile({ initialMorale: 55 });
       const def: EntityDef = { id: 's_flush', type: 'suspect', x: 0, z: 0, hp: 100, profile: profile.id };
       const mockPlayer = {
-        position: new THREE.Vector3(20, 0, 20),
+        position: new GFX.Vector3(20, 0, 20),
         yawRad: 0,
         pitchRad: 0,
         alive: true,
-        getEyePosition: () => new THREE.Vector3(20, 1.6, 20),
+        getEyePosition: () => new GFX.Vector3(20, 1.6, 20),
         takeDamage: () => 100,
         getBodyBounds: () => ({ min: { x: 19.7, y: 0, z: 19.7 }, max: { x: 20.3, y: 1.75, z: 20.3 } }),
       };
@@ -312,7 +312,7 @@ describe('M2 SWAT-Mode Target Hooks & Schema', () => {
 
       // Radial gas field centered at (0, 1.2, 0) with radius 4.2m
       const gasField: GasField = {
-        exposureAt(pos: THREE.Vector3): number {
+        exposureAt(pos: GFX.Vector3): number {
           const d = Math.hypot(pos.x, pos.z);
           if (d > 4.2) return 0;
           return Math.max(0, 1 - 0.55 * (d / 4.2));
@@ -633,11 +633,11 @@ describe('M2 SWAT-Mode Target Hooks & Schema', () => {
       const rooms: RoomDef[] = [{ id: 'r1', name: 'Room 1', x: 0, z: 0, width: 10, depth: 10, floorY: 0 }];
       const civ = new SwatModeCivilian({ id: 'civ_1', type: 'civilian', x: 0.6, z: 0, hp: 50, profile: cProfile.id }, cProfile, bus, []);
       const mockPlayer = {
-        position: new THREE.Vector3(0, 0, 4),
+        position: new GFX.Vector3(0, 0, 4),
         yawRad: 0,
         pitchRad: 0,
         alive: true,
-        getEyePosition: () => new THREE.Vector3(0, 1.6, 4),
+        getEyePosition: () => new GFX.Vector3(0, 1.6, 4),
         takeDamage: () => 100,
         getBodyBounds: () => ({ min: { x: -0.3, y: 0, z: 3.7 }, max: { x: 0.3, y: 1.75, z: 4.3 } }),
       };
@@ -718,12 +718,12 @@ describe('M2 SWAT-Mode Target Hooks & Schema', () => {
     const squadJsonPath = path.resolve(process.cwd(), 'public/data/squad.json');
 
     function makeMockPlayer(x: number, z: number, yawRad = 0): PlayerController {
-      const pos = new THREE.Vector3(x, 0, z);
+      const pos = new GFX.Vector3(x, 0, z);
       return {
         position: pos,
         yawRad,
         pitchRad: 0,
-        getEyePosition: (out = new THREE.Vector3()) => out.set(pos.x, pos.y + 1.6, pos.z),
+        getEyePosition: (out = new GFX.Vector3()) => out.set(pos.x, pos.y + 1.6, pos.z),
       } as unknown as PlayerController;
     }
 

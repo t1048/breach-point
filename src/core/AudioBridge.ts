@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 import { CivilianState, type GameEventBus } from './events';
 import type { Vec3 } from './types';
 import type { AudioEngine } from './Audio';
@@ -25,7 +25,7 @@ export type AudioBridgeSink = Pick<
 >;
 
 export interface EyePositionProvider {
-  getEyePosition(out?: THREE.Vector3): THREE.Vector3;
+  getEyePosition(out?: GFX.Vector3): GFX.Vector3;
 }
 
 const FLASH_TARGET_Y_OFFSET = 0.1;
@@ -44,13 +44,13 @@ function isFiniteVec3(v: Vec3): boolean {
  * - Routes `noise` events (`footstep`, `door`, `breach`, `gunshot`, `flash`) to spatial SEs.
  * - Routes `warningCall` to `playWarningCall` (ignoring `noise{kind:'voice'}` to prevent double-triggering).
  * - Routes `flashDetonated` to `triggerEarRinging` using player eye distance + line-of-sight check.
- * - Syncs Three.js camera pose to Web Audio listener without per-frame allocations.
+ * - Syncs camera pose to Web Audio listener without per-frame allocations.
  */
 export class AudioBridge {
   private readonly unsubs: Array<() => void> = [];
-  private readonly eye = new THREE.Vector3();
-  private readonly forward = new THREE.Vector3();
-  private readonly up = new THREE.Vector3();
+  private readonly eye = new GFX.Vector3();
+  private readonly forward = new GFX.Vector3();
+  private readonly up = new GFX.Vector3();
   private readonly flashTarget: Vec3 = { x: 0, y: 0, z: 0 };
   private lastRadioReportSec = -Infinity;
   private disposed = false;
@@ -217,8 +217,8 @@ export class AudioBridge {
     );
   }
 
-  /** Updates the 3D AudioListener pose from a Three.js camera using scratch vectors. */
-  updateListener(camera: THREE.Camera): void {
+  /** Updates the 3D AudioListener pose from the scene camera using scratch vectors. */
+  updateListener(camera: GFX.Camera): void {
     if (this.disposed) return;
     this.forward.set(0, 0, -1).applyQuaternion(camera.quaternion);
     this.up.set(0, 1, 0).applyQuaternion(camera.quaternion);

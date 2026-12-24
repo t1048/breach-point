@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { CivilianState, createGameEventBus, SuspectState } from '../../src/core/events';
 import type { AIProfile, DoorConfig, RoomDef, SuspectAlertConfig, WindowDef } from '../../src/core/types';
 import type { InputManager } from '../../src/core/InputManager';
@@ -410,11 +410,11 @@ describe('新規システム単体テスト（Fortify・補強ドア・WindowBar
       { x: 0, z: 0, yaw: 0, width: 1.4, sill: 0.9, height: 1.2 },
       { x: 3, z: 0, yaw: 0, width: 1.4, sill: 0.9, height: 1.2 },
     ];
-    const playerPos = new THREE.Vector3(0, 0, 1.0);
+    const playerPos = new GFX.Vector3(0, 0, 1.0);
     const fortify = new Fortify({
       windows,
       colliders: [] as Collider[],
-      scene: new THREE.Scene(),
+      scene: new GFX.Scene(),
       textures: { get: () => null } as unknown as TextureLibrary,
       player: { position: playerPos, alive: true, yawRad: 0 } as unknown as PlayerController,
       input: {} as unknown as InputManager,
@@ -493,9 +493,9 @@ describe('新規システム単体テスト（Fortify・補強ドア・WindowBar
     const fortify = new Fortify({
       windows: [],
       colliders: [] as Collider[],
-      scene: new THREE.Scene(),
+      scene: new GFX.Scene(),
       textures: { get: () => null } as unknown as TextureLibrary,
-      player: { position: new THREE.Vector3(), alive: true, yawRad: 0 } as unknown as PlayerController,
+      player: { position: new GFX.Vector3(), alive: true, yawRad: 0 } as unknown as PlayerController,
       input: {} as unknown as InputManager,
       interaction: { register: () => () => {} } as unknown as Interaction,
       doors: { doors: [] } as unknown as DoorSystem,
@@ -562,7 +562,7 @@ describe('新規システム単体テスト（Fortify・補強ドア・WindowBar
     bus.on('noise', (e) => noises.push({ kind: e.kind, source: e.source }));
 
     const colliders: Collider[] = [];
-    const scene = new THREE.Scene();
+    const scene = new GFX.Scene();
     const windows: WindowDef[] = [
       { x: 10, z: 0, yaw: 0, width: 1.4, sill: 0.9, height: 1.2 },
       { x: 0, z: 0, yaw: 0, width: 1.4, sill: 0.9, height: 1.2 },
@@ -683,7 +683,7 @@ describe('新規システム単体テスト（Fortify・補強ドア・WindowBar
       const throwFlash = vi.fn();
       const entryDoor = new Door({ id: 'ext_door', x: 0, z: 5, yaw: 0, maxAngle: 90, locked: true }, TEST_DOOR_CFG, 2.8, bus);
       const rooms: RoomDef[] = [{ id: 'r1', name: 'Lobby', x: 0, z: 1.5, width: 8, depth: 7, floorY: 0 }];
-      const playerPos = new THREE.Vector3(40, 0, 40);
+      const playerPos = new GFX.Vector3(40, 0, 40);
       const team = new SwatTeam({
         spawns: [
           { x: -0.8, y: 0, z: 6.5 },
@@ -696,7 +696,7 @@ describe('新規システム単体テスト（Fortify・補強ドア・WindowBar
           isCrouching: false,
           yawRad: 0,
           hp: 100,
-          getEyePosition: (out = new THREE.Vector3()) => out.set(40, 1.6, 40),
+          getEyePosition: (out = new GFX.Vector3()) => out.set(40, 1.6, 40),
           getBodyBounds: () => ({ min: { x: 39.7, y: 0, z: 39.7 }, max: { x: 40.3, y: 1.75, z: 40.3 } }),
           takeDamage: vi.fn(() => 100),
         },
@@ -726,7 +726,7 @@ describe('新規システム単体テスト（Fortify・補強ドア・WindowBar
           isCrouching: false,
           yawRad: 0,
           hp: 100,
-          getEyePosition: (out = new THREE.Vector3()) => out.set(40, 1.6, 40),
+          getEyePosition: (out = new GFX.Vector3()) => out.set(40, 1.6, 40),
           getBodyBounds: () => ({ min: { x: 39.7, y: 0, z: 39.7 }, max: { x: 40.3, y: 1.75, z: 40.3 } }),
           takeDamage: vi.fn(() => 100),
         },

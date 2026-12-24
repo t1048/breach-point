@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { SwatModeCivilian } from '../../src/modes/swat_mode/SwatModeCivilian';
 import { HostageThreat, type ThreatCivilianLike, type ThreatSuspectLike } from '../../src/modes/swat_mode/HostageThreat';
 import { EnemySuspect } from '../../src/modes/swat_mode/EnemySuspect';
@@ -223,10 +223,10 @@ describe('Suspect: 警戒度の段階による挙動', () => {
       : null;
     const profile: AIProfile = { ...base, mobility: { ...base.mobility!, guardHostageRoom: false }, ambush: undefined };
     const player = {
-      position: new THREE.Vector3(0, 0, 4),
+      position: new GFX.Vector3(0, 0, 4),
       alive: true,
       isCrouching: false,
-      getEyePosition: (out = new THREE.Vector3()) => out.set(0, 1.6, 4),
+      getEyePosition: (out = new GFX.Vector3()) => out.set(0, 1.6, 4),
       getBodyBounds: () => ({ min: { x: -0.3, y: 0, z: 3.7 }, max: { x: 0.3, y: 1.7, z: 4.3 } }),
       takeDamage: () => 100,
     };
@@ -311,10 +311,10 @@ describe('Suspect: 警戒度の段階による挙動', () => {
         { kind: 'wall', aabb: { min: { x: 0.5, y: 0, z: -1.1 }, max: { x: 4.1, y: 3, z: -0.9 } } },
       ] as never;
       const player = {
-        position: new THREE.Vector3(0, 0, 4),
+        position: new GFX.Vector3(0, 0, 4),
         alive: true,
         isCrouching: false,
-        getEyePosition: (out = new THREE.Vector3()) => out.set(0, 1.6, 4),
+        getEyePosition: (out = new GFX.Vector3()) => out.set(0, 1.6, 4),
         getBodyBounds: () => ({ min: { x: -0.3, y: 0, z: 3.7 }, max: { x: 0.3, y: 1.7, z: 4.3 } }),
         takeDamage: () => 100,
       };
@@ -350,10 +350,10 @@ describe('Suspect: 警戒度の段階による挙動', () => {
         { kind: 'wall', aabb: { min: { x: 0.5, y: 0, z: -1.1 }, max: { x: 4.1, y: 3, z: -0.9 } } },
       ] as never;
       const player = {
-        position: new THREE.Vector3(0, 0, 4),
+        position: new GFX.Vector3(0, 0, 4),
         alive: true,
         isCrouching: false,
-        getEyePosition: (out = new THREE.Vector3()) => out.set(0, 1.6, 4),
+        getEyePosition: (out = new GFX.Vector3()) => out.set(0, 1.6, 4),
         getBodyBounds: () => ({ min: { x: -0.3, y: 0, z: 3.7 }, max: { x: 0.3, y: 1.7, z: 4.3 } }),
         takeDamage: () => 100,
       };

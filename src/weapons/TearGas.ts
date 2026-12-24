@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 import type { GameEventBus } from '../core/events';
 import type { RoomDef, Vec3 } from '../core/types';
 import { disposeObject } from '../core/dispose';
@@ -57,17 +57,17 @@ export interface GasCloudInfo {
 }
 
 interface GasCanister {
-  pos: THREE.Vector3;
-  vel: THREE.Vector3;
+  pos: GFX.Vector3;
+  vel: GFX.Vector3;
   fuse: number;
   resting: boolean;
-  mesh: THREE.Mesh;
+  mesh: GFX.Mesh;
   thrower: string;
 }
 
 interface PuffSpec {
-  mesh: THREE.Mesh;
-  baseOffset: THREE.Vector3;
+  mesh: GFX.Mesh;
+  baseOffset: GFX.Vector3;
   baseScale: number;
   phase: number;
   speed: number;
@@ -77,9 +77,9 @@ interface GasCloud extends GasCloudInfo {
   /** 部屋いっぱいに広がったときの半径（部屋なしは radius と同じ） */
   fillRadius: number;
   elapsedSec: number;
-  group: THREE.Group;
-  centerMat: THREE.MeshBasicMaterial;
-  ringMat: THREE.MeshBasicMaterial;
+  group: GFX.Group;
+  centerMat: GFX.MeshBasicMaterial;
+  ringMat: GFX.MeshBasicMaterial;
   puffs: PuffSpec[];
 }
 
@@ -159,10 +159,10 @@ export function computeGasDensityAt(
  * 動的ライトは一切使用せず、MeshBasicMaterial（depthWrite: false）のみで描画する。
  */
 export class TearGas {
-  readonly root = new THREE.Group();
-  private readonly canisterGeo = new THREE.CylinderGeometry(0.036, 0.036, 0.13, 10);
-  private readonly canisterMat = new THREE.MeshLambertMaterial({ color: 0x55624a });
-  private readonly puffGeo = new THREE.SphereGeometry(1, 10, 8);
+  readonly root = new GFX.Group();
+  private readonly canisterGeo = new GFX.CylinderGeometry(0.036, 0.036, 0.13, 10);
+  private readonly canisterMat = new GFX.MeshLambertMaterial({ color: 0x55624a });
+  private readonly puffGeo = new GFX.SphereGeometry(1, 10, 8);
   private readonly canisters: GasCanister[] = [];
   private readonly clouds: GasCloud[] = [];
   private lowestY: number | null = null;
@@ -214,13 +214,13 @@ export class TearGas {
 
   throwFrom(origin: Vec3, velocity: Vec3, thrower: string, fuseSec = DEFAULT_FUSE): void {
     if (this.disposed) return;
-    const pos = new THREE.Vector3(origin.x, origin.y, origin.z);
-    const mesh = new THREE.Mesh(this.canisterGeo, this.canisterMat);
+    const pos = new GFX.Vector3(origin.x, origin.y, origin.z);
+    const mesh = new GFX.Mesh(this.canisterGeo, this.canisterMat);
     mesh.position.copy(pos);
     this.root.add(mesh);
     this.canisters.push({
       pos,
-      vel: new THREE.Vector3(velocity.x, velocity.y, velocity.z),
+      vel: new GFX.Vector3(velocity.x, velocity.y, velocity.z),
       fuse: fuseSec,
       resting: false,
       mesh,
@@ -436,17 +436,17 @@ export class TearGas {
 
   private detonate(c: GasCanister): void {
     const pos: Vec3 = { x: c.pos.x, y: c.pos.y, z: c.pos.z };
-    const group = new THREE.Group();
+    const group = new GFX.Group();
     group.position.set(pos.x, pos.y, pos.z);
     group.frustumCulled = false;
 
-    const centerMat = new THREE.MeshBasicMaterial({
+    const centerMat = new GFX.MeshBasicMaterial({
       color: CENTER_COLOR,
       transparent: true,
       opacity: CENTER_BASE_OPACITY * 0.3 * this.view.opacity,
       depthWrite: false,
     });
-    const ringMat = new THREE.MeshBasicMaterial({
+    const ringMat = new GFX.MeshBasicMaterial({
       color: RING_COLOR,
       transparent: true,
       opacity: RING_BASE_OPACITY * 0.3 * this.view.opacity,
@@ -472,9 +472,9 @@ export class TearGas {
         ox = Math.max(r.minX - pos.x + 0.4, Math.min(r.maxX - pos.x - 0.4, ox));
         oz = Math.max(r.minZ - pos.z + 0.4, Math.min(r.maxZ - pos.z - 0.4, oz));
       }
-      const baseOffset = new THREE.Vector3(ox, 0.55 + (i % 3) * 0.32, oz);
+      const baseOffset = new GFX.Vector3(ox, 0.55 + (i % 3) * 0.32, oz);
       const baseScale = roomInfo ? (i === 0 ? 2.45 : (1.8 + (i % 2) * 0.4) * 1.12) : i === 0 ? 1.85 : 1.35 + (i % 2) * 0.35;
-      const mesh = new THREE.Mesh(this.puffGeo, i === 0 ? centerMat : ringMat);
+      const mesh = new GFX.Mesh(this.puffGeo, i === 0 ? centerMat : ringMat);
       mesh.position.copy(baseOffset).multiplyScalar(0.45);
       mesh.scale.setScalar(baseScale * 0.45);
       mesh.frustumCulled = true;

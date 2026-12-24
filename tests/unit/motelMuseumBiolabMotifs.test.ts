@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { validateGeneratorTemplate, validateMap } from '../../src/core/DataLoader';
 import type { BoxDef, MapData, MotifId, StageEntry } from '../../src/core/types';
 import { getLocale, setLocale, tMotifLabel, tRoomName } from '../../src/core/i18n';
@@ -73,7 +73,7 @@ describe('motel / museum / biolab motifs', () => {
   });
 
   it('builds the new props from several meshes that stay inside their collision box', () => {
-    const mat = () => new THREE.MeshStandardMaterial();
+    const mat = () => new GFX.MeshStandardMaterial();
     for (const [prop, w, h, d] of [
       ['reception_desk', 2.4, 1.6, 0.9],
       ['vending_machine', 0.95, 1.85, 0.8],
@@ -88,7 +88,7 @@ describe('motel / museum / biolab motifs', () => {
       const g = buildScenery({ x: 0, z: 0, width: w, height: h, depth: d, prop }, mat);
       expect(g, prop).not.toBeNull();
       expect(g!.children.length, prop).toBeGreaterThan(4);
-      const bb = new THREE.Box3().setFromObject(g!);
+      const bb = new GFX.Box3().setFromObject(g!);
       expect(bb.max.y, prop).toBeLessThanOrEqual(h + 0.3);
       expect(bb.max.x - bb.min.x, prop).toBeLessThanOrEqual(w + 0.12);
       expect(bb.max.z - bb.min.z, prop).toBeLessThanOrEqual(d + 0.2);

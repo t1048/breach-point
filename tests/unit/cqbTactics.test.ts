@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import {
   computeCornerLean,
   computeStackLookPoint,
@@ -443,7 +443,7 @@ function makeBoxCollider(
 }
 
 function makeStubPlayer(pos: Vec3 = { x: 0, y: 0, z: 6.5 }, yawRad = 0) {
-  const position = new THREE.Vector3(pos.x, pos.y, pos.z);
+  const position = new GFX.Vector3(pos.x, pos.y, pos.z);
   return {
     position,
     yawRad,
@@ -453,7 +453,7 @@ function makeStubPlayer(pos: Vec3 = { x: 0, y: 0, z: 6.5 }, yawRad = 0) {
     get hp() {
       return 100;
     },
-    getEyePosition(out = new THREE.Vector3()) {
+    getEyePosition(out = new GFX.Vector3()) {
       return out.set(position.x, position.y + 1.6, position.z);
     },
     getBodyBounds() {
@@ -474,7 +474,7 @@ interface InternalAlly {
   settled: boolean;
   entryOrder: number;
   body: HumanoidBody;
-  optics: { group: THREE.Object3D };
+  optics: { group: GFX.Object3D };
 }
 
 interface InternalSquad {
@@ -629,14 +629,14 @@ function makeSwatRoomHarness(count = 4) {
     ...doorFront.colliders,
   ];
   const rooms: RoomDef[] = [{ id: 'r1', name: 'Main Hall', x: 0, z: 0, width: 10, depth: 10, floorY: 0 }];
-  const playerPos = new THREE.Vector3(50, 0, 50);
+  const playerPos = new GFX.Vector3(50, 0, 50);
   const player = {
     position: playerPos,
     alive: true,
     isCrouching: false,
     yawRad: 0,
     hp: 100,
-    getEyePosition: (out = new THREE.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
+    getEyePosition: (out = new GFX.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
     getBodyBounds: () => ({
       min: { x: playerPos.x - 0.3, y: playerPos.y, z: playerPos.z - 0.3 },
       max: { x: playerPos.x + 0.3, y: playerPos.y + 1.75, z: playerPos.z + 0.3 },

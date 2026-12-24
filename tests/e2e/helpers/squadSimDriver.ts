@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as THREE from 'three';
+import * as GFX from '../../../src/gfx';
 import { createGameEventBus, type GameEventBus } from '../../../src/core/events';
 import type {
   AIProfile,
@@ -125,18 +125,18 @@ export interface SwatProfileModuleContract {
 }
 
 export interface TacticalOpticsInstance {
-  readonly group?: THREE.Group;
-  readonly laserMesh?: THREE.Mesh;
-  readonly dotMesh?: THREE.Mesh;
-  readonly coneMesh?: THREE.Mesh;
+  readonly group?: GFX.Group;
+  readonly laserMesh?: GFX.Mesh;
+  readonly dotMesh?: GFX.Mesh;
+  readonly coneMesh?: GFX.Mesh;
   update(origin: Vec3, dir: Vec3, colliders: readonly Collider[], visible?: boolean): void;
   setVisible?(v: boolean): void;
   hide?(): void;
-  dispose(scene?: THREE.Scene): void;
+  dispose(scene?: GFX.Scene): void;
 }
 
 export interface TacticalOpticsModuleContract {
-  TacticalOptics?: new (scene?: THREE.Scene) => TacticalOpticsInstance;
+  TacticalOptics?: new (scene?: GFX.Scene) => TacticalOpticsInstance;
 }
 
 export interface SwatTacticsModuleContract {
@@ -253,7 +253,7 @@ export function loadRoeConfig(): RoeConfig {
 // ---------- Aimable DoorSystem ----------
 
 export class AimableDoorSystem {
-  readonly root = new THREE.Group();
+  readonly root = new GFX.Group();
   readonly doors: Door[] = [];
   private aimedDoor: Door | null = null;
 
@@ -303,8 +303,8 @@ export class AimableDoorSystem {
 // ---------- Extended Headless Player & Input ----------
 
 export interface SquadHeadlessPlayer extends HeadlessPlayer {
-  getForward(out?: THREE.Vector3): THREE.Vector3;
-  getHorizontalForward(out?: THREE.Vector3): THREE.Vector3;
+  getForward(out?: GFX.Vector3): GFX.Vector3;
+  getHorizontalForward(out?: GFX.Vector3): GFX.Vector3;
   inCameraView(target: Vec3): boolean;
   aimAt(target: Vec3): void;
 }
@@ -315,16 +315,16 @@ export function createSquadHeadlessPlayer(
 ): SquadHeadlessPlayer {
   const base = createHeadlessPlayer(pos, opts);
   if (opts?.pitchRad !== undefined) base.pitchRad = opts.pitchRad;
-  const eyeTmp = new THREE.Vector3();
-  const fwdTmp = new THREE.Vector3();
+  const eyeTmp = new GFX.Vector3();
+  const fwdTmp = new GFX.Vector3();
   const extended: SquadHeadlessPlayer = Object.assign(base, {
-    getForward(out = new THREE.Vector3()): THREE.Vector3 {
+    getForward(out = new GFX.Vector3()): GFX.Vector3 {
       const cp = Math.cos(extended.pitchRad);
       return out
         .set(-Math.sin(extended.yawRad) * cp, Math.sin(extended.pitchRad), -Math.cos(extended.yawRad) * cp)
         .normalize();
     },
-    getHorizontalForward(out = new THREE.Vector3()): THREE.Vector3 {
+    getHorizontalForward(out = new GFX.Vector3()): GFX.Vector3 {
       return out.set(-Math.sin(extended.yawRad), 0, -Math.cos(extended.yawRad)).normalize();
     },
     inCameraView(target: Vec3): boolean {
@@ -339,7 +339,7 @@ export function createSquadHeadlessPlayer(
       return dot > 0.5;
     },
     aimAt(target: Vec3): void {
-      const eye = extended.getEyePosition(new THREE.Vector3());
+      const eye = extended.getEyePosition(new GFX.Vector3());
       const dx = target.x - eye.x;
       const dy = target.y - eye.y;
       const dz = target.z - eye.z;
@@ -441,29 +441,29 @@ export function createSpyAudioSink(): SpyAudioSink {
 
 // ---------- Scene Graph Inspection Helpers ----------
 
-export function countDynamicLights(root: THREE.Object3D): number {
+export function countDynamicLights(root: GFX.Object3D): number {
   let lights = 0;
   root.traverse((obj) => {
-    if ((obj as THREE.Light).isLight) lights++;
+    if ((obj as GFX.Light).isLight) lights++;
   });
   return lights;
 }
 
-export function findOpticsGroups(root: THREE.Object3D): THREE.Object3D[] {
-  const found: THREE.Object3D[] = [];
+export function findOpticsGroups(root: GFX.Object3D): GFX.Object3D[] {
+  const found: GFX.Object3D[] = [];
   root.traverse((obj) => {
     if (obj.name === 'tacticalOptics') found.push(obj);
   });
   return found;
 }
 
-export function findClothColors(root: THREE.Object3D): number[] {
+export function findClothColors(root: GFX.Object3D): number[] {
   const colors = new Set<number>();
   root.traverse((obj) => {
-    if (obj instanceof THREE.Mesh) {
+    if (obj instanceof GFX.Mesh) {
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const m of mats) {
-        if (m instanceof THREE.MeshStandardMaterial) {
+        if (m instanceof GFX.MeshStandardMaterial) {
           colors.add(m.color.getHex());
         }
       }
@@ -472,7 +472,7 @@ export function findClothColors(root: THREE.Object3D): number[] {
   return [...colors];
 }
 
-export function hasClothColor(root: THREE.Object3D, hex: number): boolean {
+export function hasClothColor(root: GFX.Object3D, hex: number): boolean {
   return findClothColors(root).includes(hex);
 }
 

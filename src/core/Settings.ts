@@ -23,7 +23,7 @@ export interface GameSettings {
   masterVolume: number;
   /** ミュート */
   muted: boolean;
-  /** アンビエントオクルージョン (GTAO) 有効 */
+  /** アンビエントオクルージョン（AO）有効 */
   aoEnabled: boolean;
   /** リアルタイムシャドウ有効 */
   shadowsEnabled: boolean;

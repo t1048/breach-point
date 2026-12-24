@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 import { SuspectState } from '../core/events';
 import type { Vec3 } from '../core/types';
 import type { DarknessView } from '../ai/shared/DarknessView';
@@ -48,8 +48,8 @@ export function allyDarkModeFor(playerLightOn: boolean, playerNvgOn: boolean): A
 /** 点灯中のライトの状態 */
 interface NpcLight {
   readonly body: HumanoidBody;
-  readonly holder: THREE.Group;
-  readonly lens: THREE.Mesh;
+  readonly holder: GFX.Group;
+  readonly lens: GFX.Mesh;
   lit: boolean;
   /** レンズが壁にめり込んでいるか */
   blocked: boolean;
@@ -61,8 +61,8 @@ interface NpcLight {
 }
 
 export interface FlashlightOptions {
-  scene: THREE.Object3D;
-  camera: THREE.PerspectiveCamera;
+  scene: GFX.Object3D;
+  camera: GFX.PerspectiveCamera;
   colliders: readonly Collider[];
   suspects: () => Iterable<{ readonly id: string; readonly body: HumanoidBody; readonly alive: boolean; readonly state: SuspectState }>;
   /** プレイヤーもライトを持つか（容疑者モード） */
@@ -92,7 +92,7 @@ function allyFumble(id: string): number {
   return 0.1 + ((h >>> 0) % 1000) / 1000 * 0.3;
 }
 
-function configureSpotShadow(s: THREE.SpotLight, far: number, mapSize: number): void {
+function configureSpotShadow(s: GFX.SpotLight, far: number, mapSize: number): void {
   s.castShadow = true;
   s.shadow.autoUpdate = false;
   s.shadow.needsUpdate = false;
@@ -121,37 +121,37 @@ export class FlashlightSystem implements DarknessView {
   private readonly lights = new Map<string, NpcLight>();
   private readonly allyLights = new Map<string, NpcLight>();
   /** 隊員のヘルメットに下ろした暗視装置メッシュ */
-  private readonly allyNvgs = new Map<string, THREE.Group>();
-  private readonly nvgBodyGeo: THREE.BoxGeometry;
-  private readonly nvgTubeGeo: THREE.CylinderGeometry;
-  private readonly nvgBodyMat: THREE.MeshStandardMaterial;
-  private readonly nvgLensMat: THREE.MeshBasicMaterial;
-  private readonly pool: THREE.SpotLight[] = [];
-  private readonly playerSpot: THREE.SpotLight | null = null;
+  private readonly allyNvgs = new Map<string, GFX.Group>();
+  private readonly nvgBodyGeo: GFX.BoxGeometry;
+  private readonly nvgTubeGeo: GFX.CylinderGeometry;
+  private readonly nvgBodyMat: GFX.MeshStandardMaterial;
+  private readonly nvgLensMat: GFX.MeshBasicMaterial;
+  private readonly pool: GFX.SpotLight[] = [];
+  private readonly playerSpot: GFX.SpotLight | null = null;
   private playerOn = false;
-  private readonly lensGeo: THREE.SphereGeometry;
-  private readonly lensMat: THREE.MeshBasicMaterial;
+  private readonly lensGeo: GFX.SphereGeometry;
+  private readonly lensMat: GFX.MeshBasicMaterial;
   private readonly cosHalf = Math.cos(BEAM_HALF_DEG * DEG2RAD);
-  private readonly tmpA = new THREE.Vector3();
-  private readonly tmpB = new THREE.Vector3();
-  private readonly tmpC = new THREE.Vector3();
-  private readonly fwd = new THREE.Vector3();
+  private readonly tmpA = new GFX.Vector3();
+  private readonly tmpB = new GFX.Vector3();
+  private readonly tmpC = new GFX.Vector3();
+  private readonly fwd = new GFX.Vector3();
   private readonly eyeTmp: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly lensTmp: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly chestTmp: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly dirTmp: Vec3 = { x: 0, y: 0, z: 0 };
 
   constructor(private readonly o: FlashlightOptions) {
-    this.lensGeo = new THREE.SphereGeometry(0.035, 10, 8);
-    this.lensMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    this.nvgBodyGeo = new THREE.BoxGeometry(0.11, 0.045, 0.05);
-    this.nvgTubeGeo = new THREE.CylinderGeometry(0.019, 0.021, 0.07, 10).rotateX(Math.PI / 2);
-    this.nvgBodyMat = new THREE.MeshStandardMaterial({ color: 0x1d2024, roughness: 0.6 });
-    this.nvgLensMat = new THREE.MeshBasicMaterial({ color: 0x3dff7a });
+    this.lensGeo = new GFX.SphereGeometry(0.035, 10, 8);
+    this.lensMat = new GFX.MeshBasicMaterial({ color: 0xffffff });
+    this.nvgBodyGeo = new GFX.BoxGeometry(0.11, 0.045, 0.05);
+    this.nvgTubeGeo = new GFX.CylinderGeometry(0.019, 0.021, 0.07, 10).rotateX(Math.PI / 2);
+    this.nvgBodyMat = new GFX.MeshStandardMaterial({ color: 0x1d2024, roughness: 0.6 });
+    this.nvgLensMat = new GFX.MeshBasicMaterial({ color: 0x3dff7a });
     const poolSize = Math.max(1, o.poolSize ?? POOL_SIZE);
     const shadowMap = o.shadowMapSize ?? SHADOW_MAP;
     for (let i = 0; i < poolSize; i++) {
-      const s = new THREE.SpotLight(0xfff1d2, 0, BEAM_RANGE, BEAM_HALF_DEG * DEG2RAD, 0.5, 1.6);
+      const s = new GFX.SpotLight(0xfff1d2, 0, BEAM_RANGE, BEAM_HALF_DEG * DEG2RAD, 0.5, 1.6);
       s.name = 'flashlight-pool';
       s.visible = false;
       if (i === 0) configureSpotShadow(s, BEAM_RANGE, shadowMap);
@@ -160,7 +160,7 @@ export class FlashlightSystem implements DarknessView {
       this.pool.push(s);
     }
     if (o.playerLight) {
-      const s = new THREE.SpotLight(0xfff4dc, 0, 24, 0.42, 0.45, 1.5);
+      const s = new GFX.SpotLight(0xfff4dc, 0, 24, 0.42, 0.45, 1.5);
       s.name = 'player-flashlight';
       s.visible = false;
       configureSpotShadow(s, 24, shadowMap);
@@ -223,24 +223,23 @@ export class FlashlightSystem implements DarknessView {
     return l;
   }
 
-  private ensureAllyNvg(a: FlashlightAlly): THREE.Group {
+  private ensureAllyNvg(a: FlashlightAlly): GFX.Group {
     let g = this.allyNvgs.get(a.id);
     if (g) return g;
-    g = new THREE.Group();
+    g = new GFX.Group();
     g.name = 'ally-nvg';
-    const housing = new THREE.Mesh(this.nvgBodyGeo, this.nvgBodyMat);
+    const housing = new GFX.Mesh(this.nvgBodyGeo, this.nvgBodyMat);
     housing.castShadow = false;
     g.add(housing);
     for (const x of [-0.03, 0.03]) {
-      const tube = new THREE.Mesh(this.nvgTubeGeo, this.nvgBodyMat);
+      const tube = new GFX.Mesh(this.nvgTubeGeo, this.nvgBodyMat);
       tube.position.set(x, -0.005, -0.045);
-      const lens = new THREE.Mesh(this.nvgTubeGeo, this.nvgLensMat);
+      const lens = new GFX.Mesh(this.nvgTubeGeo, this.nvgLensMat);
       lens.scale.set(0.8, 0.8, 0.05);
       lens.position.set(x, -0.005, -0.081);
       g.add(tube, lens);
     }
     for (const c of g.children) {
-      c.raycast = () => {};
       c.userData.noShadow = true;
     }
     // 目の前（顔の前方 = -Z）に跳ね下ろした位置
@@ -252,10 +251,9 @@ export class FlashlightSystem implements DarknessView {
   }
 
   private makeLight(body: HumanoidBody, fumble: number): NpcLight {
-    const holder = new THREE.Group();
+    const holder = new GFX.Group();
     holder.position.set(0.16, 1.24, -0.42);
-    const lens = new THREE.Mesh(this.lensGeo, this.lensMat);
-    lens.raycast = () => {};
+    const lens = new GFX.Mesh(this.lensGeo, this.lensMat);
     lens.userData.noShadow = true;
     lens.castShadow = false;
     holder.add(lens);
@@ -411,7 +409,7 @@ export class FlashlightSystem implements DarknessView {
    * 暗視装置のグレア情報（強度 0..1 と最も強い光源の画面 UV 座標）。
    * eye = プレイヤーの目、viewDir = カメラの向き（単位ベクトル）。
    */
-  glareInfo(eye: Vec3, viewDir: Vec3, camera: THREE.Camera = this.o.camera): GlareInfo {
+  glareInfo(eye: Vec3, viewDir: Vec3, camera: GFX.Camera = this.o.camera): GlareInfo {
     let best = 0;
     let hasBest = false;
     const cosView = Math.cos(45 * DEG2RAD);

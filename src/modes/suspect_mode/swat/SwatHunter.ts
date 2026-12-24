@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../../../gfx';
 import type { GameEventBus } from '../../../core/events';
 import type { CombatParams, Vec3 } from '../../../core/types';
 import {
@@ -257,7 +257,7 @@ export class SwatHunter implements HitTarget {
     this.body.ground = ctx.colliders;
     this.body.setReadyPose(SWAT_READY_POSE);
     const body = this.body;
-    const eyeScratch = new THREE.Vector3();
+    const eyeScratch = new GFX.Vector3();
     const chestScratch: Vec3 = { x: 0, y: 0, z: 0 };
     const aabbScratch: AABB = { min: { x: 0, y: 0, z: 0 }, max: { x: 0, y: 0, z: 0 } };
     this.targetWrapper = {

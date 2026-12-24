@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_NIGHT_VISION, validatePlayerConfig } from '../../src/core/DataLoader';
-import type { PostFX } from '../../src/core/PostFX';
+import type { PostFX } from '../../src/gfx/babylon/PostFX';
 import type { HumanoidBody } from '../../src/ai/shared/HumanoidBody';
 import { NightVision, nvgGenerationFor, selfLightBounce, stepWhiteout } from '../../src/player/NightVision';
 import { allyDarkModeFor, FlashlightSystem, type FlashlightAlly } from '../../src/world/Flashlights';
@@ -12,10 +12,10 @@ const playerJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../pub
 const nvCfg = validatePlayerConfig(playerJson).nightVision;
 
 function makeAlly(id: string, x: number, z: number): FlashlightAlly & { down: boolean } {
-  const group = new THREE.Group();
+  const group = new GFX.Group();
   group.position.set(x, 0, z);
   group.updateMatrixWorld(true);
-  const head = new THREE.Group();
+  const head = new GFX.Group();
   group.add(head);
   const body = {
     group,
@@ -23,7 +23,7 @@ function makeAlly(id: string, x: number, z: number): FlashlightAlly & { down: bo
     pz: z,
     footY: 0,
     yawRad: 0,
-    attachToHead: (o: THREE.Object3D) => head.add(o),
+    attachToHead: (o: GFX.Object3D) => head.add(o),
   } as unknown as HumanoidBody;
   return { id, body, down: false };
 }
@@ -96,8 +96,8 @@ describe('gen1: ライトを浴びると白飛び', () => {
       const sound = vi.fn();
       const nv = new NightVision({
         postfx,
-        scene: new THREE.Scene(),
-        camera: new THREE.PerspectiveCamera(),
+        scene: new GFX.Scene(),
+        camera: new GFX.PerspectiveCamera(),
         host: { appendChild: vi.fn() } as unknown as HTMLElement,
         equipmentLights: [],
         generation: 'gen1',
@@ -141,14 +141,14 @@ describe('分隊のライト / 暗視装置はプレイヤーに合わせる', (
   });
 
   it('停電中に light ならライトを点け、nvg なら暗視装置を下ろす。通電中・ダウン中は消える。プールは 4 本のまま', () => {
-    const scene = new THREE.Scene();
-    const cam = new THREE.PerspectiveCamera(75, 16 / 9, 0.1, 100);
+    const scene = new GFX.Scene();
+    const cam = new GFX.PerspectiveCamera(75, 16 / 9, 0.1, 100);
     cam.position.set(0, 1.6, 5);
     cam.updateMatrixWorld(true);
     const allies = [makeAlly('a1', 0, 0), makeAlly('a2', 1, 0), makeAlly('a3', 2, 0)];
     for (const a of allies) scene.add(a.body.group);
     const fl = new FlashlightSystem({ scene, camera: cam, colliders: [], suspects: () => [], playerLight: true, allies: () => allies });
-    const pool = scene.children.filter((o): o is THREE.SpotLight => o instanceof THREE.SpotLight && o.name === 'flashlight-pool');
+    const pool = scene.children.filter((o): o is GFX.SpotLight => o instanceof GFX.SpotLight && o.name === 'flashlight-pool');
     expect(pool.length).toBe(4);
 
     fl.allyMode = 'light';

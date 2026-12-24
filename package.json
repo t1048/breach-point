@@ -12,13 +12,12 @@
     "test:e2e": "vitest run -c vitest.e2e.config.ts",
     "map:export": "node tools/map-review/export.ts"
   },
-  "dependencies": {
-    "three": "^0.187.0"
-  },
   "devDependencies": {
-    "@types/three": "^0.187.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",
     "vitest": "^5.1.1"
+  },
+  "dependencies": {
+    "@babylonjs/core": "^9.40.0"
   }
 }

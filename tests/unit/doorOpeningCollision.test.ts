@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { createGameEventBus } from '../../src/core/events';
 import { Door, type DoorConfig } from '../../src/world/Door';
 import { hasLineOfSight, hasThrowLineOfSight } from '../../src/weapons/Flashbang';
@@ -40,7 +40,7 @@ describe('ドアの開き動作中は扉板が投擲物をすり抜けさせる'
     const q = { x: 0.3, y: 1, z: -1.5 };
     expect(hasThrowLineOfSight(door.colliders, p, q)).toBe(true);
     expect(hasLineOfSight(door.colliders, p, q)).toBe(false);
-    expect(door.raycast(new THREE.Vector3(0.3, 1, 0.5), new THREE.Vector3(0, 0, -1), 3)).not.toBeNull();
+    expect(door.raycast(new GFX.Vector3(0.3, 1, 0.5), new GFX.Vector3(0, 0, -1), 3)).not.toBeNull();
 
     step(door, 1.5);
     expect(door.isMoving).toBe(false);

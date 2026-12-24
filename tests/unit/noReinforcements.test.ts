@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { createGameEventBus } from '../../src/core/events';
 import * as SwatTeamModule from '../../src/modes/suspect_mode/SwatTeam';
 import { SwatTeam, type SwatTeamDeps } from '../../src/modes/suspect_mode/SwatTeam';
@@ -105,7 +105,7 @@ function makeSwatTeam(count = 2) {
   const bus = createGameEventBus();
   const addTarget = vi.fn();
   const removeTarget = vi.fn();
-  const playerPos = new THREE.Vector3(0, 0, 0);
+  const playerPos = new GFX.Vector3(0, 0, 0);
   const rooms: RoomDef[] = [{ id: 'living', name: 'リビング', x: 0, z: 0, width: 8, depth: 8, floorY: 0 }];
   const deps: SwatTeamDeps = {
     spawns: [{ x: 0, y: 0, z: 8 }],
@@ -115,7 +115,7 @@ function makeSwatTeam(count = 2) {
       isCrouching: false,
       yawRad: 0,
       position: playerPos,
-      getEyePosition: (out = new THREE.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
+      getEyePosition: (out = new GFX.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
       takeDamage: () => 100,
     },
     colliders: [{ kind: 'floor', aabb: { min: { x: -30, y: -0.1, z: -30 }, max: { x: 30, y: 0, z: 30 } } }],
@@ -198,7 +198,7 @@ describe('容疑者モード: 増援ウェーブの廃止', () => {
     const onEnd = vi.fn();
     const mission = new SuspectMission(
       team,
-      { alive: true, position: new THREE.Vector3(0, 0, 0) } as unknown as PlayerController,
+      { alive: true, position: new GFX.Vector3(0, 0, 0) } as unknown as PlayerController,
       { hostages: new Map(), accomplices: new Map() } as unknown as SuspectModeEntities,
       { doors: [] } as unknown as DoorSystem,
       { wasPressed: () => false, isDown: () => false } as unknown as InputManager,

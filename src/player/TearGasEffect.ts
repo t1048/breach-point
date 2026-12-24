@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 import type { GameEventBus } from '../core/events';
 import { t } from '../core/i18n';
 import { getSettings } from '../core/Settings';
@@ -29,7 +29,7 @@ export interface GasSampler {
 export class TearGasEffect {
   private level = 0;
   private readonly el = document.createElement('div');
-  private readonly eye = new THREE.Vector3();
+  private readonly eye = new GFX.Vector3();
   private coughCd = 0;
   private shown = 0;
   private warned = false;

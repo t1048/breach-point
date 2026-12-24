@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { validatePlayerConfig, validateSiege, validateWeapons } from '../../src/core/DataLoader';
 import { createGameEventBus } from '../../src/core/events';
 import type { InputManager } from '../../src/core/InputManager';
@@ -27,7 +27,7 @@ function makePlayer(fatigue: number, held: Set<string> = new Set()) {
     wasPressed: () => false,
   } as unknown as InputManager;
   const map = { playerSpawn: { x: 0, y: 0, z: 0, yaw: 0 } } as unknown as MapData;
-  const p = new PlayerController(new THREE.PerspectiveCamera(), input, [], playerCfg, createGameEventBus(), map);
+  const p = new PlayerController(new GFX.PerspectiveCamera(), input, [], playerCfg, createGameEventBus(), map);
   p.setFatigueEffects(playerFatigueEffects(fatigue, siege.player));
   const cues: string[] = [];
   p.onFatigueCue = (cue) => cues.push(cue);
@@ -107,7 +107,7 @@ describe('籠城の消耗: 装填のもたつき', () => {
   it('もたつくと装填が addSec 延び、合図が出る', () => {
     const rifle = validateWeapons(read('weapons.json')).find((w) => w.id === 'machine_pistol')!;
     const player = {
-      position: new THREE.Vector3(),
+      position: new GFX.Vector3(),
       alive: true,
       isMoving: false,
       yawRad: 0,
@@ -116,7 +116,7 @@ describe('籠城の消耗: 装填のもたつき', () => {
       reloadTimeMul: 1,
       reloadFumbleChance: 1,
       reloadFumbleAddSec: siege.player.fumble.addSec,
-      getEyePosition: (out = new THREE.Vector3()) => out.set(0, 1.6, 0),
+      getEyePosition: (out = new GFX.Vector3()) => out.set(0, 1.6, 0),
       addViewKick: () => undefined,
     };
     const pressed = new Set<string>();

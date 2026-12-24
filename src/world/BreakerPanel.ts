@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 import { t } from '../core/i18n';
 import type { DoorDef, RoomDef, Vec3, WindowDef } from '../core/types';
 import type { Interaction } from '../player/Interaction';
@@ -164,22 +164,22 @@ function placeInRoom(layout: PanelLayout, room: RoomDef): PanelPlacement | null 
  * ランプは通電で緑、遮断で赤（暗闇でも見つけやすい発光色）。
  */
 export class BreakerPanelMesh {
-  readonly root = new THREE.Group();
-  private readonly lever: THREE.Mesh;
-  private readonly lampMat: THREE.MeshBasicMaterial;
-  private readonly geos: THREE.BufferGeometry[] = [];
-  private readonly mats: THREE.Material[] = [];
+  readonly root = new GFX.Group();
+  private readonly lever: GFX.Mesh;
+  private readonly lampMat: GFX.MeshBasicMaterial;
+  private readonly geos: GFX.BufferGeometry[] = [];
+  private readonly mats: GFX.Material[] = [];
 
   constructor(readonly at: PanelPlacement) {
-    const metal = new THREE.MeshStandardMaterial({ color: 0x8b9096, roughness: 0.55, metalness: 0.45 });
-    const dark = new THREE.MeshStandardMaterial({ color: 0x2b2e33, roughness: 0.7, metalness: 0.2 });
-    const warn = new THREE.MeshStandardMaterial({ color: 0xf2c14e, roughness: 0.6 });
-    this.lampMat = new THREE.MeshBasicMaterial({ color: 0x3cff6e });
+    const metal = new GFX.MeshStandardMaterial({ color: 0x8b9096, roughness: 0.55, metalness: 0.45 });
+    const dark = new GFX.MeshStandardMaterial({ color: 0x2b2e33, roughness: 0.7, metalness: 0.2 });
+    const warn = new GFX.MeshStandardMaterial({ color: 0xf2c14e, roughness: 0.6 });
+    this.lampMat = new GFX.MeshBasicMaterial({ color: 0x3cff6e });
     this.mats.push(metal, dark, warn, this.lampMat);
-    const box = (w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number): THREE.Mesh => {
-      const g = new THREE.BoxGeometry(w, h, d);
+    const box = (w: number, h: number, d: number, mat: GFX.Material, x: number, y: number, z: number): GFX.Mesh => {
+      const g = new GFX.BoxGeometry(w, h, d);
       this.geos.push(g);
-      const m = new THREE.Mesh(g, mat);
+      const m = new GFX.Mesh(g, mat);
       m.position.set(x, y, z);
       this.root.add(m);
       return m;

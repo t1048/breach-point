@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 import type { DecalKind, SurfacePalette } from './Motif';
 
 /** 異方性フィルタリング段数。デバイス上限でクランプされるため固定値で安全。 */
@@ -81,8 +81,8 @@ function rgba(n: number, a: number): string {
  * シーン破棄の最後に dispose() する。
  */
 export class TextureLibrary {
-  private readonly textures = new Map<string, THREE.CanvasTexture>();
-  private readonly derived = new Map<string, { bump: THREE.CanvasTexture; rough: THREE.CanvasTexture }>();
+  private readonly textures = new Map<string, GFX.CanvasTexture>();
+  private readonly derived = new Map<string, { bump: GFX.CanvasTexture; rough: GFX.CanvasTexture }>();
   private disposed = false;
   /** 建築面の塗り。武器・制服テクスチャには影響しない。 */
   palette: SurfacePalette | null = null;
@@ -97,7 +97,7 @@ export class TextureLibrary {
       : undefined;
   }
 
-  get(name: TextureName): THREE.CanvasTexture {
+  get(name: TextureName): GFX.CanvasTexture {
     const themed = this.palette !== null && THEMED.has(name);
     const key = themed ? `${this.palette!.id}:${name}` : name;
     const hit = this.textures.get(key);
@@ -109,10 +109,10 @@ export class TextureLibrary {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('2D canvas context を取得できません');
     paint(name, ctx, canvas.width, canvas.height, themed ? this.palette : null);
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
+    const tex = new GFX.CanvasTexture(canvas);
+    tex.colorSpace = GFX.SRGBColorSpace;
+    tex.wrapS = GFX.RepeatWrapping;
+    tex.wrapT = GFX.RepeatWrapping;
     tex.anisotropy = TEX_ANISO;
     tex.userData.shared = true;
     // themed 時も実写 webp の肌理を multiply で重ねる（民家の落ち着いた質感を全モチーフへ）。
@@ -146,7 +146,7 @@ export class TextureLibrary {
   }
 
   /** 壁・床に貼るデカール。クランプ。モチーフごとに 1 枚を共有する。 */
-  getDecal(kind: DecalKind): THREE.CanvasTexture {
+  getDecal(kind: DecalKind): GFX.CanvasTexture {
     const id = this.palette?.id ?? 'residence';
     const key = `decal:${id}:${kind}`;
     const hit = this.textures.get(key);
@@ -157,10 +157,10 @@ export class TextureLibrary {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('2D canvas context を取得できません');
     paintDecal(kind, ctx, canvas.width, canvas.height, this.palette);
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.ClampToEdgeWrapping;
-    tex.wrapT = THREE.ClampToEdgeWrapping;
+    const tex = new GFX.CanvasTexture(canvas);
+    tex.colorSpace = GFX.SRGBColorSpace;
+    tex.wrapS = GFX.ClampToEdgeWrapping;
+    tex.wrapT = GFX.ClampToEdgeWrapping;
     tex.anisotropy = TEX_ANISO;
     tex.userData.shared = true;
     this.textures.set(key, tex);
@@ -168,20 +168,20 @@ export class TextureLibrary {
   }
 
   /** マップ名からテクスチャ。未知の名前は plaster。 */
-  byMaterial(name: string | undefined, fallback: TextureName): THREE.CanvasTexture {
+  byMaterial(name: string | undefined, fallback: TextureName): GFX.CanvasTexture {
     const key = name !== undefined && KNOWN_MATERIALS.has(name) ? (name as TextureName) : fallback;
     return this.get(key);
   }
 
   /** 同一 canvas から bump / roughness 共用の線形テクスチャを 1 枚だけ派生させる。キャッシュし userData.shared で共有扱いにする。 */
-  getDerivedMaps(source: THREE.CanvasTexture): { bumpMap: THREE.CanvasTexture; roughnessMap: THREE.CanvasTexture } {
+  getDerivedMaps(source: GFX.CanvasTexture): { bumpMap: GFX.CanvasTexture; roughnessMap: GFX.CanvasTexture } {
     const hit = this.derived.get(source.uuid);
     if (hit) return { bumpMap: hit.bump, roughnessMap: hit.rough };
     const canvas = source.image as HTMLCanvasElement;
-    const make = (): THREE.CanvasTexture => {
-      const t = new THREE.CanvasTexture(canvas);
-      t.wrapS = THREE.RepeatWrapping;
-      t.wrapT = THREE.RepeatWrapping;
+    const make = (): GFX.CanvasTexture => {
+      const t = new GFX.CanvasTexture(canvas);
+      t.wrapS = GFX.RepeatWrapping;
+      t.wrapT = GFX.RepeatWrapping;
       t.anisotropy = TEX_ANISO;
       t.userData.shared = true;
       return t;

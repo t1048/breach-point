@@ -119,7 +119,7 @@ export function mapWindowYaw(f: SiteFrame, yaw: number): number {
   return normDeg(Math.atan2(n.x, n.z) / DEG);
 }
 
-/** StairDef / EntityDef / AllyDef / ItemDef の yaw（Three.js +Y 反時計回り。正面 f = (-sin, -cos)） */
+/** StairDef / EntityDef / AllyDef / ItemDef の yaw（+Y 軸まわり反時計回り。正面 f = (-sin, -cos)） */
 export function mapCcwYaw(f: SiteFrame, yaw: number): number {
   const v = mapVec(f, clean(-Math.sin(yaw * DEG)), clean(-Math.cos(yaw * DEG)));
   return normDeg(Math.atan2(-v.x, -v.z) / DEG);

@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 import type { GameEventBus } from '../core/events';
 import { t } from '../core/i18n';
 import type { ArrestConfig } from '../core/types';
@@ -18,7 +18,7 @@ const EVIDENCE_PRIORITY = 320; // 武器が足元に近い時は先に回収（�
  */
 export class Arrest {
   private readonly unregs: (() => void)[] = [];
-  private readonly eye = new THREE.Vector3();
+  private readonly eye = new GFX.Vector3();
   private readonly el = document.createElement('div');
   private readonly bar = document.createElement('div');
   private readonly txt = document.createElement('div');

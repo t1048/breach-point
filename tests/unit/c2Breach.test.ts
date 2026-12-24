@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { createGameEventBus } from '../../src/core/events';
 import { AudioBridge, type AudioBridgeSink } from '../../src/core/AudioBridge';
 import type { RoomDef } from '../../src/core/types';
@@ -120,8 +120,8 @@ describe('F8 — C2 Explosive Breaching', () => {
       triggerEarRinging: vi.fn(),
       updateListener: vi.fn(),
     };
-    const eye = new THREE.Vector3(0, 1.6, -2.0);
-    const bridge = new AudioBridge(bus, audio, { getEyePosition: (out = new THREE.Vector3()) => out.copy(eye) }, []);
+    const eye = new GFX.Vector3(0, 1.6, -2.0);
+    const bridge = new AudioBridge(bus, audio, { getEyePosition: (out = new GFX.Vector3()) => out.copy(eye) }, []);
 
     bus.emit('c2Beep', { pos: { x: 0, y: 1, z: 0 }, urgent: true });
     expect(audio.playC2Beep).toHaveBeenCalledWith({ x: 0, y: 1, z: 0 }, true);
@@ -150,7 +150,7 @@ describe('F8 — C2 Explosive Breaching', () => {
     const door1 = new Door({ id: 'door_1', x: 0, z: 0, yaw: 0, maxAngle: 90, locked: true }, DOOR_CFG, 2.8, bus);
     const door2 = new Door({ id: 'door_2', x: 0, z: 0, yaw: 0, maxAngle: 90, locked: true }, DOOR_CFG, 2.8, bus);
     const rooms: RoomDef[] = [{ id: 'r1', name: 'Room', x: 0, z: -4, width: 10, depth: 8, floorY: 0 }];
-    const playerPos = new THREE.Vector3(0, 0, -1.5);
+    const playerPos = new GFX.Vector3(0, 0, -1.5);
     const addViewKick = vi.fn();
     const flashTrigger = vi.fn();
     const player = {
@@ -160,7 +160,7 @@ describe('F8 — C2 Explosive Breaching', () => {
       yawRad: 0,
       hp: 100,
       addViewKick,
-      getEyePosition: (out = new THREE.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
+      getEyePosition: (out = new GFX.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
       getBodyBounds: () => ({
         min: { x: playerPos.x - 0.3, y: playerPos.y, z: playerPos.z - 0.3 },
         max: { x: playerPos.x + 0.3, y: playerPos.y + 1.75, z: playerPos.z + 0.3 },
@@ -251,7 +251,7 @@ describe('F8 — C2 Explosive Breaching', () => {
     // Part B: Two cells sharing a single locked exterior door on releaseStackedEntry -> only ONE breacher & ONE c2Detonated
     const sharedDoor = new Door({ id: 'shared_door', x: 0, z: 5, yaw: 0, maxAngle: 90, locked: true }, DOOR_CFG, 2.8, bus);
     const rooms: RoomDef[] = [{ id: 'r1', name: 'Main Hall', x: 0, z: 0, width: 10, depth: 10, floorY: 0 }];
-    const playerPos = new THREE.Vector3(50, 0, 50); // far away so sense() does not abort stack
+    const playerPos = new GFX.Vector3(50, 0, 50); // far away so sense() does not abort stack
     const team = new SwatTeam({
       spawns: [
         { x: -1, y: 0, z: 8 },
@@ -266,7 +266,7 @@ describe('F8 — C2 Explosive Breaching', () => {
         isCrouching: false,
         yawRad: 0,
         hp: 100,
-        getEyePosition: (out = new THREE.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
+        getEyePosition: (out = new GFX.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
         getBodyBounds: () => ({ min: { x: 49.7, y: 0, z: 49.7 }, max: { x: 50.3, y: 1.75, z: 50.3 } }),
         takeDamage: vi.fn(() => 100),
       },

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { createGameEventBus } from '../../src/core/events';
 import type { RoomDef } from '../../src/core/types';
 import {
@@ -157,7 +157,7 @@ describe('F7 — Role-Split Pincer Flanking', () => {
     ];
     const southDoor = new Door({ id: 'south_door', x: 0, z: 4, yaw: 0, maxAngle: 90, locked: false }, DOOR_CFG, 2.8, bus);
     const northDoor = new Door({ id: 'north_door', x: 0, z: -4, yaw: 0, maxAngle: 90, locked: false }, DOOR_CFG, 2.8, bus);
-    const playerPos = new THREE.Vector3(0, 0, 0);
+    const playerPos = new GFX.Vector3(0, 0, 0);
 
     const team = new SwatTeam({
       spawns: [
@@ -173,7 +173,7 @@ describe('F7 — Role-Split Pincer Flanking', () => {
         isCrouching: false,
         yawRad: 0,
         hp: 100,
-        getEyePosition: (out = new THREE.Vector3()) => out.set(0, 1.6, 0),
+        getEyePosition: (out = new GFX.Vector3()) => out.set(0, 1.6, 0),
         getBodyBounds: () => ({ min: { x: -0.3, y: 0, z: -0.3 }, max: { x: 0.3, y: 1.75, z: 0.3 } }),
         takeDamage: vi.fn(() => 100),
       },
@@ -222,7 +222,7 @@ describe('F7 — Role-Split Pincer Flanking', () => {
     ];
     const southDoor = new Door({ id: 'south_door', x: 0, z: 4, yaw: 0, maxAngle: 90, locked: false }, DOOR_CFG, 2.8, bus);
     const northDoor = new Door({ id: 'north_door', x: 0, z: -4, yaw: 0, maxAngle: 90, locked: false }, DOOR_CFG, 2.8, bus);
-    const playerPos = new THREE.Vector3(0, 0, 0);
+    const playerPos = new GFX.Vector3(0, 0, 0);
 
     const team = new SwatTeam({
       spawns: [
@@ -238,7 +238,7 @@ describe('F7 — Role-Split Pincer Flanking', () => {
         isCrouching: false,
         yawRad: 0,
         hp: 100,
-        getEyePosition: (out = new THREE.Vector3()) => out.set(0, 1.6, 0),
+        getEyePosition: (out = new GFX.Vector3()) => out.set(0, 1.6, 0),
         getBodyBounds: () => ({ min: { x: -0.3, y: 0, z: -0.3 }, max: { x: 0.3, y: 1.75, z: 0.3 } }),
         takeDamage: vi.fn(() => 100),
       },
@@ -330,12 +330,12 @@ describe('F7 — Role-Split Pincer Flanking', () => {
       ],
       count: 4,
       player: {
-        position: new THREE.Vector3(0, 0, 0),
+        position: new GFX.Vector3(0, 0, 0),
         alive: true,
         isCrouching: false,
         yawRad: 0,
         hp: 100,
-        getEyePosition: (out = new THREE.Vector3()) => out.set(0, 1.6, 0),
+        getEyePosition: (out = new GFX.Vector3()) => out.set(0, 1.6, 0),
         getBodyBounds: () => ({ min: { x: -0.3, y: 0, z: -0.3 }, max: { x: 0.3, y: 1.75, z: 0.3 } }),
         takeDamage: vi.fn(() => 100),
       },
@@ -375,7 +375,7 @@ describe('F7 — Role-Split Pincer Flanking', () => {
     ];
     const southDoor = new Door({ id: 'south_door', x: 0, z: 4, yaw: 0, maxAngle: 90, locked: false }, DOOR_CFG, 2.8, bus);
     const northDoor = new Door({ id: 'north_door', x: 0, z: -4, yaw: 0, maxAngle: 90, locked: true }, DOOR_CFG, 2.8, bus);
-    const playerPos = new THREE.Vector3(0, 0, 0);
+    const playerPos = new GFX.Vector3(0, 0, 0);
     const team = new SwatTeam({
       spawns: [
         { x: 0, y: 0, z: 3 },
@@ -390,7 +390,7 @@ describe('F7 — Role-Split Pincer Flanking', () => {
         isCrouching: false,
         yawRad: 0,
         hp: 100,
-        getEyePosition: (out = new THREE.Vector3()) => out.set(0, 1.6, 0),
+        getEyePosition: (out = new GFX.Vector3()) => out.set(0, 1.6, 0),
         getBodyBounds: () => ({ min: { x: -0.3, y: 0, z: -0.3 }, max: { x: 0.3, y: 1.75, z: 0.3 } }),
         takeDamage: vi.fn(() => 100),
       },
@@ -443,7 +443,7 @@ describe('F7 — Role-Split Pincer Flanking', () => {
       kind: 'wall',
       aabb: { min: { x: -3.6, y: 0, z: -8.7 }, max: { x: 3.6, y: 2.4, z: -8.4 } },
     };
-    const playerPos = new THREE.Vector3(0, 0, 0);
+    const playerPos = new GFX.Vector3(0, 0, 0);
     const team = new SwatTeam({
       spawns: [{ x: -1, y: 0, z: -6 }],
       count: 1,
@@ -453,7 +453,7 @@ describe('F7 — Role-Split Pincer Flanking', () => {
         isCrouching: false,
         yawRad: 0,
         hp: 100,
-        getEyePosition: (out = new THREE.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
+        getEyePosition: (out = new GFX.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
         getBodyBounds: () => ({
           min: { x: playerPos.x - 0.3, y: 0, z: playerPos.z - 0.3 },
           max: { x: playerPos.x + 0.3, y: playerPos.y + 1.75, z: playerPos.z + 0.3 },

@@ -94,7 +94,7 @@ import {
  *   buildSafeMinimalModularLayout の正準レイアウトを同じコンパイル工程に通す。
  * - verifyFallbackFeasibility: 重み > 0 の全プロファイルで最小構成器を実行し、不成立なら DataError
  *   （FallbackInfeasibleError は DataError の派生。DataError は依存のない core/DataError.ts にあり循環 import しない）。
- * Three.js は使わず、乱数は引数のシードからの Rng のみ（Math.random・時刻を参照しない）。
+ * 描画層（gfx）は使わず、乱数は引数のシードからの Rng のみ（Math.random・時刻を参照しない）。
  */
 
 /** 屋内家具の壁面からの内側余白(m)（壁厚の半分に足す） */

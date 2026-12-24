@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../../../gfx';
 import type { NoiseKind, NoiseSource } from '../../../core/events';
 import { t } from '../../../core/i18n';
 import {
@@ -71,7 +71,7 @@ import {
   type SwatTeamHost,
 } from './swatTypes';
 
-const C2_FIREBALL_GEO = new THREE.SphereGeometry(1, 10, 8);
+const C2_FIREBALL_GEO = new GFX.SphereGeometry(1, 10, 8);
 C2_FIREBALL_GEO.userData.shared = true;
 
 const MEDIA_SCRUTINY_PRESSURE_RATE_MUL = 1 / 1.35;
@@ -81,7 +81,7 @@ const MEDIA_SCRUTINY_C2_MIN_LOCKED_DOORS = 3;
 export interface SwatTacticsHost {
   readonly d: SwatTeamDeps;
   readonly intel: SwatIntel;
-  readonly root: THREE.Group;
+  readonly root: GFX.Group;
   readonly rooms: readonly RoomDef[];
   readonly hunters: SwatHunter[];
   readonly combatCtx: CombatContext;
@@ -134,8 +134,8 @@ export class SwatTacticsCoordinator {
   private pincerPlanCd = 0;
   private pincerRadioCd = 0;
   private readonly encounteredLockedDoors = new Set<string>();
-  readonly c2BlastLight = new THREE.PointLight(0xffb866, 0, 14, 2);
-  private readonly c2Blasts: { mesh: THREE.Mesh; t: number }[] = [];
+  readonly c2BlastLight = new GFX.PointLight(0xffb866, 0, 14, 2);
+  private readonly c2Blasts: { mesh: GFX.Mesh; t: number }[] = [];
   private readonly c2Choice = new Map<string, boolean>();
   private readonly c2PlantSec = new Map<string, number>();
   private readonly armedC2 = new Map<string, { door: Door; side: number; by: SwatHunter; t: number; beepT: number }>();
@@ -650,14 +650,14 @@ export class SwatTacticsCoordinator {
       z: doorCenter.z + blastDir.z * 0.25,
     };
 
-    const fireball = new THREE.Mesh(
+    const fireball = new GFX.Mesh(
       C2_FIREBALL_GEO,
-      new THREE.MeshBasicMaterial({
+      new GFX.MeshBasicMaterial({
         color: 0xffb85c,
         transparent: true,
         opacity: 0.85,
         depthWrite: false,
-        blending: THREE.AdditiveBlending,
+        blending: GFX.AdditiveBlending,
       }),
     );
     fireball.scale.setScalar(0.45);
@@ -711,13 +711,13 @@ export class SwatTacticsCoordinator {
       if (b.t < 0.45) {
         const s = 0.45 * (1 + b.t * 5.2);
         b.mesh.scale.setScalar(s);
-        (b.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.85 * (1 - b.t / 0.45));
+        (b.mesh.material as GFX.MeshBasicMaterial).opacity = Math.max(0, 0.85 * (1 - b.t / 0.45));
       } else {
         b.mesh.visible = false;
       }
       if (b.t > 0.55) {
         this.host.root.remove(b.mesh);
-        (b.mesh.material as THREE.Material).dispose();
+        (b.mesh.material as GFX.Material).dispose();
         this.c2Blasts.splice(i, 1);
       }
     }
@@ -815,7 +815,7 @@ export class SwatTacticsCoordinator {
     const vel = computeBallisticVelocity(origin, { x: target.x, y: target.y + 0.3, z: target.z }, gas.gravity ?? 9.8, 9, 0.35, 0.9);
     gas.throwFrom(origin, vel, by.id, 1.2);
     this.gasLeft--;
-    this.gasCd = THREE.MathUtils.lerp(GAS_TEAM_CD, GAS_TEAM_CD * 0.65, this.pressure);
+    this.gasCd = GFX.MathUtils.lerp(GAS_TEAM_CD, GAS_TEAM_CD * 0.65, this.pressure);
     this.host.intel.resetStay();
     const [gasJa, gasEn] = dugInGasLine(room.name);
     this.host.queueRadio(by, gasJa, gasEn);
@@ -839,7 +839,7 @@ export class SwatTacticsCoordinator {
     if (!plan) return false;
     gas.throwFrom(origin, plan.velocity, by.id, plan.fuse);
     this.gasLeft--;
-    this.gasCd = THREE.MathUtils.lerp(GAS_TEAM_CD, GAS_TEAM_CD * 0.65, this.pressure);
+    this.gasCd = GFX.MathUtils.lerp(GAS_TEAM_CD, GAS_TEAM_CD * 0.65, this.pressure);
     const [gasJa, gasEn] = dugInGasLine(this.host.roomName(target));
     this.host.queueRadio(by, gasJa, gasEn);
     return true;
@@ -878,7 +878,7 @@ export class SwatTacticsCoordinator {
     const room = this.host.rooms.find((r) => r.id === stay.roomId);
     if (!room || !this.host.d.tearGas || this.gasLeft <= 0 || this.gasCd > 0 || this.gasRetryCd > 0) return;
     const campSec = this.host.d.intel?.campSec ?? CAMP_GAS_THRESHOLD_SEC;
-    const threshold = THREE.MathUtils.lerp(campSec, Math.max(1, campSec - 4), this.pressure);
+    const threshold = GFX.MathUtils.lerp(campSec, Math.max(1, campSec - 4), this.pressure);
     if (stay.sec < threshold) return;
     if (this.host.hostageShieldUp()) return;
 
@@ -923,7 +923,7 @@ export class SwatTacticsCoordinator {
         if (!plan) continue;
         gas.throwFrom(origin, plan.velocity, h.id, plan.fuse);
         this.gasLeft--;
-        this.gasCd = THREE.MathUtils.lerp(GAS_TEAM_CD, GAS_TEAM_CD * 0.65, this.pressure);
+        this.gasCd = GFX.MathUtils.lerp(GAS_TEAM_CD, GAS_TEAM_CD * 0.65, this.pressure);
         const [gasJa, gasEn] = dugInGasLine(room.name);
         this.host.queueRadio(h, gasJa, gasEn);
         return true;
@@ -1019,7 +1019,7 @@ export class SwatTacticsCoordinator {
   dispose(): void {
     for (const b of this.c2Blasts) {
       this.host.root.remove(b.mesh);
-      (b.mesh.material as THREE.Material).dispose();
+      (b.mesh.material as GFX.Material).dispose();
     }
     this.c2Blasts.length = 0;
     this.c2BlastLight.intensity = 0;
