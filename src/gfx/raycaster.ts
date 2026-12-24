@@ -15,8 +15,6 @@ export interface Intersection {
 /** 外接球・外接箱で落とすときの余裕。面すれすれの当たりを丸め誤差で落とさない */
 const BOUNDS_MARGIN = 1e-4;
 
-const center = new Vector3();
-const axisScale = new Vector3();
 const inverse = new Matrix4();
 const local = new Ray();
 const box = new Box3();
@@ -49,9 +47,10 @@ export class Raycaster {
   private intersectMesh(o: Object3D, hits: Intersection[]): void {
     const mesh = o as Mesh;
     if (!mesh.isMesh) return;
+    // 大半の物体はここで落ちる。頂点データに触れるのは残ったものだけにする
+    if (!this.reachesSphere(mesh)) return;
     const p = mesh.geometry.attributes.position;
     if (!p) return;
-    if (!this.reachesSphere(mesh)) return;
     local.copy(this.ray).applyMatrix4(inverse.copy(mesh.matrixWorld).invert());
     if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
     box.copy(mesh.geometry.boundingBox!);
@@ -107,18 +106,30 @@ export class Raycaster {
     box.max.addScalar(BOUNDS_MARGIN);
   }
 
-  /** レイの near〜far が物体の外接球に届くか。届かなければ三角形を調べなくてよい */
+  /**
+   * レイの near〜far が物体の外接球に届くか。届かなければ三角形を調べなくてよい。
+   * 物体の数 × レイの数だけ呼ばれるので、ベクトル型を介さずに計算する。
+   */
   private reachesSphere(mesh: Mesh): boolean {
-    if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
-    const sphere = mesh.geometry.boundingSphere!;
-    if (sphere.radius < 0) return false;
-    const m = mesh.matrixWorld;
-    axisScale.setFromMatrixScale(m);
-    const scale = Math.max(axisScale.x, axisScale.y, axisScale.z);
-    const { origin, direction } = this.ray;
-    center.copy(sphere.center).applyMatrix4(m).sub(origin);
-    const t = Math.min(Math.max(center.dot(direction), this.near), this.far);
-    const reach = sphere.radius * scale + BOUNDS_MARGIN;
-    return center.addScaledVector(direction, -t).lengthSq() <= reach * reach;
+    const geometry = mesh.geometry;
+    if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+    const { center, radius } = geometry.boundingSphere!;
+    if (radius < 0) return false;
+    const e = mesh.matrixWorld.elements;
+    const o = this.ray.origin;
+    const d = this.ray.direction;
+    const cx = center.x, cy = center.y, cz = center.z;
+    const x = e[0]! * cx + e[4]! * cy + e[8]! * cz + e[12]! - o.x;
+    const y = e[1]! * cx + e[5]! * cy + e[9]! * cz + e[13]! - o.y;
+    const z = e[2]! * cx + e[6]! * cy + e[10]! * cz + e[14]! - o.z;
+    const t = Math.min(Math.max(x * d.x + y * d.y + z * d.z, this.near), this.far);
+    const rx = x - d.x * t, ry = y - d.y * t, rz = z - d.z * t;
+    const scaleSq = Math.max(
+      e[0]! * e[0]! + e[1]! * e[1]! + e[2]! * e[2]!,
+      e[4]! * e[4]! + e[5]! * e[5]! + e[6]! * e[6]!,
+      e[8]! * e[8]! + e[9]! * e[9]! + e[10]! * e[10]!,
+    );
+    const reach = radius * Math.sqrt(scaleSq) + BOUNDS_MARGIN;
+    return rx * rx + ry * ry + rz * rz <= reach * reach;
   }
 }
