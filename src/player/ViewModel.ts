@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 import type { TextureLibrary } from '../world/Materials';
 
 const MAX_DT = 0.05;
@@ -19,54 +19,54 @@ export type InteractAnimKind = 'heal' | 'lock' | 'trap' | 'barricade' | 'restrai
 
 /** 一人称装備専用のカメラとモデル。装備 ID で部品構成を切り替える。 */
 export class ViewModel {
-  readonly root = new THREE.Group();
-  readonly camera = new THREE.PerspectiveCamera(60, 1, 0.02, 4);
-  private readonly holder = new THREE.Group();
+  readonly root = new GFX.Group();
+  readonly camera = new GFX.PerspectiveCamera(60, 1, 0.02, 4);
+  private readonly holder = new GFX.Group();
   /** 銃本体（リロード時に傾ける） */
-  private readonly gun = new THREE.Group();
+  private readonly gun = new GFX.Group();
   /** 弾倉（抜いて差し替える）。弾倉のない装備では空のまま */
-  private readonly mag = new THREE.Group();
+  private readonly mag = new GFX.Group();
   /** 左手（リロード時だけ弾倉を持って現れる）。mag の子なので弾倉に追従する */
-  private readonly offHand = new THREE.Group();
+  private readonly offHand = new GFX.Group();
   /** 拳銃の両手保持で添える左手（リロード中は弾倉側の左手に任せて隠す） */
-  private readonly supportHand = new THREE.Group();
+  private readonly supportHand = new GFX.Group();
   /** C.A.R. システムの構え（胸元に引き付けて銃を内側へ傾ける）を使う装備か */
   private carStance = false;
   /** C.A.R. 構えへの移行度 0..1（持ち替え時に胸元へ引き寄せる動き） */
   private carBlend = 0;
   /** インタラクト時の左手アニメーション用グループ（武器切替の影響を受けない） */
-  private readonly interactGroup = new THREE.Group();
-  private readonly interactMedkit = new THREE.Group();
-  private readonly interactTool = new THREE.Group();
-  private readonly interactGeos: THREE.BufferGeometry[] = [];
-  private readonly interactMats: THREE.Material[] = [];
+  private readonly interactGroup = new GFX.Group();
+  private readonly interactMedkit = new GFX.Group();
+  private readonly interactTool = new GFX.Group();
+  private readonly interactGeos: GFX.BufferGeometry[] = [];
+  private readonly interactMats: GFX.Material[] = [];
   private interactBlend = 0;
   private interactPhase = 0;
   private lastInteractKind: InteractAnimKind = 'lock';
   private interactPulseLeft = 0;
   private interactPulseKind: InteractAnimKind = 'doorTap';
   /** ドア蹴りアニメーション用の右脚＋コンバットブーツ */
-  private readonly kickGroup = new THREE.Group();
-  private readonly kickGeos: THREE.BufferGeometry[] = [];
-  private readonly kickMats: THREE.Material[] = [];
+  private readonly kickGroup = new GFX.Group();
+  private readonly kickGeos: GFX.BufferGeometry[] = [];
+  private readonly kickMats: GFX.Material[] = [];
   private doorKickActive = false;
   private doorKickT = 0;
   private doorKickDuration = 0.65;
   /** オプティワンドの伸縮ロッド部 */
-  private readonly wandShaft = new THREE.Group();
+  private readonly wandShaft = new GFX.Group();
   /** オプティワンドの先端カメラヘッド（首振り追従） */
-  private readonly wandHead = new THREE.Group();
-  private wandScreenMat: THREE.MeshBasicMaterial | null = null;
-  private wandLedMat: THREE.MeshBasicMaterial | null = null;
-  private readonly magRest = new THREE.Vector3();
+  private readonly wandHead = new GFX.Group();
+  private wandScreenMat: GFX.MeshBasicMaterial | null = null;
+  private wandLedMat: GFX.MeshBasicMaterial | null = null;
+  private readonly magRest = new GFX.Vector3();
   private hasMag = false;
   /** 抜き差し方向（弾倉の向き。拳銃はグリップ角に合わせる） */
-  private readonly magAxis = new THREE.Vector3(0, -1, 0);
-  private parent: THREE.Object3D = this.gun;
+  private readonly magAxis = new GFX.Vector3(0, -1, 0);
+  private parent: GFX.Object3D = this.gun;
   private kickZ = 0;
   private kickPitch = 0;
-  private readonly geos: THREE.BufferGeometry[] = [];
-  private readonly mats: THREE.Material[] = [];
+  private readonly geos: GFX.BufferGeometry[] = [];
+  private readonly mats: GFX.Material[] = [];
   private style = '';
   get hasMagazine(): boolean {
     return this.hasMag;
@@ -104,7 +104,7 @@ export class ViewModel {
    * リザルトの解放演出用。手を描かずに装備モデルだけを組み、そのグループを返す
    * （呼び出し側のシーンへ付け替えてよい。ジオメトリ・マテリアルの解放は dispose()）。
    */
-  buildShowcase(style: string): THREE.Group {
+  buildShowcase(style: string): GFX.Group {
     this.noHands = true;
     this.rebuild(style);
     this.offHand.visible = false;
@@ -456,7 +456,7 @@ export class ViewModel {
     this.style = style;
     for (const g of this.geos) g.dispose();
     for (const m of this.mats) {
-      if (m instanceof THREE.MeshStandardMaterial) m.map = null;
+      if (m instanceof GFX.MeshStandardMaterial) m.map = null;
       m.dispose();
     }
     this.geos.length = 0;
@@ -489,15 +489,15 @@ export class ViewModel {
     else this.buildCarbine();
   }
 
-  private metal(color = 0x565f68): THREE.MeshStandardMaterial {
-    const m = new THREE.MeshStandardMaterial({ map: this.textures.get('metal'), color, roughness: 0.48, metalness: 0.15 });
+  private metal(color = 0x565f68): GFX.MeshStandardMaterial {
+    const m = new GFX.MeshStandardMaterial({ map: this.textures.get('metal'), color, roughness: 0.48, metalness: 0.15 });
     this.mats.push(m);
     return m;
   }
 
-  private add(geo: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number): void {
+  private add(geo: GFX.BufferGeometry, material: GFX.Material, x: number, y: number, z: number): void {
     this.geos.push(geo);
-    const mesh = new THREE.Mesh(geo, material);
+    const mesh = new GFX.Mesh(geo, material);
     mesh.position.set(x, y, z);
     this.parent.add(mesh);
   }
@@ -521,15 +521,15 @@ export class ViewModel {
   private buildOffHand(): void {
     if (this.noHands) return;
     const glove = this.glove();
-    const sleeve = new THREE.MeshStandardMaterial({ color: 0x465044, map: this.textures.get('fabric'), roughness: 0.92 });
+    const sleeve = new GFX.MeshStandardMaterial({ color: 0x465044, map: this.textures.get('fabric'), roughness: 0.92 });
     this.mats.push(sleeve);
     const palmY = -0.1;
-    this.add(new THREE.BoxGeometry(0.07, 0.05, 0.085), glove, -0.012, palmY, 0.004);
+    this.add(new GFX.BoxGeometry(0.07, 0.05, 0.085), glove, -0.012, palmY, 0.004);
     for (let f = 0; f < 4; f++) {
-      this.add(new THREE.BoxGeometry(0.014, 0.05, 0.016).rotateZ(-0.25), glove, 0.03, palmY + 0.03, -0.03 + f * 0.019);
+      this.add(new GFX.BoxGeometry(0.014, 0.05, 0.016).rotateZ(-0.25), glove, 0.03, palmY + 0.03, -0.03 + f * 0.019);
     }
-    this.add(new THREE.BoxGeometry(0.02, 0.05, 0.02).rotateZ(0.5), glove, -0.04, palmY + 0.03, -0.02);
-    const forearm = new THREE.BoxGeometry(0.08, 0.26, 0.078);
+    this.add(new GFX.BoxGeometry(0.02, 0.05, 0.02).rotateZ(0.5), glove, -0.04, palmY + 0.03, -0.02);
+    const forearm = new GFX.BoxGeometry(0.08, 0.26, 0.078);
     forearm.rotateX(0.9).rotateZ(0.7);
     this.add(forearm, sleeve, -0.09, palmY - 0.1, 0.08);
   }
@@ -537,22 +537,22 @@ export class ViewModel {
   private buildGun(barrel: number, stock: number): void {
     const metal = this.metal();
     const dark = this.metal(0x394149);
-    this.add(new THREE.BoxGeometry(0.065, 0.075, 0.21), metal, 0, 0, -0.075);
+    this.add(new GFX.BoxGeometry(0.065, 0.075, 0.21), metal, 0, 0, -0.075);
     const foreEnd = barrel - 0.16;
-    this.add(new THREE.BoxGeometry(0.052, 0.052, foreEnd), dark, 0, 0, -0.14 - foreEnd / 2);
-    this.add(new THREE.CylinderGeometry(0.011, 0.011, 0.12, 12).rotateX(Math.PI / 2), metal, 0, 0, -barrel + 0.04);
-    this.add(new THREE.BoxGeometry(0.06, 0.065, stock), this.metal(0x1c1f22), 0, -0.01, stock / 2 + 0.02);
+    this.add(new GFX.BoxGeometry(0.052, 0.052, foreEnd), dark, 0, 0, -0.14 - foreEnd / 2);
+    this.add(new GFX.CylinderGeometry(0.011, 0.011, 0.12, 12).rotateX(Math.PI / 2), metal, 0, 0, -barrel + 0.04);
+    this.add(new GFX.BoxGeometry(0.06, 0.065, stock), this.metal(0x1c1f22), 0, -0.01, stock / 2 + 0.02);
     this.withMag(0, -0.025, -0.095, 0.12, () => {
-      this.add(new THREE.BoxGeometry(0.037, 0.10, 0.055).rotateX(0.12), dark, 0, -0.045, -0.006);
-      this.add(new THREE.BoxGeometry(0.041, 0.012, 0.06), this.metal(0x2a2f34), 0, -0.095, -0.012);
+      this.add(new GFX.BoxGeometry(0.037, 0.10, 0.055).rotateX(0.12), dark, 0, -0.045, -0.006);
+      this.add(new GFX.BoxGeometry(0.041, 0.012, 0.06), this.metal(0x2a2f34), 0, -0.095, -0.012);
     });
-    this.add(new THREE.BoxGeometry(0.022, 0.035, 0.055), dark, 0, 0.05, -0.08);
-    this.add(new THREE.BoxGeometry(0.05, 0.095, 0.055), metal, 0, -0.065, 0.012);
+    this.add(new GFX.BoxGeometry(0.022, 0.035, 0.055), dark, 0, 0.05, -0.08);
+    this.add(new GFX.BoxGeometry(0.05, 0.095, 0.055), metal, 0, -0.065, 0.012);
     this.buildHand(0.015, -0.08, 0.026);
   }
 
-  private wood(color = 0x5c3e26): THREE.MeshStandardMaterial {
-    const m = new THREE.MeshStandardMaterial({ map: this.textures.get('wood'), color, roughness: 0.78 });
+  private wood(color = 0x5c3e26): GFX.MeshStandardMaterial {
+    const m = new GFX.MeshStandardMaterial({ map: this.textures.get('wood'), color, roughness: 0.78 });
     this.mats.push(m);
     return m;
   }
@@ -561,7 +561,7 @@ export class ViewModel {
   private buildSuppressedGun(): void {
     this.buildCarbine();
     const supp = this.metal(0x252a30);
-    this.add(new THREE.CylinderGeometry(0.019, 0.019, 0.17, 14).rotateX(Math.PI / 2), supp, 0, -0.002, -0.62);
+    this.add(new GFX.CylinderGeometry(0.019, 0.019, 0.17, 14).rotateX(Math.PI / 2), supp, 0, -0.002, -0.62);
   }
 
   /** ショットガン（sawedOff=true で容疑者用ソードオフ） */
@@ -570,21 +570,21 @@ export class ViewModel {
     const dark = this.metal(0x282d33);
     const woodMat = this.wood();
     const barrelLen = sawedOff ? 0.34 : 0.56;
-    this.add(new THREE.BoxGeometry(0.062, 0.07, 0.19), metal, 0, 0, -0.07);
+    this.add(new GFX.BoxGeometry(0.062, 0.07, 0.19), metal, 0, 0, -0.07);
     if (sawedOff) {
       // 二連バレル＋切り詰め木製ストック
-      this.add(new THREE.CylinderGeometry(0.014, 0.014, barrelLen, 12).rotateX(Math.PI / 2), metal, -0.015, 0.012, -0.14 - barrelLen / 2);
-      this.add(new THREE.CylinderGeometry(0.014, 0.014, barrelLen, 12).rotateX(Math.PI / 2), metal, 0.015, 0.012, -0.14 - barrelLen / 2);
-      this.add(new THREE.BoxGeometry(0.056, 0.044, 0.15), woodMat, 0, -0.018, -0.22);
-      this.add(new THREE.BoxGeometry(0.052, 0.085, 0.11).rotateX(-0.35), woodMat, 0, -0.055, 0.055);
+      this.add(new GFX.CylinderGeometry(0.014, 0.014, barrelLen, 12).rotateX(Math.PI / 2), metal, -0.015, 0.012, -0.14 - barrelLen / 2);
+      this.add(new GFX.CylinderGeometry(0.014, 0.014, barrelLen, 12).rotateX(Math.PI / 2), metal, 0.015, 0.012, -0.14 - barrelLen / 2);
+      this.add(new GFX.BoxGeometry(0.056, 0.044, 0.15), woodMat, 0, -0.018, -0.22);
+      this.add(new GFX.BoxGeometry(0.052, 0.085, 0.11).rotateX(-0.35), woodMat, 0, -0.055, 0.055);
     } else {
       // タクティカル・ポンプアクション（銃身＋チューブ弾倉＋フォアエンド）
-      this.add(new THREE.CylinderGeometry(0.015, 0.015, barrelLen, 12).rotateX(Math.PI / 2), metal, 0, 0.015, -0.14 - barrelLen / 2);
-      this.add(new THREE.CylinderGeometry(0.013, 0.013, barrelLen * 0.85, 12).rotateX(Math.PI / 2), dark, 0, -0.015, -0.14 - barrelLen * 0.42);
-      this.add(new THREE.BoxGeometry(0.058, 0.048, 0.18), dark, 0, -0.018, -0.34);
-      this.add(new THREE.BoxGeometry(0.058, 0.068, 0.22), dark, 0, -0.012, 0.13);
+      this.add(new GFX.CylinderGeometry(0.015, 0.015, barrelLen, 12).rotateX(Math.PI / 2), metal, 0, 0.015, -0.14 - barrelLen / 2);
+      this.add(new GFX.CylinderGeometry(0.013, 0.013, barrelLen * 0.85, 12).rotateX(Math.PI / 2), dark, 0, -0.015, -0.14 - barrelLen * 0.42);
+      this.add(new GFX.BoxGeometry(0.058, 0.048, 0.18), dark, 0, -0.018, -0.34);
+      this.add(new GFX.BoxGeometry(0.058, 0.068, 0.22), dark, 0, -0.012, 0.13);
     }
-    this.add(new THREE.BoxGeometry(0.046, 0.09, 0.052), dark, 0, -0.062, 0.01);
+    this.add(new GFX.BoxGeometry(0.046, 0.09, 0.052), dark, 0, -0.062, 0.01);
     this.buildHand(0.015, -0.078, 0.024);
   }
 
@@ -593,14 +593,14 @@ export class ViewModel {
     const steel = this.metal(0x343a40);
     const dark = this.metal(0x23272b);
     const woodMat = this.wood();
-    this.add(new THREE.BoxGeometry(0.064, 0.074, 0.22), steel, 0, 0, -0.075);
-    this.add(new THREE.BoxGeometry(0.054, 0.056, 0.24), woodMat, 0, -0.004, -0.27);
-    this.add(new THREE.CylinderGeometry(0.012, 0.012, 0.22, 12).rotateX(Math.PI / 2), steel, 0, 0.004, -0.46);
-    this.add(new THREE.BoxGeometry(0.058, 0.066, 0.23), woodMat, 0, -0.014, 0.135);
+    this.add(new GFX.BoxGeometry(0.064, 0.074, 0.22), steel, 0, 0, -0.075);
+    this.add(new GFX.BoxGeometry(0.054, 0.056, 0.24), woodMat, 0, -0.004, -0.27);
+    this.add(new GFX.CylinderGeometry(0.012, 0.012, 0.22, 12).rotateX(Math.PI / 2), steel, 0, 0.004, -0.46);
+    this.add(new GFX.BoxGeometry(0.058, 0.066, 0.23), woodMat, 0, -0.014, 0.135);
     this.withMag(0, -0.028, -0.11, 0.22, () => {
-      this.add(new THREE.BoxGeometry(0.036, 0.13, 0.058).rotateX(0.22), dark, 0, -0.06, -0.012);
+      this.add(new GFX.BoxGeometry(0.036, 0.13, 0.058).rotateX(0.22), dark, 0, -0.06, -0.012);
     });
-    this.add(new THREE.BoxGeometry(0.046, 0.095, 0.05), woodMat, 0, -0.065, 0.012);
+    this.add(new GFX.BoxGeometry(0.046, 0.095, 0.05), woodMat, 0, -0.065, 0.012);
     this.buildHand(0.015, -0.08, 0.026);
   }
 
@@ -614,32 +614,32 @@ export class ViewModel {
     const polymer = this.metal(0x2a2d31);
     const rail = this.metal(0x464c53);
     const steel = this.metal(0x15181b);
-    const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number): void => this.add(geo, m, x, y, z);
-    const rodZ = (r0: number, r1: number, len: number, seg = 12): THREE.CylinderGeometry =>
-      new THREE.CylinderGeometry(r0, r1, len, seg).rotateX(Math.PI / 2);
+    const add = (geo: GFX.BufferGeometry, m: GFX.Material, x: number, y: number, z: number): void => this.add(geo, m, x, y, z);
+    const rodZ = (r0: number, r1: number, len: number, seg = 12): GFX.CylinderGeometry =>
+      new GFX.CylinderGeometry(r0, r1, len, seg).rotateX(Math.PI / 2);
 
     // アッパーレシーバー＋トップレール（ハンドガードまで連続）
-    add(new THREE.BoxGeometry(0.05, 0.048, 0.2), anod, 0, 0.004, -0.08);
-    add(new THREE.BoxGeometry(0.032, 0.01, 0.46), rail, 0, 0.033, -0.2);
-    for (let i = 0; i < 22; i++) add(new THREE.BoxGeometry(0.036, 0.005, 0.009), rail, 0, 0.04, 0.018 - i * 0.021);
+    add(new GFX.BoxGeometry(0.05, 0.048, 0.2), anod, 0, 0.004, -0.08);
+    add(new GFX.BoxGeometry(0.032, 0.01, 0.46), rail, 0, 0.033, -0.2);
+    for (let i = 0; i < 22; i++) add(new GFX.BoxGeometry(0.036, 0.005, 0.009), rail, 0, 0.04, 0.018 - i * 0.021);
     // エジェクションポートカバー・フォワードアシスト（右側面）
-    add(new THREE.BoxGeometry(0.004, 0.022, 0.06), steel, 0.026, 0.004, -0.085);
+    add(new GFX.BoxGeometry(0.004, 0.022, 0.06), steel, 0.026, 0.004, -0.085);
     add(rodZ(0.008, 0.008, 0.03, 8).rotateY(-0.5), anod, 0.026, 0.012, -0.03);
     // チャージングハンドル（後端の T 字）
-    add(new THREE.BoxGeometry(0.05, 0.01, 0.018), polymer, 0, 0.022, 0.026);
+    add(new GFX.BoxGeometry(0.05, 0.01, 0.018), polymer, 0, 0.022, 0.026);
 
     // ロワーレシーバー＋マガジンウェル＋トリガーガード
-    add(new THREE.BoxGeometry(0.046, 0.036, 0.18), anod, 0, -0.036, -0.072);
-    add(new THREE.BoxGeometry(0.05, 0.05, 0.072), anod, 0, -0.068, -0.112);
-    add(new THREE.BoxGeometry(0.012, 0.006, 0.06), anod, 0, -0.072, -0.045);
-    add(new THREE.BoxGeometry(0.005, 0.022, 0.012).rotateX(0.3), steel, 0, -0.064, -0.05);
+    add(new GFX.BoxGeometry(0.046, 0.036, 0.18), anod, 0, -0.036, -0.072);
+    add(new GFX.BoxGeometry(0.05, 0.05, 0.072), anod, 0, -0.068, -0.112);
+    add(new GFX.BoxGeometry(0.012, 0.006, 0.06), anod, 0, -0.072, -0.045);
+    add(new GFX.BoxGeometry(0.005, 0.022, 0.012).rotateX(0.3), steel, 0, -0.064, -0.05);
     // セレクター・マグキャッチ
     add(rodZ(0.007, 0.007, 0.012, 8).rotateY(Math.PI / 2), steel, -0.025, -0.03, -0.01);
-    add(new THREE.BoxGeometry(0.006, 0.012, 0.012), steel, 0.026, -0.05, -0.075);
+    add(new GFX.BoxGeometry(0.006, 0.012, 0.012), steel, 0.026, -0.05, -0.075);
 
     // 樹脂ピストルグリップ（指掛けの段付き）
-    add(new THREE.BoxGeometry(0.036, 0.105, 0.046).rotateX(0.32), polymer, 0, -0.094, 0.006);
-    add(new THREE.BoxGeometry(0.038, 0.012, 0.05).rotateX(0.32), polymer, 0, -0.148, 0.024);
+    add(new GFX.BoxGeometry(0.036, 0.105, 0.046).rotateX(0.32), polymer, 0, -0.094, 0.006);
+    add(new GFX.BoxGeometry(0.038, 0.012, 0.05).rotateX(0.32), polymer, 0, -0.148, 0.024);
 
     // M-LOK フリーフロートハンドガード（八角断面）＋スロット
     const hgLen = 0.27;
@@ -647,51 +647,51 @@ export class ViewModel {
     add(rodZ(0.031, 0.031, hgLen, 8).rotateZ(Math.PI / 8), anod, 0, -0.002, hgZ);
     for (const side of [-1, 1]) {
       for (let i = 0; i < 4; i++) {
-        add(new THREE.BoxGeometry(0.004, 0.012, 0.03), steel, side * 0.0295, -0.002, -0.21 - i * 0.06);
+        add(new GFX.BoxGeometry(0.004, 0.012, 0.03), steel, side * 0.0295, -0.002, -0.21 - i * 0.06);
       }
     }
-    for (let i = 0; i < 4; i++) add(new THREE.BoxGeometry(0.012, 0.004, 0.03), steel, 0, -0.031, -0.21 - i * 0.06);
+    for (let i = 0; i < 4; i++) add(new GFX.BoxGeometry(0.012, 0.004, 0.03), steel, 0, -0.031, -0.21 - i * 0.06);
     // バレル＋A2 フラッシュハイダー
     add(rodZ(0.0095, 0.0095, 0.08), steel, 0, -0.002, -0.49);
     add(rodZ(0.012, 0.012, 0.05), steel, 0, -0.002, -0.55);
-    for (let i = 0; i < 3; i++) add(new THREE.BoxGeometry(0.026, 0.004, 0.008), anod, 0, 0.008, -0.54 - i * 0.012);
+    for (let i = 0; i < 3; i++) add(new GFX.BoxGeometry(0.026, 0.004, 0.008), anod, 0, 0.008, -0.54 - i * 0.012);
 
     // 折りたたみ式バックアップサイト（前後、倒した状態）
-    add(new THREE.BoxGeometry(0.026, 0.012, 0.03), polymer, 0, 0.045, -0.41);
-    add(new THREE.BoxGeometry(0.026, 0.012, 0.028), polymer, 0, 0.045, 0.005);
+    add(new GFX.BoxGeometry(0.026, 0.012, 0.03), polymer, 0, 0.045, -0.41);
+    add(new GFX.BoxGeometry(0.026, 0.012, 0.028), polymer, 0, 0.045, 0.005);
 
     // マイクロドットサイト（ライザーマウント＋筒＋レンズ）
-    add(new THREE.BoxGeometry(0.03, 0.022, 0.05), rail, 0, 0.052, -0.07);
+    add(new GFX.BoxGeometry(0.03, 0.022, 0.05), rail, 0, 0.052, -0.07);
     add(rodZ(0.019, 0.019, 0.055, 14), polymer, 0, 0.082, -0.07);
-    add(new THREE.BoxGeometry(0.014, 0.014, 0.014), polymer, 0.02, 0.082, -0.07);
-    add(new THREE.BoxGeometry(0.014, 0.012, 0.014), polymer, 0, 0.104, -0.07);
-    const lens = new THREE.MeshStandardMaterial({ color: 0x3c5a66, roughness: 0.08, metalness: 0.4, transparent: true, opacity: 0.6 });
+    add(new GFX.BoxGeometry(0.014, 0.014, 0.014), polymer, 0.02, 0.082, -0.07);
+    add(new GFX.BoxGeometry(0.014, 0.012, 0.014), polymer, 0, 0.104, -0.07);
+    const lens = new GFX.MeshStandardMaterial({ color: 0x3c5a66, roughness: 0.08, metalness: 0.4, transparent: true, opacity: 0.6 });
     this.mats.push(lens);
-    add(new THREE.CircleGeometry(0.015, 14), lens, 0, 0.082, -0.0424);
-    const dot = new THREE.MeshBasicMaterial({ color: 0xff3020 });
+    add(new GFX.CircleGeometry(0.015, 14), lens, 0, 0.082, -0.0424);
+    const dot = new GFX.MeshBasicMaterial({ color: 0xff3020 });
     this.mats.push(dot);
-    add(new THREE.CircleGeometry(0.0016, 8), dot, 0, 0.082, -0.0422);
+    add(new GFX.CircleGeometry(0.0016, 8), dot, 0, 0.082, -0.0422);
 
     // ウェポンライト（右側 3 時位置）
-    add(new THREE.BoxGeometry(0.012, 0.016, 0.03), rail, 0.034, -0.002, -0.4);
+    add(new GFX.BoxGeometry(0.012, 0.016, 0.03), rail, 0.034, -0.002, -0.4);
     add(rodZ(0.012, 0.012, 0.07, 12), polymer, 0.05, -0.002, -0.405);
-    const bezel = new THREE.MeshBasicMaterial({ color: 0xd8e2ea });
+    const bezel = new GFX.MeshBasicMaterial({ color: 0xd8e2ea });
     this.mats.push(bezel);
-    add(new THREE.CircleGeometry(0.0105, 12).rotateY(Math.PI), bezel, 0.05, -0.002, -0.4405);
+    add(new GFX.CircleGeometry(0.0105, 12).rotateY(Math.PI), bezel, 0.05, -0.002, -0.4405);
 
     // バッファーチューブ＋伸縮ストック（チークレスト・バットパッド）＋ロックレバー
     add(rodZ(0.016, 0.016, 0.17, 12), anod, 0, -0.004, 0.105);
-    add(new THREE.BoxGeometry(0.044, 0.06, 0.1), polymer, 0, -0.016, 0.205);
-    add(new THREE.BoxGeometry(0.036, 0.014, 0.085), polymer, 0, 0.018, 0.2);
-    add(new THREE.BoxGeometry(0.046, 0.098, 0.022), steel, 0, -0.03, 0.262);
-    add(new THREE.BoxGeometry(0.02, 0.022, 0.05), polymer, 0, -0.054, 0.16);
+    add(new GFX.BoxGeometry(0.044, 0.06, 0.1), polymer, 0, -0.016, 0.205);
+    add(new GFX.BoxGeometry(0.036, 0.014, 0.085), polymer, 0, 0.018, 0.2);
+    add(new GFX.BoxGeometry(0.046, 0.098, 0.022), steel, 0, -0.03, 0.262);
+    add(new GFX.BoxGeometry(0.02, 0.022, 0.05), polymer, 0, -0.054, 0.16);
 
     // 湾曲 STANAG 弾倉（上下 2 段で前方へ反る）
     this.withMag(0, -0.088, -0.112, 0.12, () => {
-      add(new THREE.BoxGeometry(0.03, 0.075, 0.064).rotateX(0.1), polymer, 0, -0.03, 0.002);
-      add(new THREE.BoxGeometry(0.03, 0.06, 0.06).rotateX(0.38), polymer, 0, -0.092, -0.016);
-      add(new THREE.BoxGeometry(0.034, 0.012, 0.066).rotateX(0.38), steel, 0, -0.124, -0.03);
-      for (let i = 0; i < 3; i++) add(new THREE.BoxGeometry(0.032, 0.003, 0.05).rotateX(0.1), steel, 0, -0.006 - i * 0.02, 0.004);
+      add(new GFX.BoxGeometry(0.03, 0.075, 0.064).rotateX(0.1), polymer, 0, -0.03, 0.002);
+      add(new GFX.BoxGeometry(0.03, 0.06, 0.06).rotateX(0.38), polymer, 0, -0.092, -0.016);
+      add(new GFX.BoxGeometry(0.034, 0.012, 0.066).rotateX(0.38), steel, 0, -0.124, -0.03);
+      for (let i = 0; i < 3; i++) add(new GFX.BoxGeometry(0.032, 0.003, 0.05).rotateX(0.1), steel, 0, -0.006 - i * 0.02, 0.004);
     });
 
     this.buildHand(0.015, -0.088, 0.03);
@@ -701,12 +701,12 @@ export class ViewModel {
   private buildPistol(): void {
     const slide = this.metal(0x2e3338);
     const frame = this.metal(0x45403a);
-    this.add(new THREE.BoxGeometry(0.042, 0.045, 0.19), slide, 0, 0.012, -0.19);
-    this.add(new THREE.BoxGeometry(0.038, 0.03, 0.16), frame, 0, -0.022, -0.18);
-    this.add(new THREE.CylinderGeometry(0.014, 0.014, 0.06, 10).rotateX(Math.PI / 2), slide, 0, 0.012, -0.31);
-    this.add(new THREE.BoxGeometry(0.036, 0.11, 0.05).rotateX(-0.25), frame, 0, -0.08, -0.12);
+    this.add(new GFX.BoxGeometry(0.042, 0.045, 0.19), slide, 0, 0.012, -0.19);
+    this.add(new GFX.BoxGeometry(0.038, 0.03, 0.16), frame, 0, -0.022, -0.18);
+    this.add(new GFX.CylinderGeometry(0.014, 0.014, 0.06, 10).rotateX(Math.PI / 2), slide, 0, 0.012, -0.31);
+    this.add(new GFX.BoxGeometry(0.036, 0.11, 0.05).rotateX(-0.25), frame, 0, -0.08, -0.12);
     this.withMag(0, -0.05, -0.14, -0.2, () => {
-      this.add(new THREE.BoxGeometry(0.03, 0.16, 0.035).rotateX(-0.2), this.metal(0x1d2024), 0, -0.08, 0.015);
+      this.add(new GFX.BoxGeometry(0.03, 0.16, 0.035).rotateX(-0.2), this.metal(0x1d2024), 0, -0.08, 0.015);
     });
     this.buildHand(0.012, -0.085, -0.11);
   }
@@ -719,26 +719,26 @@ export class ViewModel {
   private buildSidearm(duty: boolean): void {
     const slide = this.metal(duty ? 0x24282c : 0x6b6e70);
     const frame = this.metal(duty ? 0x1b1e21 : 0x3e3a35);
-    this.add(new THREE.BoxGeometry(0.036, 0.04, 0.18), slide, 0, 0.014, -0.19);
-    this.add(new THREE.BoxGeometry(0.033, 0.026, 0.15), frame, 0, -0.018, -0.185);
-    this.add(new THREE.CylinderGeometry(0.008, 0.008, 0.012, 8).rotateX(Math.PI / 2), this.metal(0x111315), 0, 0.016, -0.284);
+    this.add(new GFX.BoxGeometry(0.036, 0.04, 0.18), slide, 0, 0.014, -0.19);
+    this.add(new GFX.BoxGeometry(0.033, 0.026, 0.15), frame, 0, -0.018, -0.185);
+    this.add(new GFX.CylinderGeometry(0.008, 0.008, 0.012, 8).rotateX(Math.PI / 2), this.metal(0x111315), 0, 0.016, -0.284);
     // 照準器（前後）
-    this.add(new THREE.BoxGeometry(0.006, 0.01, 0.008), frame, 0, 0.039, -0.27);
-    this.add(new THREE.BoxGeometry(0.022, 0.01, 0.008), frame, 0, 0.039, -0.11);
+    this.add(new GFX.BoxGeometry(0.006, 0.01, 0.008), frame, 0, 0.039, -0.27);
+    this.add(new GFX.BoxGeometry(0.022, 0.01, 0.008), frame, 0, 0.039, -0.11);
     // トリガーガード
-    this.add(new THREE.BoxGeometry(0.008, 0.022, 0.05), frame, 0, -0.04, -0.15);
+    this.add(new GFX.BoxGeometry(0.008, 0.022, 0.05), frame, 0, -0.04, -0.15);
     if (duty) {
       // アンダーレールのウェポンライト
-      this.add(new THREE.BoxGeometry(0.032, 0.028, 0.06), this.metal(0x15181a), 0, -0.042, -0.235);
-      const lens = new THREE.MeshBasicMaterial({ color: 0xd8e4ec });
+      this.add(new GFX.BoxGeometry(0.032, 0.028, 0.06), this.metal(0x15181a), 0, -0.042, -0.235);
+      const lens = new GFX.MeshBasicMaterial({ color: 0xd8e4ec });
       this.mats.push(lens);
-      this.add(new THREE.CylinderGeometry(0.011, 0.011, 0.004, 12).rotateX(Math.PI / 2), lens, 0, -0.042, -0.266);
+      this.add(new GFX.CylinderGeometry(0.011, 0.011, 0.004, 12).rotateX(Math.PI / 2), lens, 0, -0.042, -0.266);
     }
     // グリップ（後ろへ傾く）
-    this.add(new THREE.BoxGeometry(0.034, 0.1, 0.046).rotateX(-0.25), frame, 0, -0.075, -0.115);
+    this.add(new GFX.BoxGeometry(0.034, 0.1, 0.046).rotateX(-0.25), frame, 0, -0.075, -0.115);
     this.withMag(0, -0.04, -0.125, -0.25, () => {
-      this.add(new THREE.BoxGeometry(0.026, 0.1, 0.034).rotateX(-0.25), this.metal(0x1d2024), 0, -0.045, 0.012);
-      this.add(new THREE.BoxGeometry(0.034, 0.012, 0.046).rotateX(-0.25), frame, 0, -0.097, 0.024);
+      this.add(new GFX.BoxGeometry(0.026, 0.1, 0.034).rotateX(-0.25), this.metal(0x1d2024), 0, -0.045, 0.012);
+      this.add(new GFX.BoxGeometry(0.034, 0.012, 0.046).rotateX(-0.25), frame, 0, -0.097, 0.024);
     });
     this.buildHand(0.012, -0.085, -0.105);
     this.buildSupportHand(-0.03, -0.088, -0.112);
@@ -751,14 +751,14 @@ export class ViewModel {
     this.gun.add(this.supportHand);
     this.parent = this.supportHand;
     const glove = this.glove();
-    const sleeve = new THREE.MeshStandardMaterial({ color: 0x465044, map: this.textures.get('fabric'), roughness: 0.92 });
+    const sleeve = new GFX.MeshStandardMaterial({ color: 0x465044, map: this.textures.get('fabric'), roughness: 0.92 });
     this.mats.push(sleeve);
-    this.add(new THREE.BoxGeometry(0.03, 0.08, 0.09), glove, x, y, z);
+    this.add(new GFX.BoxGeometry(0.03, 0.08, 0.09), glove, x, y, z);
     for (let f = 0; f < 4; f++) {
-      this.add(new THREE.BoxGeometry(0.03, 0.014, 0.016), glove, x + 0.022, y + 0.022 - f * 0.018, z - 0.036);
+      this.add(new GFX.BoxGeometry(0.03, 0.014, 0.016), glove, x + 0.022, y + 0.022 - f * 0.018, z - 0.036);
     }
-    this.add(new THREE.BoxGeometry(0.018, 0.045, 0.02).rotateX(0.6), glove, x + 0.004, y + 0.04, z - 0.03);
-    const forearm = new THREE.BoxGeometry(0.08, 0.26, 0.078);
+    this.add(new GFX.BoxGeometry(0.018, 0.045, 0.02).rotateX(0.6), glove, x + 0.004, y + 0.04, z - 0.03);
+    const forearm = new GFX.BoxGeometry(0.08, 0.26, 0.078);
     forearm.rotateX(1.2).rotateY(-0.45);
     this.add(forearm, sleeve, x - 0.06, y - 0.05, z + 0.135);
     this.parent = this.gun;
@@ -767,76 +767,76 @@ export class ViewModel {
   private buildHand(x: number, y: number, z: number): void {
     if (this.noHands) return;
     const glove = this.glove();
-    const sleeve = new THREE.MeshStandardMaterial({
+    const sleeve = new GFX.MeshStandardMaterial({
       color: 0x465044, map: this.textures.get('fabric'), roughness: 0.92,
     });
     this.mats.push(sleeve);
-    const forearm = new THREE.BoxGeometry(0.084, 0.251, 0.08);
+    const forearm = new GFX.BoxGeometry(0.084, 0.251, 0.08);
     forearm.rotateX(1.18).rotateY(0.35);
     this.add(forearm, sleeve, x + 0.048, y - 0.045, z + 0.137);
-    const palm = new THREE.BoxGeometry(0.068, 0.089, 0.098);
+    const palm = new GFX.BoxGeometry(0.068, 0.089, 0.098);
     this.add(palm, glove, x + 0.014, y, z);
-    const thumb = new THREE.BoxGeometry(0.024, 0.053, 0.024).rotateZ(-0.83);
+    const thumb = new GFX.BoxGeometry(0.024, 0.053, 0.024).rotateZ(-0.83);
     this.add(thumb, glove, x + 0.004, y + 0.031, z - 0.021);
     for (let finger = 0; finger < 4; finger++) {
-      const joint = new THREE.BoxGeometry(0.016, 0.039, 0.017).rotateZ(1.2);
+      const joint = new GFX.BoxGeometry(0.016, 0.039, 0.017).rotateZ(1.2);
       this.add(joint, glove, x - 0.012, y + 0.025 - finger * 0.016, z - 0.023);
     }
   }
 
-  private glove(): THREE.MeshStandardMaterial {
-    const m = new THREE.MeshStandardMaterial({ map: this.textures.get('fabric'), color: 0x383e42, roughness: 0.7 });
+  private glove(): GFX.MeshStandardMaterial {
+    const m = new GFX.MeshStandardMaterial({ map: this.textures.get('fabric'), color: 0x383e42, roughness: 0.7 });
     this.mats.push(m);
     return m;
   }
 
   private buildFlash(): void {
-    this.add(new THREE.CylinderGeometry(0.043, 0.043, 0.13, 12), this.metal(0x6882a6), 0, -0.02, -0.16);
-    this.add(new THREE.BoxGeometry(0.045, 0.024, 0.045), this.metal(0xb0b8c0), 0, 0.05, -0.16);
+    this.add(new GFX.CylinderGeometry(0.043, 0.043, 0.13, 12), this.metal(0x6882a6), 0, -0.02, -0.16);
+    this.add(new GFX.BoxGeometry(0.045, 0.024, 0.045), this.metal(0xb0b8c0), 0, 0.05, -0.16);
     this.buildHand(0.036, -0.075, -0.135);
   }
 
   /** ケミカルライト: 折って光らせた細長い緑の棒（自発光）と吊り下げ用のリング */
   private buildChem(): void {
-    const glow = new THREE.MeshBasicMaterial({ color: 0x78ff66 });
+    const glow = new GFX.MeshBasicMaterial({ color: 0x78ff66 });
     this.mats.push(glow);
-    this.add(new THREE.CylinderGeometry(0.009, 0.009, 0.15, 10), glow, 0, 0.0, -0.17);
-    this.add(new THREE.CylinderGeometry(0.0105, 0.0105, 0.018, 10), this.metal(0x2a2f33), 0, 0.083, -0.17);
-    this.add(new THREE.TorusGeometry(0.01, 0.002, 6, 12), this.metal(0x9aa3ab), 0, 0.1, -0.17);
+    this.add(new GFX.CylinderGeometry(0.009, 0.009, 0.15, 10), glow, 0, 0.0, -0.17);
+    this.add(new GFX.CylinderGeometry(0.0105, 0.0105, 0.018, 10), this.metal(0x2a2f33), 0, 0.083, -0.17);
+    this.add(new GFX.TorusGeometry(0.01, 0.002, 6, 12), this.metal(0x9aa3ab), 0, 0.1, -0.17);
     this.buildHand(0.02, -0.06, -0.15);
   }
 
   /** CS ガス弾: フラッシュバンより細長いオリーブ色の缶に黄色い帯とピン */
   private buildGas(): void {
-    this.add(new THREE.CylinderGeometry(0.034, 0.034, 0.17, 12), this.metal(0x56653f), 0, -0.02, -0.16);
-    this.add(new THREE.CylinderGeometry(0.0355, 0.0355, 0.022, 12), this.metal(0xd9b72b), 0, 0.01, -0.16);
-    this.add(new THREE.CylinderGeometry(0.02, 0.026, 0.03, 10), this.metal(0x2c3328), 0, 0.078, -0.16);
-    this.add(new THREE.TorusGeometry(0.016, 0.003, 6, 12).rotateX(Math.PI / 2), this.metal(0xc4c8cc), 0.03, 0.09, -0.16);
+    this.add(new GFX.CylinderGeometry(0.034, 0.034, 0.17, 12), this.metal(0x56653f), 0, -0.02, -0.16);
+    this.add(new GFX.CylinderGeometry(0.0355, 0.0355, 0.022, 12), this.metal(0xd9b72b), 0, 0.01, -0.16);
+    this.add(new GFX.CylinderGeometry(0.02, 0.026, 0.03, 10), this.metal(0x2c3328), 0, 0.078, -0.16);
+    this.add(new GFX.TorusGeometry(0.016, 0.003, 6, 12).rotateX(Math.PI / 2), this.metal(0xc4c8cc), 0.03, 0.09, -0.16);
     this.buildHand(0.036, -0.075, -0.135);
   }
 
   private buildTaser(): void {
-    this.add(new THREE.BoxGeometry(0.06, 0.1, 0.16), this.metal(0x404952), 0, -0.02, -0.16);
+    this.add(new GFX.BoxGeometry(0.06, 0.1, 0.16), this.metal(0x404952), 0, -0.02, -0.16);
     const accent = this.metal(0xd0d0d0);
-    this.add(new THREE.BoxGeometry(0.01, 0.02, 0.08), accent, -0.015, 0.021, -0.24);
-    this.add(new THREE.BoxGeometry(0.01, 0.02, 0.08), accent, 0.015, 0.021, -0.24);
-    this.add(new THREE.BoxGeometry(0.055, 0.095, 0.06), this.metal(), 0, -0.075, -0.10);
+    this.add(new GFX.BoxGeometry(0.01, 0.02, 0.08), accent, -0.015, 0.021, -0.24);
+    this.add(new GFX.BoxGeometry(0.01, 0.02, 0.08), accent, 0.015, 0.021, -0.24);
+    this.add(new GFX.BoxGeometry(0.055, 0.095, 0.06), this.metal(), 0, -0.075, -0.10);
     this.buildHand(0.016, -0.09, -0.084);
   }
 
   private buildPepper(): void {
-    this.add(new THREE.BoxGeometry(0.07, 0.08, 0.28), this.metal(0x4f6250), 0, 0, -0.2);
-    this.add(new THREE.CylinderGeometry(0.029, 0.031, 0.13, 12).rotateX(Math.PI / 2), this.metal(0x454c4d), 0, 0, -0.06);
-    this.add(new THREE.BoxGeometry(0.055, 0.09, 0.06), this.metal(), 0, -0.05, -0.10);
+    this.add(new GFX.BoxGeometry(0.07, 0.08, 0.28), this.metal(0x4f6250), 0, 0, -0.2);
+    this.add(new GFX.CylinderGeometry(0.029, 0.031, 0.13, 12).rotateX(Math.PI / 2), this.metal(0x454c4d), 0, 0, -0.06);
+    this.add(new GFX.BoxGeometry(0.055, 0.09, 0.06), this.metal(), 0, -0.05, -0.10);
     this.buildHand(0.016, -0.08, -0.084);
   }
 
   private buildRadio(): void {
-    this.add(new THREE.BoxGeometry(0.1, 0.16, 0.04), this.metal(0x3b4a40), 0, -0.02, -0.18);
-    this.add(new THREE.BoxGeometry(0.012, 0.18, 0.012), this.metal(0xaaaaaa), 0.03, 0.1, -0.18);
-    const display = new THREE.MeshBasicMaterial({ color: 0x668b63 });
+    this.add(new GFX.BoxGeometry(0.1, 0.16, 0.04), this.metal(0x3b4a40), 0, -0.02, -0.18);
+    this.add(new GFX.BoxGeometry(0.012, 0.18, 0.012), this.metal(0xaaaaaa), 0.03, 0.1, -0.18);
+    const display = new GFX.MeshBasicMaterial({ color: 0x668b63 });
     this.mats.push(display);
-    this.add(new THREE.BoxGeometry(0.061, 0.027, 0.004), display, 0, 0.016, -0.159);
+    this.add(new GFX.BoxGeometry(0.061, 0.027, 0.004), display, 0, 0.016, -0.159);
     this.buildHand(0.03, -0.08, -0.143);
   }
 
@@ -849,39 +849,39 @@ export class ViewModel {
     const ferruleMat = this.metal(0x7c8690);
 
     // ピストルグリップ＋バッテリー底部
-    this.add(new THREE.BoxGeometry(0.044, 0.115, 0.052).rotateX(-0.18), gripMat, 0, -0.072, -0.08);
-    this.add(new THREE.BoxGeometry(0.048, 0.018, 0.056), darkMat, 0, -0.128, -0.072);
+    this.add(new GFX.BoxGeometry(0.044, 0.115, 0.052).rotateX(-0.18), gripMat, 0, -0.072, -0.08);
+    this.add(new GFX.BoxGeometry(0.048, 0.018, 0.056), darkMat, 0, -0.128, -0.072);
 
     // コントロール本体＋上面レール＋左側面首振りダイヤル
-    this.add(new THREE.BoxGeometry(0.064, 0.054, 0.125), bodyMat, 0, -0.005, -0.11);
-    this.add(new THREE.BoxGeometry(0.052, 0.012, 0.11), trimMat, 0, 0.024, -0.112);
-    this.add(new THREE.CylinderGeometry(0.012, 0.012, 0.014, 10).rotateZ(Math.PI / 2), ferruleMat, -0.035, -0.005, -0.105);
+    this.add(new GFX.BoxGeometry(0.064, 0.054, 0.125), bodyMat, 0, -0.005, -0.11);
+    this.add(new GFX.BoxGeometry(0.052, 0.012, 0.11), trimMat, 0, 0.024, -0.112);
+    this.add(new GFX.CylinderGeometry(0.012, 0.012, 0.014, 10).rotateZ(Math.PI / 2), ferruleMat, -0.035, -0.005, -0.105);
 
     // 背面ステータス LED（待機=緑、展開中=赤）
-    this.wandLedMat = new THREE.MeshBasicMaterial({ color: 0x38d868 });
+    this.wandLedMat = new GFX.MeshBasicMaterial({ color: 0x38d868 });
     this.mats.push(this.wandLedMat);
-    this.add(new THREE.BoxGeometry(0.008, 0.008, 0.005), this.wandLedMat, 0.024, 0.016, -0.046);
+    this.add(new GFX.BoxGeometry(0.008, 0.008, 0.005), this.wandLedMat, 0.024, 0.016, -0.046);
 
     // 傾斜モニター＋遮光フード＋液晶面
-    this.add(new THREE.BoxGeometry(0.102, 0.074, 0.018).rotateX(-0.22), darkMat, 0, 0.056, -0.088);
-    this.add(new THREE.BoxGeometry(0.104, 0.008, 0.026).rotateX(-0.22), darkMat, 0, 0.092, -0.082);
-    this.add(new THREE.BoxGeometry(0.007, 0.072, 0.024).rotateX(-0.22), darkMat, -0.048, 0.056, -0.082);
-    this.add(new THREE.BoxGeometry(0.007, 0.072, 0.024).rotateX(-0.22), darkMat, 0.048, 0.056, -0.082);
-    this.wandScreenMat = new THREE.MeshBasicMaterial({ color: 0x1f3d28 });
+    this.add(new GFX.BoxGeometry(0.102, 0.074, 0.018).rotateX(-0.22), darkMat, 0, 0.056, -0.088);
+    this.add(new GFX.BoxGeometry(0.104, 0.008, 0.026).rotateX(-0.22), darkMat, 0, 0.092, -0.082);
+    this.add(new GFX.BoxGeometry(0.007, 0.072, 0.024).rotateX(-0.22), darkMat, -0.048, 0.056, -0.082);
+    this.add(new GFX.BoxGeometry(0.007, 0.072, 0.024).rotateX(-0.22), darkMat, 0.048, 0.056, -0.082);
+    this.wandScreenMat = new GFX.MeshBasicMaterial({ color: 0x1f3d28 });
     this.mats.push(this.wandScreenMat);
-    this.add(new THREE.BoxGeometry(0.086, 0.058, 0.004).rotateX(-0.22), this.wandScreenMat, 0, 0.056, -0.079);
+    this.add(new GFX.BoxGeometry(0.086, 0.058, 0.004).rotateX(-0.22), this.wandScreenMat, 0, 0.056, -0.079);
 
     // 本体前部のロッド受けカラー
-    this.add(new THREE.CylinderGeometry(0.019, 0.021, 0.038, 12).rotateX(Math.PI / 2), trimMat, 0, -0.004, -0.185);
+    this.add(new GFX.CylinderGeometry(0.019, 0.021, 0.038, 12).rotateX(Math.PI / 2), trimMat, 0, -0.004, -0.185);
 
     // 伸縮ロッド部（wandShaft）
     this.wandShaft.position.set(0, -0.004, -0.195);
     this.wandShaft.rotation.set(0, 0, 0);
     this.gun.add(this.wandShaft);
     this.parent = this.wandShaft;
-    this.add(new THREE.CylinderGeometry(0.012, 0.013, 0.24, 12).rotateX(Math.PI / 2), gripMat, 0, 0, -0.12);
-    this.add(new THREE.CylinderGeometry(0.015, 0.015, 0.016, 12).rotateX(Math.PI / 2), ferruleMat, 0, 0, -0.235);
-    this.add(new THREE.CylinderGeometry(0.0085, 0.0095, 0.2, 12).rotateX(Math.PI / 2), trimMat, 0, 0, -0.33);
+    this.add(new GFX.CylinderGeometry(0.012, 0.013, 0.24, 12).rotateX(Math.PI / 2), gripMat, 0, 0, -0.12);
+    this.add(new GFX.CylinderGeometry(0.015, 0.015, 0.016, 12).rotateX(Math.PI / 2), ferruleMat, 0, 0, -0.235);
+    this.add(new GFX.CylinderGeometry(0.0085, 0.0095, 0.2, 12).rotateX(Math.PI / 2), trimMat, 0, 0, -0.33);
 
     // 首振り先端カメラヘッド（wandHead）
     this.wandHead.position.set(0, 0, -0.435);
@@ -889,14 +889,14 @@ export class ViewModel {
     this.wandHead.rotation.set(0, 0, 0);
     this.wandShaft.add(this.wandHead);
     this.parent = this.wandHead;
-    this.add(new THREE.CylinderGeometry(0.009, 0.009, 0.032, 10).rotateX(Math.PI / 2), darkMat, 0, 0, -0.01);
-    this.add(new THREE.BoxGeometry(0.028, 0.024, 0.034), bodyMat, 0, 0, -0.036);
-    this.add(new THREE.CylinderGeometry(0.011, 0.012, 0.014, 12).rotateX(Math.PI / 2), darkMat, 0, 0, -0.055);
-    const lensMat = new THREE.MeshStandardMaterial({ color: 0x1a5c54, roughness: 0.08, metalness: 0.75 });
-    const irMat = new THREE.MeshBasicMaterial({ color: 0x88ffaa });
+    this.add(new GFX.CylinderGeometry(0.009, 0.009, 0.032, 10).rotateX(Math.PI / 2), darkMat, 0, 0, -0.01);
+    this.add(new GFX.BoxGeometry(0.028, 0.024, 0.034), bodyMat, 0, 0, -0.036);
+    this.add(new GFX.CylinderGeometry(0.011, 0.012, 0.014, 12).rotateX(Math.PI / 2), darkMat, 0, 0, -0.055);
+    const lensMat = new GFX.MeshStandardMaterial({ color: 0x1a5c54, roughness: 0.08, metalness: 0.75 });
+    const irMat = new GFX.MeshBasicMaterial({ color: 0x88ffaa });
     this.mats.push(lensMat, irMat);
-    this.add(new THREE.CylinderGeometry(0.0085, 0.0085, 0.004, 12).rotateX(Math.PI / 2), lensMat, 0, 0, -0.061);
-    this.add(new THREE.CylinderGeometry(0.0028, 0.0028, 0.004, 8).rotateX(Math.PI / 2), irMat, 0.01, 0.006, -0.053);
+    this.add(new GFX.CylinderGeometry(0.0085, 0.0085, 0.004, 12).rotateX(Math.PI / 2), lensMat, 0, 0, -0.061);
+    this.add(new GFX.CylinderGeometry(0.0028, 0.0028, 0.004, 8).rotateX(Math.PI / 2), irMat, 0.01, 0.006, -0.053);
 
     this.parent = this.gun;
     this.buildHand(0.016, -0.088, -0.068);
@@ -904,75 +904,75 @@ export class ViewModel {
 
   /** インタラクト用の左手＋前腕と、回復・解除などの小型プロップを構築する。 */
   private buildInteractHand(): void {
-    const addPart = (parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => {
+    const addPart = (parent: GFX.Object3D, geo: GFX.BufferGeometry, mat: GFX.Material, x: number, y: number, z: number) => {
       this.interactGeos.push(geo);
-      const m = new THREE.Mesh(geo, mat);
+      const m = new GFX.Mesh(geo, mat);
       m.position.set(x, y, z);
       parent.add(m);
     };
-    const glove = new THREE.MeshStandardMaterial({ map: this.textures.get('fabric'), color: 0x383e42, roughness: 0.7 });
-    const sleeve = new THREE.MeshStandardMaterial({ map: this.textures.get('fabric'), color: 0x465044, roughness: 0.92 });
-    const pouchMat = new THREE.MeshStandardMaterial({ map: this.textures.get('fabric'), color: 0xe6e8e4, roughness: 0.78 });
-    const crossMat = new THREE.MeshBasicMaterial({ color: 0xcc2c2c });
-    const toolMat = new THREE.MeshStandardMaterial({ map: this.textures.get('metal'), color: 0x626c75, roughness: 0.42, metalness: 0.25 });
-    const toolGripMat = new THREE.MeshStandardMaterial({ map: this.textures.get('metal'), color: 0x262c30, roughness: 0.65, metalness: 0.1 });
+    const glove = new GFX.MeshStandardMaterial({ map: this.textures.get('fabric'), color: 0x383e42, roughness: 0.7 });
+    const sleeve = new GFX.MeshStandardMaterial({ map: this.textures.get('fabric'), color: 0x465044, roughness: 0.92 });
+    const pouchMat = new GFX.MeshStandardMaterial({ map: this.textures.get('fabric'), color: 0xe6e8e4, roughness: 0.78 });
+    const crossMat = new GFX.MeshBasicMaterial({ color: 0xcc2c2c });
+    const toolMat = new GFX.MeshStandardMaterial({ map: this.textures.get('metal'), color: 0x626c75, roughness: 0.42, metalness: 0.25 });
+    const toolGripMat = new GFX.MeshStandardMaterial({ map: this.textures.get('metal'), color: 0x262c30, roughness: 0.65, metalness: 0.1 });
     this.interactMats.push(glove, sleeve, pouchMat, crossMat, toolMat, toolGripMat);
 
     // 左手のひら・指・親指・前腕
-    addPart(this.interactGroup, new THREE.BoxGeometry(0.068, 0.044, 0.088), glove, 0, 0, 0);
+    addPart(this.interactGroup, new GFX.BoxGeometry(0.068, 0.044, 0.088), glove, 0, 0, 0);
     for (let f = 0; f < 4; f++) {
       addPart(
         this.interactGroup,
-        new THREE.BoxGeometry(0.014, 0.018, 0.056).rotateX(-0.22),
+        new GFX.BoxGeometry(0.014, 0.018, 0.056).rotateX(-0.22),
         glove,
         -0.024 + f * 0.016,
         -0.004,
         -0.062,
       );
     }
-    addPart(this.interactGroup, new THREE.BoxGeometry(0.02, 0.022, 0.048).rotateY(-0.45), glove, 0.04, 0.002, -0.024);
-    const forearm = new THREE.BoxGeometry(0.078, 0.074, 0.28);
+    addPart(this.interactGroup, new GFX.BoxGeometry(0.02, 0.022, 0.048).rotateY(-0.45), glove, 0.04, 0.002, -0.024);
+    const forearm = new GFX.BoxGeometry(0.078, 0.074, 0.28);
     forearm.rotateX(0.28).rotateY(-0.26);
     addPart(this.interactGroup, forearm, sleeve, -0.055, -0.055, 0.155);
 
     // 救急キット（回復中のみ表示）
     this.interactGroup.add(this.interactMedkit);
-    addPart(this.interactMedkit, new THREE.BoxGeometry(0.115, 0.082, 0.044), pouchMat, 0.03, 0.048, -0.028);
-    addPart(this.interactMedkit, new THREE.BoxGeometry(0.044, 0.014, 0.004), crossMat, 0.03, 0.048, -0.005);
-    addPart(this.interactMedkit, new THREE.BoxGeometry(0.014, 0.044, 0.004), crossMat, 0.03, 0.048, -0.005);
+    addPart(this.interactMedkit, new GFX.BoxGeometry(0.115, 0.082, 0.044), pouchMat, 0.03, 0.048, -0.028);
+    addPart(this.interactMedkit, new GFX.BoxGeometry(0.044, 0.014, 0.004), crossMat, 0.03, 0.048, -0.005);
+    addPart(this.interactMedkit, new GFX.BoxGeometry(0.014, 0.044, 0.004), crossMat, 0.03, 0.048, -0.005);
     this.interactMedkit.visible = false;
 
     // マルチツール（施錠・解錠・罠解除中のみ表示）
     this.interactGroup.add(this.interactTool);
-    addPart(this.interactTool, new THREE.BoxGeometry(0.018, 0.022, 0.064), toolGripMat, 0.014, 0.006, -0.052);
-    addPart(this.interactTool, new THREE.BoxGeometry(0.007, 0.009, 0.054).rotateY(0.14), toolMat, 0.009, 0.006, -0.104);
-    addPart(this.interactTool, new THREE.BoxGeometry(0.007, 0.009, 0.054).rotateY(-0.14), toolMat, 0.019, 0.006, -0.104);
+    addPart(this.interactTool, new GFX.BoxGeometry(0.018, 0.022, 0.064), toolGripMat, 0.014, 0.006, -0.052);
+    addPart(this.interactTool, new GFX.BoxGeometry(0.007, 0.009, 0.054).rotateY(0.14), toolMat, 0.009, 0.006, -0.104);
+    addPart(this.interactTool, new GFX.BoxGeometry(0.007, 0.009, 0.054).rotateY(-0.14), toolMat, 0.019, 0.006, -0.104);
     this.interactTool.visible = false;
   }
 
   /** ドア蹴り用の右脚（すね＋膝当て＋コンバットブーツ＋靴底）を構築する。 */
   private buildKickLeg(): void {
-    const addPart = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number) => {
+    const addPart = (geo: GFX.BufferGeometry, mat: GFX.Material, x: number, y: number, z: number) => {
       this.kickGeos.push(geo);
-      const m = new THREE.Mesh(geo, mat);
+      const m = new GFX.Mesh(geo, mat);
       m.position.set(x, y, z);
       this.kickGroup.add(m);
     };
-    const trouser = new THREE.MeshStandardMaterial({ map: this.textures.get('fabric'), color: 0x2b362d, roughness: 0.9 });
-    const pad = new THREE.MeshStandardMaterial({ map: this.textures.get('fabric'), color: 0x1c2124, roughness: 0.72 });
-    const boot = new THREE.MeshStandardMaterial({ map: this.textures.get('fabric'), color: 0x1a1d20, roughness: 0.62 });
-    const sole = new THREE.MeshStandardMaterial({ map: this.textures.get('metal'), color: 0x111315, roughness: 0.85, metalness: 0.08 });
+    const trouser = new GFX.MeshStandardMaterial({ map: this.textures.get('fabric'), color: 0x2b362d, roughness: 0.9 });
+    const pad = new GFX.MeshStandardMaterial({ map: this.textures.get('fabric'), color: 0x1c2124, roughness: 0.72 });
+    const boot = new GFX.MeshStandardMaterial({ map: this.textures.get('fabric'), color: 0x1a1d20, roughness: 0.62 });
+    const sole = new GFX.MeshStandardMaterial({ map: this.textures.get('metal'), color: 0x111315, roughness: 0.85, metalness: 0.08 });
     this.kickMats.push(trouser, pad, boot, sole);
 
     // すね〜ズボン（ローカル +Y が上、前傾時に足先が -Z へ突き出る）
-    addPart(new THREE.BoxGeometry(0.115, 0.34, 0.125), trouser, 0, -0.14, 0);
+    addPart(new GFX.BoxGeometry(0.115, 0.34, 0.125), trouser, 0, -0.14, 0);
     // 膝・すね当てパッド
-    addPart(new THREE.BoxGeometry(0.122, 0.13, 0.028), pad, 0, -0.24, -0.068);
+    addPart(new GFX.BoxGeometry(0.122, 0.13, 0.028), pad, 0, -0.24, -0.068);
     // ブーツ足首〜甲
-    addPart(new THREE.BoxGeometry(0.108, 0.12, 0.128), boot, 0, 0.06, -0.006);
-    addPart(new THREE.BoxGeometry(0.114, 0.078, 0.23), boot, 0, 0.12, -0.055);
+    addPart(new GFX.BoxGeometry(0.108, 0.12, 0.128), boot, 0, 0.06, -0.006);
+    addPart(new GFX.BoxGeometry(0.114, 0.078, 0.23), boot, 0, 0.12, -0.055);
     // 厚手の靴底（蹴り出し時に正面から見える）
-    addPart(new THREE.BoxGeometry(0.124, 0.028, 0.245), sole, 0, 0.165, -0.058);
+    addPart(new GFX.BoxGeometry(0.124, 0.028, 0.245), sole, 0, 0.165, -0.058);
   }
 
   dispose(): void {
@@ -980,17 +980,17 @@ export class ViewModel {
     this.disposed = true;
     for (const g of this.geos) g.dispose();
     for (const m of this.mats) {
-      if (m instanceof THREE.MeshStandardMaterial) m.map = null;
+      if (m instanceof GFX.MeshStandardMaterial) m.map = null;
       m.dispose();
     }
     for (const g of this.interactGeos) g.dispose();
     for (const m of this.interactMats) {
-      if (m instanceof THREE.MeshStandardMaterial) m.map = null;
+      if (m instanceof GFX.MeshStandardMaterial) m.map = null;
       m.dispose();
     }
     for (const g of this.kickGeos) g.dispose();
     for (const m of this.kickMats) {
-      if (m instanceof THREE.MeshStandardMaterial) m.map = null;
+      if (m instanceof GFX.MeshStandardMaterial) m.map = null;
       m.dispose();
     }
     this.root.removeFromParent();

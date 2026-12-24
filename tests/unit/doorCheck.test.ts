@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { checkResultLine } from '../../src/modes/swat_mode/SwatSquadRadio';
 import { ScoutIntel } from '../../src/modes/swat_mode/ScoutIntel';
 import { executeOrder, resetUnitForOrder } from '../../src/modes/swat_mode/squad/squadOrders';
@@ -107,7 +107,7 @@ function setup(
     flashesLeft: opts.flashes ?? 4,
     gasLeft: opts.gas ?? 3,
     allies: [ally],
-    player: { position: new THREE.Vector3(0, 0, 0) },
+    player: { position: new GFX.Vector3(0, 0, 0) },
     rooms: opts.withRoom ? [{ id: 'r_in', x: 0, z: -5, width: 6, depth: 6, floorY: 0 }] : [],
     entities: { suspects: new Map(), civilians: new Map() },
     bus,

@@ -7,7 +7,7 @@ import type { MotifId } from '../../src/core/types';
 import { motifFromSeed, SEEDED_MOTIF_IDS } from '../../src/world/Motif';
 import { buildScenery } from '../../src/world/Scenery';
 import { generateMap } from '../../src/world/generator';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -22,7 +22,7 @@ function mapFor(id: MotifId) {
   return generateMap(template(), seed, 'random_small', 2.18);
 }
 
-const mat = () => new THREE.MeshStandardMaterial();
+const mat = () => new GFX.MeshStandardMaterial();
 
 describe('motif scenery', () => {
   it('builds a bed and a piano from several parts', () => {

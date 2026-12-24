@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { MapData, Vec3 } from '../../src/core/types';
 import { applyMissionRoster, indoorFloorArea, missionRoster } from '../../src/rules/MissionRoster';
@@ -38,29 +38,29 @@ function track(h: SwatHarness): SwatHarness {
   return h;
 }
 
-function countDynamicLights(root: THREE.Object3D): number {
+function countDynamicLights(root: GFX.Object3D): number {
   let lights = 0;
   root.traverse((obj) => {
-    if ((obj as THREE.Light).isLight) lights++;
+    if ((obj as GFX.Light).isLight) lights++;
   });
   return lights;
 }
 
-function findOpticsGroups(root: THREE.Object3D): THREE.Object3D[] {
-  const found: THREE.Object3D[] = [];
+function findOpticsGroups(root: GFX.Object3D): GFX.Object3D[] {
+  const found: GFX.Object3D[] = [];
   root.traverse((obj) => {
     if (obj.name === 'tacticalOptics') found.push(obj);
   });
   return found;
 }
 
-function hasClothColor(root: THREE.Object3D, hex: number): boolean {
+function hasClothColor(root: GFX.Object3D, hex: number): boolean {
   let found = false;
   root.traverse((obj) => {
-    if (obj instanceof THREE.Mesh) {
+    if (obj instanceof GFX.Mesh) {
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const m of mats) {
-        if (m instanceof THREE.MeshStandardMaterial && m.color.getHex() === hex) {
+        if (m instanceof GFX.MeshStandardMaterial && m.color.getHex() === hex) {
           found = true;
         }
       }

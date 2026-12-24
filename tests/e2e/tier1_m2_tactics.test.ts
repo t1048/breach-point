@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createGameEventBus } from '../../src/core/events';
 import { cellSizes, listExteriorEntries } from '../../src/modes/suspect_mode/SwatTeam';
@@ -455,7 +455,7 @@ describe('Tier 1 — M2 Tactical Overhaul (F6–F9)', () => {
           startAssault: false,
         }),
       );
-      const scene = new THREE.Scene();
+      const scene = new GFX.Scene();
       const interaction = new Interaction(createHeadlessInput(), 100);
       const fortify = new Fortify({
         windows: map.windows,
@@ -606,7 +606,7 @@ describe('Tier 1 — M2 Tactical Overhaul (F6–F9)', () => {
         endFrame: () => {},
       } as unknown as import('../../src/core/InputManager').InputManager;
 
-      const scene = new THREE.Scene();
+      const scene = new GFX.Scene();
       const interaction = new Interaction(holdInput, 100);
       const fortify = new Fortify({
         windows: map.windows,

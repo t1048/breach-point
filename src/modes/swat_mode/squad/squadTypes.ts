@@ -1,4 +1,4 @@
-import type * as THREE from 'three';
+import type * as GFX from '../../../gfx';
 import type { GameEventBus } from '../../../core/events';
 import type { InputManager } from '../../../core/InputManager';
 import type {
@@ -377,18 +377,18 @@ export interface PortalGroup {
 }
 
 export interface ThrownFlash {
-  start: THREE.Vector3;
-  end: THREE.Vector3;
+  start: GFX.Vector3;
+  end: GFX.Vector3;
   elapsed: number;
   flightSec: number;
   fuseSec: number;
   detonated: boolean;
   throwerId: string;
-  mesh: THREE.Mesh;
+  mesh: GFX.Mesh;
 }
 
 export interface C2BlastFx {
-  mesh: THREE.Mesh;
+  mesh: GFX.Mesh;
   t: number;
 }
 
@@ -468,7 +468,7 @@ export interface SquadContext {
   /** 乱数（テスト用に差し替え可能。未指定は Math.random） */
   rand?: () => number;
 
-  readonly root: THREE.Group;
+  readonly root: GFX.Group;
   readonly coverage: Cell[];
   readonly cellsByRoom: Map<string, Cell[]>;
   readonly allies: AllyUnit[];
@@ -477,9 +477,9 @@ export interface SquadContext {
   readonly announcedStacks: Set<string>;
   readonly menu: CommandMenu;
   readonly thrownFlashes: ThrownFlash[];
-  readonly flashGeo: THREE.CylinderGeometry;
-  readonly flashMat: THREE.MeshStandardMaterial;
-  readonly burstMesh: THREE.Mesh;
+  readonly flashGeo: GFX.CylinderGeometry;
+  readonly flashMat: GFX.MeshStandardMaterial;
+  readonly burstMesh: GFX.Mesh;
   readonly c2Blasts: C2BlastFx[];
   readonly recentlyPeppered: Map<string, number>;
   readonly radioQueue: { ally: AllyUnit; text: string; voiceText?: string }[];

@@ -1,7 +1,7 @@
 import type { MapData, RoomDef, WindowDef } from '../core/types';
 
 /**
- * ドアなし開口部（アーチ）の検出。three.js に依存しない純粋関数として
+ * ドアなし開口部（アーチ）の検出。描画層（gfx）に依存しない純粋関数として
  * 容疑者モードのバリケード（Fortify）と間取り図（Minimap）の両方から使う。
  */
 

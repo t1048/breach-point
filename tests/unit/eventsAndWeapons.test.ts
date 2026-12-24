@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { createGameEventBus } from '../../src/core/events';
 import type { WeaponDef } from '../../src/core/types';
 import type { InputManager } from '../../src/core/Input';
@@ -63,7 +63,7 @@ const PISTOL_DEF: WeaponDef = {
 };
 
 function makeMockPlayer(x = 0, y = 0, z = 0) {
-  const position = new THREE.Vector3(x, y, z);
+  const position = new GFX.Vector3(x, y, z);
   return {
     position,
     alive: true,
@@ -71,7 +71,7 @@ function makeMockPlayer(x = 0, y = 0, z = 0) {
     yawRad: 0,
     pitchRad: 0,
     speedMultiplier: 1,
-    getEyePosition: (out = new THREE.Vector3()) => out.set(position.x, position.y + 1.6, position.z),
+    getEyePosition: (out = new GFX.Vector3()) => out.set(position.x, position.y + 1.6, position.z),
     addViewKick: vi.fn(),
   };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { EngageBehavior, type CombatContext, type CombatThreat } from '../../src/modes/suspect_mode/SuspectModeCombat';
 import { resolveFloorY } from '../../src/ai/shared/SquadRoute';
 import type { HumanoidBody } from '../../src/ai/shared/HumanoidBody';
@@ -58,9 +58,9 @@ function makeStubBody(x = 0, z = 0, footY = 0) {
 function makeContext(playerPos: Vec3, colliders: Collider[] = []): CombatContext {
   return {
     player: {
-      position: new THREE.Vector3(playerPos.x, playerPos.y, playerPos.z),
+      position: new GFX.Vector3(playerPos.x, playerPos.y, playerPos.z),
       alive: true,
-      getEyePosition: (out: THREE.Vector3) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
+      getEyePosition: (out: GFX.Vector3) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
       getBodyBounds: () => ({
         min: { x: playerPos.x - 0.3, y: playerPos.y, z: playerPos.z - 0.3 },
         max: { x: playerPos.x + 0.3, y: playerPos.y + 1.75, z: playerPos.z + 0.3 },

@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../../gfx';
 import { t, tRoomName } from '../../core/i18n';
 import { DEFAULT_SWAT_INTEL, type AimSettleParams, type CombatParams, type MobilityParams, type RoomDef, type Vec3 } from '../../core/types';
 import { disposeObject } from '../../core/dispose';
@@ -183,7 +183,7 @@ const CIVILIAN_SPOT_RANGE = 16;
 const MIRROR_SKIP_AFTER_CONTACT_SEC = 6;
 
 export class SwatTeam implements SwatTeamHost {
-  readonly root = new THREE.Group();
+  readonly root = new GFX.Group();
   readonly hunters: SwatHunter[] = [];
   /** インスタンス固有の戦闘・機動パラメータ（圧力カーブで更新される。チーム同士や基準定数を汚染しない） */
   readonly combatProfile: CombatParams = cloneCombatProfile(BASE_SWAT_COMBAT);

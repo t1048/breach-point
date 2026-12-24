@@ -1,5 +1,5 @@
 import { rollTrapSpot, tickCheck, tickDisarm, tickLockpick, tickMirror } from './squadScout';
-import * as THREE from 'three';
+import * as GFX from '../../../gfx';
 import { t } from '../../../core/i18n';
 import {
   BREACH_IN,
@@ -80,11 +80,11 @@ import {
 } from './squadTypes';
 import { holdLook, isStandable, navigateTo, passableUnlockedDoors } from './squadMovement';
 
-const C2_FIREBALL_GEO = new THREE.SphereGeometry(1, 10, 8);
+const C2_FIREBALL_GEO = new GFX.SphereGeometry(1, 10, 8);
 C2_FIREBALL_GEO.userData.shared = true;
 const planPassableScratch = new Set<Collider>();
 const domPassableScratch = new Set<Collider>();
-const throwEyeTmp = new THREE.Vector3();
+const throwEyeTmp = new GFX.Vector3();
 
 export function assignPortalGroup(
   ctx: SquadContext,
@@ -537,7 +537,7 @@ export function findRoomAcrossDoor(ctx: SquadContext, door: Door, approach: numb
 export function throwFlashbangIntoRoom(ctx: SquadContext, thrower: AllyUnit, portal: EntryPortal): void {
   const intoX = portal.intoX;
   const intoZ = portal.intoZ;
-  const start = thrower.body.eye(new THREE.Vector3());
+  const start = thrower.body.eye(new GFX.Vector3());
   start.x += intoX * 0.25;
   start.z += intoZ * 0.25;
 
@@ -562,7 +562,7 @@ export function throwFlashbangIntoRoom(ctx: SquadContext, thrower: AllyUnit, por
 }
 
 /** start（投擲者の目の位置付近）から target の床へ閃光弾を投げる。携行数を 1 減らす。 */
-export function throwFlashbangAt(ctx: SquadContext, thrower: AllyUnit, start: THREE.Vector3, target: Vec3): void {
+export function throwFlashbangAt(ctx: SquadContext, thrower: AllyUnit, start: GFX.Vector3, target: Vec3): void {
   const fuseSec = Math.max(0.35, ctx.cfg.flashDelay);
 
   if (ctx.flashbang) {
@@ -586,8 +586,8 @@ export function throwFlashbangAt(ctx: SquadContext, thrower: AllyUnit, start: TH
 
   // Legacy fallback when gadgets.flashbang is omitted
   ctx.flashesLeft = Math.max(0, ctx.flashesLeft - 1);
-  const end = new THREE.Vector3(target.x, target.y, target.z);
-  const mesh = new THREE.Mesh(ctx.flashGeo, ctx.flashMat);
+  const end = new GFX.Vector3(target.x, target.y, target.z);
+  const mesh = new GFX.Mesh(ctx.flashGeo, ctx.flashMat);
   mesh.position.copy(start);
   ctx.root.add(mesh);
 
@@ -699,13 +699,13 @@ export function detonateC2(ctx: SquadContext, lead: AllyUnit, portal: EntryPorta
   });
 
   // 動的ライトは一切使わず、共有単位球ジオメトリ＋MeshBasicMaterial の火球メッシュのみで爆破 VFX を描画
-  const fireMat = new THREE.MeshBasicMaterial({
+  const fireMat = new GFX.MeshBasicMaterial({
     color: 0xffaa44,
     transparent: true,
     opacity: 0.85,
     depthWrite: false,
   });
-  const fireMesh = new THREE.Mesh(C2_FIREBALL_GEO, fireMat);
+  const fireMesh = new GFX.Mesh(C2_FIREBALL_GEO, fireMat);
   fireMesh.scale.setScalar(0.45);
   fireMesh.position.set(
     doorCenter.x + blastDir.x * 0.45,
@@ -745,13 +745,13 @@ export function updateC2Blasts(ctx: SquadContext, dt: number): void {
     if (b.t < 0.45) {
       const s = 0.45 * (1 + b.t * 5.2);
       b.mesh.scale.setScalar(s);
-      (b.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.85 * (1 - b.t / 0.45));
+      (b.mesh.material as GFX.MeshBasicMaterial).opacity = Math.max(0, 0.85 * (1 - b.t / 0.45));
     } else {
       b.mesh.visible = false;
     }
     if (b.t > 0.55) {
       ctx.root.remove(b.mesh);
-      (b.mesh.material as THREE.Material).dispose();
+      (b.mesh.material as GFX.Material).dispose();
       ctx.c2Blasts.splice(i, 1);
     }
   }

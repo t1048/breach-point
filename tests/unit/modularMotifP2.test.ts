@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { describe, expect, it } from 'vitest';
 import { DataError, validateGeneratorTemplate } from '../../src/core/DataLoader';
 import { DEDICATED_MOTIF_IDS as TYPES_DEDICATED_MOTIF_IDS, type BoxDef, type MotifId } from '../../src/core/types';
@@ -206,7 +206,7 @@ describe('Phase 2: allowedMotifs, hospital bed_ward, clubhouse mini-stage (2-1 t
   });
 
   it('builds scenery geometry for new Phase 2 stage props (mic_stand, speaker)', () => {
-    const mat = () => new THREE.MeshStandardMaterial();
+    const mat = () => new GFX.MeshStandardMaterial();
     for (const prop of ['mic_stand', 'speaker'] as const) {
       expect(SCENERY_PROPS.has(prop), prop).toBe(true);
       const g = buildScenery({ x: 0, z: 0, width: 0.5, depth: 0.5, height: 1.2, prop }, mat);
@@ -239,11 +239,11 @@ describe('Phase 2: allowedMotifs, hospital bed_ward, clubhouse mini-stage (2-1 t
       stairs: [],
       items: [],
     };
-    const texCache = new Map<string, THREE.Texture>();
-    const namedTex = (n: string): THREE.Texture => {
+    const texCache = new Map<string, GFX.Texture>();
+    const namedTex = (n: string): GFX.Texture => {
       let t = texCache.get(n);
       if (!t) {
-        t = new THREE.Texture();
+        t = new GFX.Texture();
         t.name = n;
         texCache.set(n, t);
       }
@@ -255,28 +255,28 @@ describe('Phase 2: allowedMotifs, hospital bed_ward, clubhouse mini-stage (2-1 t
       getDerivedMaps: () => ({ bumpMap: namedTex('bump'), roughnessMap: namedTex('rough') }),
     } as unknown as ConstructorParameters<typeof WorldBuilder>[1];
 
-    const rayTex = (wb: WorldBuilder, from: THREE.Vector3, dir: THREE.Vector3): string | undefined => {
+    const rayTex = (wb: WorldBuilder, from: GFX.Vector3, dir: GFX.Vector3): string | undefined => {
       wb.root.updateMatrixWorld(true);
-      const ray = new THREE.Raycaster(from, dir.normalize(), 0, 10);
-      const meshes: THREE.Object3D[] = [];
+      const ray = new GFX.Raycaster(from, dir.normalize(), 0, 10);
+      const meshes: GFX.Object3D[] = [];
       wb.root.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (m.isMesh && (m.material as THREE.MeshStandardMaterial).map) meshes.push(m);
+        const m = o as GFX.Mesh;
+        if (m.isMesh && (m.material as GFX.MeshStandardMaterial).map) meshes.push(m);
       });
       const hit = ray.intersectObjects(meshes, false)[0];
-      return ((hit?.object as THREE.Mesh | undefined)?.material as THREE.MeshStandardMaterial | undefined)?.map?.name;
+      return ((hit?.object as GFX.Mesh | undefined)?.material as GFX.MeshStandardMaterial | undefined)?.map?.name;
     };
 
     const wbStage = new WorldBuilder(map, stubTextures);
     let underCount = 0;
     wbStage.root.traverse((o) => {
-      if (o instanceof THREE.Mesh && o.name === 'ceiling-under') underCount++;
+      if (o instanceof GFX.Mesh && o.name === 'ceiling-under') underCount++;
     });
     expect(underCount).toBe(0);
     // Both top face and side face of raised stage box must use 'wood' (topMat), not basement ceiling 'concrete'
-    expect(rayTex(wbStage, new THREE.Vector3(0, 1.0, 0), new THREE.Vector3(0, -1, 0))).toBe('wood');
-    expect(rayTex(wbStage, new THREE.Vector3(0, 0.18, 2.5), new THREE.Vector3(0, 0, -1))).toBe('wood');
-    expect(rayTex(wbStage, new THREE.Vector3(3.0, 0.18, 0), new THREE.Vector3(-1, 0, 0))).toBe('wood');
+    expect(rayTex(wbStage, new GFX.Vector3(0, 1.0, 0), new GFX.Vector3(0, -1, 0))).toBe('wood');
+    expect(rayTex(wbStage, new GFX.Vector3(0, 0.18, 2.5), new GFX.Vector3(0, 0, -1))).toBe('wood');
+    expect(rayTex(wbStage, new GFX.Vector3(3.0, 0.18, 0), new GFX.Vector3(-1, 0, 0))).toBe('wood');
     wbStage.dispose();
   });
 

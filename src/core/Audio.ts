@@ -291,7 +291,7 @@ export class AudioEngine {
     }
   }
 
-  /** Updates 3D AudioListener position and orientation (Three.js right-handed coordinates). */
+  /** Updates 3D AudioListener position and orientation (right-handed coordinates, -Z forward). */
   public updateListener(pos: Vec3, forward: Vec3, up: Vec3): void {
     if (this.disposed) return;
     if (isFiniteVec3(pos)) {

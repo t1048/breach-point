@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { createGameEventBus } from '../../src/core/events';
 import type { DoorConfig, NegotiationOutcome, NegotiationStat, RoomDef, SiegeNegotiationConfig } from '../../src/core/types';
 import { applyNegotiationOutcome, type NegotiationWorld } from '../../src/modes/NegotiationOutcome';
@@ -854,14 +854,14 @@ describe('SwatTeam: predictEntryPortals・getGearSummary・人質退避後の突
       { id: 'foyer', name: '玄関', x: 0, z: 2.5, width: 10, depth: 5, floorY: 0 },
       { id: 'back_hall', name: '勝手口', x: 0, z: -2.5, width: 10, depth: 5, floorY: 0 },
     ];
-    const playerPos = new THREE.Vector3(0, 0, 2.5);
+    const playerPos = new GFX.Vector3(0, 0, 2.5);
     const player = {
       position: playerPos,
       alive: true,
       isCrouching: false,
       yawRad: 0,
       hp: 100,
-      getEyePosition: (out = new THREE.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
+      getEyePosition: (out = new GFX.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
       getBodyBounds: () => ({
         min: { x: playerPos.x - 0.3, y: playerPos.y, z: playerPos.z - 0.3 },
         max: { x: playerPos.x + 0.3, y: playerPos.y + 1.75, z: playerPos.z + 0.3 },

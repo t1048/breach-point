@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { createGameEventBus } from '../../src/core/events';
 import type { RoomDef, WindowDef } from '../../src/core/types';
 import { Fortify, type BarricadeHooks, type BarricadeInfo } from '../../src/modes/suspect_mode/Fortify';
@@ -105,9 +105,9 @@ describe('F9 — Active Window Barricade Destruction', () => {
     const fortify = new Fortify({
       windows,
       colliders,
-      scene: new THREE.Scene(),
+      scene: new GFX.Scene(),
       textures: { get: () => null } as unknown as TextureLibrary,
-      player: { position: new THREE.Vector3(0, 0, 1.0), alive: true, yawRad: 0 } as unknown as PlayerController,
+      player: { position: new GFX.Vector3(0, 0, 1.0), alive: true, yawRad: 0 } as unknown as PlayerController,
       input: {} as unknown as InputManager,
       interaction,
       doors: { doors: [] } as unknown as DoorSystem,
@@ -186,7 +186,7 @@ describe('F9 — Active Window Barricade Destruction', () => {
     expect(planWindowFlashThrow({ x: 0, y: 1.5, z: 3 }, { x: 0, y: 0, z: -2.5 }, [windowDef], colliders, 9.8)).toBeNull();
 
     const rooms: RoomDef[] = [{ id: 'r1', name: 'Room', x: 0, z: -3, width: 10, depth: 6, floorY: 0 }];
-    const playerPos = new THREE.Vector3(0, 0, -3);
+    const playerPos = new GFX.Vector3(0, 0, -3);
     const team = new SwatTeam({
       spawns: [{ x: 0, y: 0, z: 4 }],
       count: 1,
@@ -196,7 +196,7 @@ describe('F9 — Active Window Barricade Destruction', () => {
         isCrouching: false,
         yawRad: 0,
         hp: 100,
-        getEyePosition: (out = new THREE.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
+        getEyePosition: (out = new GFX.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
         getBodyBounds: () => ({
           min: { x: playerPos.x - 0.3, y: playerPos.y, z: playerPos.z - 0.3 },
           max: { x: playerPos.x + 0.3, y: playerPos.y + 1.75, z: playerPos.z + 0.3 },

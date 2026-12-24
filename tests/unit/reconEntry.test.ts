@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { EngageBehavior, type CombatContext } from '../../src/modes/swat_mode/SwatModeCombat';
 import { HumanoidBody } from '../../src/ai/shared/HumanoidBody';
 import { ScoutIntel, isAnticipatedContact } from '../../src/modes/swat_mode/ScoutIntel';
@@ -88,9 +88,9 @@ describe('EngageBehavior.armSurprise: 不意を突かれると初弾が遅れ、
     });
     const ctx: CombatContext = {
       player: {
-        position: new THREE.Vector3(0, 0, -10),
+        position: new GFX.Vector3(0, 0, -10),
         alive: true,
-        getEyePosition: (out = new THREE.Vector3()) => out.set(0, 1.6, -10),
+        getEyePosition: (out = new GFX.Vector3()) => out.set(0, 1.6, -10),
         getBodyBounds: () => ({ min: { x: -0.3, y: 0, z: -10.3 }, max: { x: 0.3, y: 1.7, z: -9.7 } }),
       },
       colliders: [],

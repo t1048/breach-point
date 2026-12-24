@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as THREE from 'three';
+import * as GFX from '../../../src/gfx';
 import type { GameEventBus } from '../../../src/core/events';
 import type {
   DoorConfig,
@@ -64,10 +64,10 @@ export function generateRealMap(
 }
 
 /**
- * Headless TextureLibrary stub returning bare THREE.Texture instances (no DOM canvas/Image required).
+ * Headless TextureLibrary stub returning bare GFX.Texture instances (no DOM canvas/Image required).
  */
 export function createStubTextures(): TextureLibrary {
-  const tex = new THREE.Texture();
+  const tex = new GFX.Texture();
   return {
     get: () => tex,
     getDecal: () => tex,
@@ -85,7 +85,7 @@ export function createStubTextures(): TextureLibrary {
  * Headless DoorSystem wrapping real `Door` instances and syncing their colliders into the shared list.
  */
 export class HeadlessDoorSystem {
-  readonly root = new THREE.Group();
+  readonly root = new GFX.Group();
   readonly doors: Door[] = [];
 
   constructor(

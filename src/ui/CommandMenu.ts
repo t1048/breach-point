@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 import type { OrderMenuEvent } from '../core/InputManager';
 import type { RoomDef, SquadConfig, SquadElement, SquadOrder, Vec3 } from '../core/types';
 import type { PlayerController } from '../player/PlayerController';
@@ -130,7 +130,7 @@ const STYLE = `
 .cqb-cmd-foot{margin-top:6px;padding-top:5px;border-top:1px solid #243648;font-size:11px;color:#8ba4bc}
 `;
 
-function rayBoxDist(ray: THREE.Ray, minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number, tmpBox: THREE.Box3, tmpHit: THREE.Vector3): number | null {
+function rayBoxDist(ray: GFX.Ray, minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number, tmpBox: GFX.Box3, tmpHit: GFX.Vector3): number | null {
   tmpBox.min.set(minX, minY, minZ);
   tmpBox.max.set(maxX, maxY, maxZ);
   const hit = ray.intersectBox(tmpBox, tmpHit);
@@ -148,9 +148,9 @@ export function raycastGround(
   eye: Vec3,
   dir: Vec3,
   maxDist: number,
-  _ray?: THREE.Ray,
-  _tmpBox?: THREE.Box3,
-  _tmpHit?: THREE.Vector3,
+  _ray?: GFX.Ray,
+  _tmpBox?: GFX.Box3,
+  _tmpHit?: GFX.Vector3,
 ): { t: number; y: number } | null {
   const len = Math.hypot(dir.x, dir.y, dir.z);
   if (len < 1e-9) return null;
@@ -189,7 +189,7 @@ export function raycastGround(
  * 上: 準備・索敵（近い順に流れの最初）／下: 突入、その下に待機・追従。
  */
 export class CommandMenu {
-  readonly root = new THREE.Group();
+  readonly root = new GFX.Group();
   private readonly styleEl = document.createElement('style');
   private readonly menuEl = document.createElement('div');
   private readonly titleEl = document.createElement('strong');
@@ -199,10 +199,10 @@ export class CommandMenu {
   private readonly listEl = document.createElement('div');
   private readonly footEl = document.createElement('div');
 
-  private readonly previewMesh: THREE.Group;
-  private readonly activeMeshes = new Map<SquadElement, THREE.Group>();
-  private readonly geos: THREE.BufferGeometry[] = [];
-  private readonly mats: THREE.Material[] = [];
+  private readonly previewMesh: GFX.Group;
+  private readonly activeMeshes = new Map<SquadElement, GFX.Group>();
+  private readonly geos: GFX.BufferGeometry[] = [];
+  private readonly mats: GFX.Material[] = [];
 
   private items: MenuItem[] = [];
   private gearProvider: MenuGearProvider | null = null;
@@ -224,11 +224,11 @@ export class CommandMenu {
   private ctxLocale = '';
   private ctxWorldStamp = NaN;
 
-  private readonly eye = new THREE.Vector3();
-  private readonly dir = new THREE.Vector3();
-  private readonly ray = new THREE.Ray();
-  private readonly tmpBox = new THREE.Box3();
-  private readonly tmpHit = new THREE.Vector3();
+  private readonly eye = new GFX.Vector3();
+  private readonly dir = new GFX.Vector3();
+  private readonly ray = new GFX.Ray();
+  private readonly tmpBox = new GFX.Box3();
+  private readonly tmpHit = new GFX.Vector3();
 
   constructor(
     private readonly cfg: SquadConfig,
@@ -277,26 +277,26 @@ export class CommandMenu {
     }
   }
 
-  private createMarkerGroup(color: number, opacity: number): THREE.Group {
-    const g = new THREE.Group();
-    const mat = new THREE.MeshBasicMaterial({
+  private createMarkerGroup(color: number, opacity: number): GFX.Group {
+    const g = new GFX.Group();
+    const mat = new GFX.MeshBasicMaterial({
       color,
       transparent: true,
       opacity,
-      side: THREE.DoubleSide,
+      side: GFX.DoubleSide,
       depthWrite: false,
     });
     this.mats.push(mat);
-    const ringGeo = new THREE.RingGeometry(0.24, 0.34, 24);
+    const ringGeo = new GFX.RingGeometry(0.24, 0.34, 24);
     ringGeo.rotateX(-Math.PI / 2);
     this.geos.push(ringGeo);
-    const ring = new THREE.Mesh(ringGeo, mat);
+    const ring = new GFX.Mesh(ringGeo, mat);
     ring.position.y = 0.03;
 
-    const arrowGeo = new THREE.ConeGeometry(0.11, 0.22, 3);
+    const arrowGeo = new GFX.ConeGeometry(0.11, 0.22, 3);
     arrowGeo.rotateX(-Math.PI / 2);
     this.geos.push(arrowGeo);
-    const arrow = new THREE.Mesh(arrowGeo, mat);
+    const arrow = new GFX.Mesh(arrowGeo, mat);
     arrow.position.set(0, 0.04, -0.44);
 
     g.add(ring, arrow);
@@ -1002,7 +1002,7 @@ export class CommandMenu {
     this.previewMesh.position.set(g.x, g.y, g.z);
     this.previewMesh.rotation.y = g.yawRad;
     this.previewMesh.traverse((o) => {
-      if (o instanceof THREE.Mesh && o.material instanceof THREE.MeshBasicMaterial) {
+      if (o instanceof GFX.Mesh && o.material instanceof GFX.MeshBasicMaterial) {
         o.material.color.setHex(ELEMENT_COLORS[ctx.element]);
       }
     });

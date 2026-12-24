@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../../src/gfx';
 import { SuspectState } from '../../../src/core/events';
 import type { AllyDef, EntityDef, Vec3 } from '../../../src/core/types';
 import {
@@ -864,7 +864,7 @@ describe('Tier 2 — SWAT-Mode Squad Boundary & Corner Cases', () => {
     it('B8.4: TacticalOptics module setVisible(false) / hide() hides laser, dot, and cone', async () => {
       const mod = await loadTacticalOpticsModule();
       expect(mod?.TacticalOptics, 'M1 src/ai/shared/TacticalOptics.ts required').toBeDefined();
-      const scene = new THREE.Scene();
+      const scene = new GFX.Scene();
       const optics = new mod!.TacticalOptics!(scene);
       optics.update({ x: 0, y: 1.4, z: 0 }, { x: 0, y: 0, z: -1 }, [], true);
       if (optics.setVisible) optics.setVisible(false);
@@ -875,10 +875,10 @@ describe('Tier 2 — SWAT-Mode Squad Boundary & Corner Cases', () => {
       optics.dispose(scene);
     });
 
-    it('B8.5: TacticalOptics maintains zero dynamic THREE.Lights across show/hide transitions', async () => {
+    it('B8.5: TacticalOptics maintains zero dynamic GFX.Lights across show/hide transitions', async () => {
       const mod = await loadTacticalOpticsModule();
       expect(mod?.TacticalOptics, 'M1 src/ai/shared/TacticalOptics.ts required').toBeDefined();
-      const scene = new THREE.Scene();
+      const scene = new GFX.Scene();
       const optics = new mod!.TacticalOptics!(scene);
       optics.update({ x: 0, y: 1.4, z: 0 }, { x: 0, y: 0, z: -1 }, [], true);
       expect(countDynamicLights(optics.group ?? scene)).toBe(0);

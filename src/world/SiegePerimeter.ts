@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 import type { MapData } from '../core/types';
 import { Rng } from './generator/Rng';
 import type { TextureName } from './Materials';
@@ -14,13 +14,13 @@ import { batchStaticMeshes } from './StaticBatcher';
  * 乱数はマップのシードから作る（Math.random を消費すると AI の決定的テストがずれるため使わない）。
  */
 
-type MatFn = (name: TextureName, color: number) => THREE.Material;
+type MatFn = (name: TextureName, color: number) => GFX.Material;
 
 interface Strobe {
-  red: THREE.MeshBasicMaterial;
-  blue: THREE.MeshBasicMaterial;
-  redGlow: THREE.SpriteMaterial;
-  blueGlow: THREE.SpriteMaterial;
+  red: GFX.MeshBasicMaterial;
+  blue: GFX.MeshBasicMaterial;
+  redGlow: GFX.SpriteMaterial;
+  blueGlow: GFX.SpriteMaterial;
   phase: number;
   rate: number;
 }
@@ -67,14 +67,14 @@ function yawOut(side: Side): number {
   return Math.atan2(-side.nz, side.nx);
 }
 
-function box(g: THREE.Object3D, m: THREE.Material, w: number, h: number, d: number, x: number, y: number, z: number): THREE.Mesh {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+function box(g: GFX.Object3D, m: GFX.Material, w: number, h: number, d: number, x: number, y: number, z: number): GFX.Mesh {
+  const mesh = new GFX.Mesh(new GFX.BoxGeometry(w, h, d), m);
   mesh.position.set(x, y, z);
   g.add(mesh);
   return mesh;
 }
 
-function canvasTexture(w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void): THREE.Texture | null {
+function canvasTexture(w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void): GFX.Texture | null {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = w;
@@ -87,20 +87,20 @@ function canvasTexture(w: number, h: number, draw: (ctx: CanvasRenderingContext2
   } catch {
     return null;
   }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
+  const tex = new GFX.CanvasTexture(c);
+  tex.colorSpace = GFX.SRGBColorSpace;
   return tex;
 }
 
 export class SiegePerimeter {
-  readonly root = new THREE.Group();
+  readonly root = new GFX.Group();
   private readonly strobes: Strobe[] = [];
-  private readonly spill: THREE.PointLight | null = null;
-  private readonly glowTex: THREE.Texture | null;
+  private readonly spill: GFX.PointLight | null = null;
+  private readonly glowTex: GFX.Texture | null;
   private time = 0;
-  private heli: THREE.Group | null = null;
-  private heliBase: THREE.Vector3 | null = null;
-  private rotor: THREE.Group | null = null;
+  private heli: GFX.Group | null = null;
+  private heliBase: GFX.Vector3 | null = null;
+  private rotor: GFX.Group | null = null;
 
   constructor(map: MapData, mat: MatFn, opts: { urban: boolean }) {
     this.root.name = 'siege-perimeter';
@@ -138,7 +138,7 @@ export class SiegePerimeter {
     const active = map.entryPoints?.find((e) => e.id === map.activeEntryId) ?? map.entryPoints?.[0];
     const front = map.entryPoints?.find((e) => e.method === 'ground');
     const sp = front?.spawn ?? map.playerSpawn;
-    this.spill = new THREE.PointLight(RED, 0, 22, 1.6);
+    this.spill = new GFX.PointLight(RED, 0, 22, 1.6);
     this.spill.position.set(sp.x, 2.6, sp.z);
     this.root.add(this.spill);
     // ヘリ降下: 屋上の上でホバリングする SWAT ヘリ（見た目のみ）
@@ -146,10 +146,10 @@ export class SiegePerimeter {
 
     batchStaticMeshes(this.root, {
       cellSize: 24,
-      skip: (o) => Boolean(o.userData.dynamicStrobe) || Boolean(o.userData.dynamicHeli) || (o as THREE.Light).isLight || (o as THREE.Sprite).isSprite,
+      skip: (o) => Boolean(o.userData.dynamicStrobe) || Boolean(o.userData.dynamicHeli) || (o as GFX.Light).isLight || (o as GFX.Sprite).isSprite,
     });
     this.root.traverse((obj) => {
-      if (obj === this.root || (obj as THREE.Light).isLight || obj.userData.dynamicHeli) return;
+      if (obj === this.root || (obj as GFX.Light).isLight || obj.userData.dynamicHeli) return;
       obj.updateMatrix();
       obj.matrixAutoUpdate = false;
     });
@@ -171,10 +171,10 @@ export class SiegePerimeter {
       }
     });
     if (asphaltTex) {
-      asphaltTex.wrapS = asphaltTex.wrapT = THREE.RepeatWrapping;
+      asphaltTex.wrapS = asphaltTex.wrapT = GFX.RepeatWrapping;
       asphaltTex.repeat.set(R / 4, R / 4);
     }
-    const asphalt = new THREE.MeshStandardMaterial({ color: 0xffffff, map: asphaltTex, roughness: 0.92 });
+    const asphalt = new GFX.MeshStandardMaterial({ color: 0xffffff, map: asphaltTex, roughness: 0.92 });
     // 敷地を囲む 4 枚（重ならない十字配置）
     const rects: [number, number, number, number][] = [
       [-hx - R, -hz - R, hx + R, -hz],
@@ -183,8 +183,8 @@ export class SiegePerimeter {
       [hx, -hz, hx + R, hz],
     ];
     for (const [x0, z0, x1, z1] of rects) {
-      const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0);
-      const m = new THREE.Mesh(g, asphalt);
+      const g = new GFX.PlaneGeometry(x1 - x0, z1 - z0);
+      const m = new GFX.Mesh(g, asphalt);
       m.rotation.x = -Math.PI / 2;
       m.position.set((x0 + x1) / 2, -0.005, (z0 + z1) / 2);
       m.castShadow = false;
@@ -195,7 +195,7 @@ export class SiegePerimeter {
     if (!urban) return;
     // 歩道（敷地側と向かい側）と車道の破線
     const walk = mat('concrete', 0x9a9a96);
-    const line = new THREE.MeshBasicMaterial({ color: 0xc8b46a });
+    const line = new GFX.MeshBasicMaterial({ color: 0xc8b46a });
     for (const s of sidesOf(map)) {
       // 角の正方形は X 側の辺だけが持つ（同一平面の重なりでちらつかないように）
       const len = s.span * 2 + (s.nx !== 0 ? SIDEWALK * 2 : 0);
@@ -208,7 +208,7 @@ export class SiegePerimeter {
       }
       for (let a = -s.span; a <= s.span; a += 6) {
         const p = place(s, SIDEWALK + ROAD / 2, a);
-        const dash = new THREE.Mesh(new THREE.PlaneGeometry(s.nx !== 0 ? 0.14 : 2.6, s.nx !== 0 ? 2.6 : 0.14), line);
+        const dash = new GFX.Mesh(new GFX.PlaneGeometry(s.nx !== 0 ? 0.14 : 2.6, s.nx !== 0 ? 2.6 : 0.14), line);
         dash.rotation.x = -Math.PI / 2;
         dash.position.set(p.x, 0.005, p.z);
         dash.castShadow = false;
@@ -222,11 +222,11 @@ export class SiegePerimeter {
   private buildBlock(side: Side, mat: MatFn, rng: Rng): void {
     const facades: TextureName[] = ['brick', 'concrete', 'plaster', 'brick', 'siding'];
     const tints = [0x9a8c82, 0x8a8e94, 0xa49c90, 0x7e6a5e, 0x8c9298];
-    const windowsWarm: THREE.Matrix4[] = [];
-    const windowsCool: THREE.Matrix4[] = [];
-    const windowsDark: THREE.Matrix4[] = [];
+    const windowsWarm: GFX.Matrix4[] = [];
+    const windowsCool: GFX.Matrix4[] = [];
+    const windowsDark: GFX.Matrix4[] = [];
     const yaw = yawOut(side);
-    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw - Math.PI / 2);
+    const q = new GFX.Quaternion().setFromAxisAngle(new GFX.Vector3(0, 1, 0), yaw - Math.PI / 2);
     // 交差点（直交する車道）は空け、その先の角地は X 側の辺だけが建てる
     const inner = side.span + SIDEWALK;
     const ranges: [number, number][] = [[-inner, inner]];
@@ -258,7 +258,7 @@ export class SiegePerimeter {
         for (let c = 0; c < cols; c++) {
           const along = a + 1.2 + (w - 2.4) * ((c + 0.5) / cols);
           const wp = place(side, FACADE_OFFSET - 0.03, along);
-          const m4 = new THREE.Matrix4().compose(new THREE.Vector3(wp.x, 2.2 + r * 3.1, wp.z), q, new THREE.Vector3(1, 1, 1));
+          const m4 = new GFX.Matrix4().compose(new GFX.Vector3(wp.x, 2.2 + r * 3.1, wp.z), q, new GFX.Vector3(1, 1, 1));
           const roll = rng.next();
           (roll < 0.22 ? windowsWarm : roll < 0.32 ? windowsCool : windowsDark).push(m4);
         }
@@ -266,10 +266,10 @@ export class SiegePerimeter {
       a += w + rng.range(0, 1.2);
     }
     }
-    const geo = new THREE.PlaneGeometry(1.2, 1.5);
-    const add = (list: THREE.Matrix4[], m: THREE.Material): void => {
+    const geo = new GFX.PlaneGeometry(1.2, 1.5);
+    const add = (list: GFX.Matrix4[], m: GFX.Material): void => {
       if (list.length === 0) return;
-      const inst = new THREE.InstancedMesh(list === windowsWarm ? geo : geo.clone(), m, list.length);
+      const inst = new GFX.InstancedMesh(list === windowsWarm ? geo : geo.clone(), m, list.length);
       list.forEach((m4, k) => inst.setMatrixAt(k, m4));
       inst.instanceMatrix.needsUpdate = true;
       inst.computeBoundingSphere();
@@ -277,9 +277,9 @@ export class SiegePerimeter {
       inst.userData.noShadow = true;
       this.root.add(inst);
     };
-    add(windowsWarm, new THREE.MeshBasicMaterial({ color: 0xffc98a, side: THREE.DoubleSide }));
-    add(windowsCool, new THREE.MeshBasicMaterial({ color: 0xa8c8ff, side: THREE.DoubleSide }));
-    add(windowsDark, new THREE.MeshStandardMaterial({ color: 0x141a22, roughness: 0.15, metalness: 0.4, side: THREE.DoubleSide }));
+    add(windowsWarm, new GFX.MeshBasicMaterial({ color: 0xffc98a, side: GFX.DoubleSide }));
+    add(windowsCool, new GFX.MeshBasicMaterial({ color: 0xa8c8ff, side: GFX.DoubleSide }));
+    add(windowsDark, new GFX.MeshStandardMaterial({ color: 0x141a22, roughness: 0.15, metalness: 0.4, side: GFX.DoubleSide }));
   }
 
   /** 規制線: 青白のバリケードとテープ（見た目のみ。敷地外は支持面が無いのでプレイヤーはもともと出られない）。 */
@@ -288,13 +288,13 @@ export class SiegePerimeter {
     const white = mat('metal', 0xe8eaec);
     const blue = mat('metal', 0x1f4fa8);
     const leg = mat('metal', 0x3a3d42);
-    const tape = new THREE.MeshStandardMaterial({ color: 0xe8c22a, roughness: 0.6, side: THREE.DoubleSide });
+    const tape = new GFX.MeshStandardMaterial({ color: 0xe8c22a, roughness: 0.6, side: GFX.DoubleSide });
     const yaw = yawOut(side) + Math.PI / 2;
     const n = Math.max(2, Math.round(len / 4.5));
     for (let i = 0; i <= n; i++) {
       const along = -side.span + (len * i) / n;
       const p = place(side, BARRIER_OFFSET, along);
-      const g = new THREE.Group();
+      const g = new GFX.Group();
       g.position.set(p.x, 0, p.z);
       g.rotation.y = yaw;
       g.userData.noShadow = true;
@@ -313,7 +313,7 @@ export class SiegePerimeter {
       this.root.add(g);
       if (i < n) {
         const mid = place(side, BARRIER_OFFSET, along + len / n / 2);
-        const t = new THREE.Mesh(new THREE.PlaneGeometry(len / n - 1.4, 0.08), tape);
+        const t = new GFX.Mesh(new GFX.PlaneGeometry(len / n - 1.4, 0.08), tape);
         t.position.set(mid.x, 1.05, mid.z);
         t.rotation.y = yaw;
         t.castShadow = false;
@@ -325,20 +325,20 @@ export class SiegePerimeter {
 
   // ---------- 車両 ----------
 
-  private addLightBar(parent: THREE.Object3D, x: number, y: number, z: number, width: number, rng: Rng): void {
-    const barBase = box(parent, new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.5 }), 0.28, 0.09, width, x, y, z);
+  private addLightBar(parent: GFX.Object3D, x: number, y: number, z: number, width: number, rng: Rng): void {
+    const barBase = box(parent, new GFX.MeshStandardMaterial({ color: 0x15171a, roughness: 0.5 }), 0.28, 0.09, width, x, y, z);
     barBase.castShadow = false;
     barBase.userData.noShadow = true;
-    const red = new THREE.MeshBasicMaterial({ color: RED });
-    const blue = new THREE.MeshBasicMaterial({ color: BLUE });
-    const redGlow = new THREE.SpriteMaterial({ map: this.glowTex, color: RED, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-    const blueGlow = new THREE.SpriteMaterial({ map: this.glowTex, color: BLUE, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    const red = new GFX.MeshBasicMaterial({ color: RED });
+    const blue = new GFX.MeshBasicMaterial({ color: BLUE });
+    const redGlow = new GFX.SpriteMaterial({ map: this.glowTex, color: RED, transparent: true, depthWrite: false, blending: GFX.AdditiveBlending });
+    const blueGlow = new GFX.SpriteMaterial({ map: this.glowTex, color: BLUE, transparent: true, depthWrite: false, blending: GFX.AdditiveBlending });
     for (const [side, lens, glow] of [[-1, red, redGlow], [1, blue, blueGlow]] as const) {
       const lensMesh = box(parent, lens, 0.24, 0.12, width * 0.44, x, y + 0.09, z + (side * width) / 4);
       lensMesh.castShadow = false;
       lensMesh.userData.noShadow = true;
       lensMesh.userData.dynamicStrobe = true;
-      const s = new THREE.Sprite(glow);
+      const s = new GFX.Sprite(glow);
       s.position.set(x, y + 0.12, z + (side * width) / 4);
       s.scale.setScalar(1.6);
       parent.add(s);
@@ -346,13 +346,13 @@ export class SiegePerimeter {
     this.strobes.push({ red, blue, redGlow, blueGlow, phase: rng.range(0, 10), rate: rng.range(5.5, 7.5) });
   }
 
-  private wheel(parent: THREE.Object3D, x: number, z: number, r: number, w: number, mat: MatFn): void {
-    const tire = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 16), mat('metal', 0x151517));
+  private wheel(parent: GFX.Object3D, x: number, z: number, r: number, w: number, mat: MatFn): void {
+    const tire = new GFX.Mesh(new GFX.CylinderGeometry(r, r, w, 16), mat('metal', 0x151517));
     tire.rotation.x = Math.PI / 2;
     tire.position.set(x, r, z);
     tire.castShadow = false;
     tire.userData.noShadow = true;
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.55, r * 0.55, w + 0.02, 10), mat('metal', 0x8a8f96));
+    const hub = new GFX.Mesh(new GFX.CylinderGeometry(r * 0.55, r * 0.55, w + 0.02, 10), mat('metal', 0x8a8f96));
     hub.rotation.x = Math.PI / 2;
     hub.position.copy(tire.position);
     hub.castShadow = false;
@@ -368,7 +368,7 @@ export class SiegePerimeter {
 
   /** 白黒パトカー。ローカル X が車長（+X が前）。rotY は Object3D.rotation.y */
   private buildPoliceCarAt(x: number, z: number, rotY: number, mat: MatFn, rng: Rng): void {
-    const g = new THREE.Group();
+    const g = new GFX.Group();
     const black = mat('metal', 0x16181c);
     const white = mat('metal', 0xe4e6e8);
     const glass = mat('glass', 0x2a3644);
@@ -384,8 +384,8 @@ export class SiegePerimeter {
     b2.castShadow = false;
     b2.userData.noShadow = true;
     for (const z of [-0.65, 0.65]) {
-      const hl = box(g, new THREE.MeshBasicMaterial({ color: 0xfff4d8 }), 0.03, 0.12, 0.32, 2.31, 0.72, z);
-      const tl = box(g, new THREE.MeshBasicMaterial({ color: 0xa82018 }), 0.03, 0.12, 0.32, -2.31, 0.72, z);
+      const hl = box(g, new GFX.MeshBasicMaterial({ color: 0xfff4d8 }), 0.03, 0.12, 0.32, 2.31, 0.72, z);
+      const tl = box(g, new GFX.MeshBasicMaterial({ color: 0xa82018 }), 0.03, 0.12, 0.32, -2.31, 0.72, z);
       hl.castShadow = false;
       hl.userData.noShadow = true;
       tl.castShadow = false;
@@ -403,15 +403,15 @@ export class SiegePerimeter {
     g.position.set(x, 0, z);
     g.rotation.y = rotY;
     g.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh && !o.userData.noShadow) (o as THREE.Mesh).castShadow = true;
+      if ((o as GFX.Mesh).isMesh && !o.userData.noShadow) (o as GFX.Mesh).castShadow = true;
     });
     this.root.add(g);
   }
 
   /** SWAT の装甲車。(x, z) は当たり箱（VEHICLE_DIMS）の中心。ローカル X が車長（+X が前） */
   private buildArmoredTruckAt(x: number, z: number, rotY: number, mat: MatFn): void {
-    const outer = new THREE.Group();
-    const g = new THREE.Group();
+    const outer = new GFX.Group();
+    const g = new GFX.Group();
     // 車体は -3.2〜+5.05（荷室＋運転台）。中心を当たり箱の中心へ合わせる
     g.position.x = -0.925;
     outer.add(g);
@@ -437,7 +437,7 @@ export class SiegePerimeter {
     stripe.userData.noShadow = true;
     this.addLightBar(g, 1.7, 2.7, 0, 1.6, new Rng(0x7a11));
     // ルーフのサーチライト
-    const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.36, 14), new THREE.MeshBasicMaterial({ color: 0xfff2d0 }));
+    const lamp = new GFX.Mesh(new GFX.CylinderGeometry(0.22, 0.26, 0.36, 14), new GFX.MeshBasicMaterial({ color: 0xfff2d0 }));
     lamp.rotation.z = Math.PI / 2;
     lamp.position.set(-0.4, 2.9, 0.5);
     lamp.castShadow = false;
@@ -451,14 +451,14 @@ export class SiegePerimeter {
     outer.position.set(x, 0, z);
     outer.rotation.y = rotY;
     outer.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh && !o.userData.noShadow) (o as THREE.Mesh).castShadow = true;
+      if ((o as GFX.Mesh).isMesh && !o.userData.noShadow) (o as GFX.Mesh).castShadow = true;
     });
     this.root.add(outer);
   }
 
   /** 屋上の降下点の上でホバリングする SWAT ヘリ（見た目のみ。当たりなし） */
   private buildHelicopter(target: { x: number; y: number; z: number }, mat: MatFn): void {
-    const heli = new THREE.Group();
+    const heli = new GFX.Group();
     heli.userData.dynamicHeli = true;
     const body = mat('metal', 0x1b1f25);
     const glass = mat('glass', 0x22303c);
@@ -471,12 +471,12 @@ export class SiegePerimeter {
       box(heli, mat('metal', 0x3a3d42), 0.08, 0.4, 0.08, 1.2, -1.05, zz);
       box(heli, mat('metal', 0x3a3d42), 0.08, 0.4, 0.08, -0.8, -1.05, zz);
     }
-    const rotor = new THREE.Group();
+    const rotor = new GFX.Group();
     rotor.position.set(0, 1.05, 0);
     rotor.userData.dynamicHeli = true;
-    const blade = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.6, transparent: true, opacity: 0.55 });
+    const blade = new GFX.MeshStandardMaterial({ color: 0x15171a, roughness: 0.6, transparent: true, opacity: 0.55 });
     for (let i = 0; i < 4; i++) {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(11, 0.04, 0.32), blade);
+      const b = new GFX.Mesh(new GFX.BoxGeometry(11, 0.04, 0.32), blade);
       b.rotation.y = (i * Math.PI) / 4;
       b.castShadow = false;
       b.userData.noShadow = true;
@@ -485,14 +485,14 @@ export class SiegePerimeter {
     heli.add(rotor);
     this.rotor = rotor;
     // サーチライト
-    const lamp = new THREE.SpotLight(0xfff2d0, 30, 30, 0.35, 0.5, 1.4);
+    const lamp = new GFX.SpotLight(0xfff2d0, 30, 30, 0.35, 0.5, 1.4);
     lamp.position.set(1.8, -0.9, 0);
     lamp.target.position.set(1.8, -12, 0);
     heli.add(lamp, lamp.target);
     heli.traverse((o) => {
       // 毎フレーム動かすので静的バッチ・行列凍結の対象から外す
       o.userData.dynamicHeli = true;
-      if ((o as THREE.Mesh).isMesh && !o.userData.noShadow) (o as THREE.Mesh).castShadow = true;
+      if ((o as GFX.Mesh).isMesh && !o.userData.noShadow) (o as GFX.Mesh).castShadow = true;
     });
     heli.position.set(target.x + 7, target.y + 11, target.z + 4);
     heli.rotation.y = Math.atan2(-(target.z - heli.position.z), target.x - heli.position.x);

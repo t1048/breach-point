@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { createGameEventBus } from '../../src/core/events';
 import type { RoomDef } from '../../src/core/types';
 import { cqbPortalFromStackSlotPortal, toPortalFrame } from '../../src/modes/swat_mode/SwatSquadEntry';
@@ -56,14 +56,14 @@ function makeSingleDoorRoomHarness(opts?: { count?: number; spawns?: { x: number
   const colliders: Collider[] = [...walls, ...doorFront.colliders];
   const rooms: RoomDef[] = [{ id: 'r1', name: 'Main Hall', x: 0, z: 0, width: 10, depth: 10, floorY: 0 }];
   // プレイヤーは屋外遠くに退避して接敵で中断されないようにする
-  const playerPos = new THREE.Vector3(50, 0, 50);
+  const playerPos = new GFX.Vector3(50, 0, 50);
   const player = {
     position: playerPos,
     alive: true,
     isCrouching: false,
     yawRad: 0,
     hp: 100,
-    getEyePosition: (out = new THREE.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
+    getEyePosition: (out = new GFX.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
     getBodyBounds: () => ({
       min: { x: playerPos.x - 0.3, y: playerPos.y, z: playerPos.z - 0.3 },
       max: { x: playerPos.x + 0.3, y: playerPos.y + 1.75, z: playerPos.z + 0.3 },

@@ -1,4 +1,4 @@
-import type * as THREE from 'three';
+import type * as GFX from '../gfx';
 import { effectiveMaxPixelRatio } from './GraphicsQuality';
 
 /** 解像度倍率の既定の上限（高 DPI でも 1.5 まで。2 倍は描画ピクセル数が 1.8 倍に増える割に見た目の差が小さい）。 */
@@ -12,7 +12,7 @@ const HIGH_FPS = 57;
 const WINDOW_SEC = 1.5;
 
 /**
- * フレーム時間を見て GTAO の有効/無効と renderer の pixelRatio を自動調整する（動的解像度）。
+ * フレーム時間を見て AO の有効/無効と renderer の pixelRatio を自動調整する（動的解像度）。
  * GPU が弱い環境（ノート PC 内蔵 GPU・高 DPI 画面）でフレームレートを優先する。
  * 等倍 (1.0) 以下へ解像度を落として画面がぼやける前にまず AO を切る。
  */
@@ -38,7 +38,7 @@ export class AdaptiveResolution {
   private readonly maxPixels: number | undefined;
 
   constructor(
-    private readonly renderer: THREE.WebGLRenderer,
+    private readonly renderer: GFX.Renderer,
     userAoEnabled = true,
     limits?: { maxPixelRatio: number; minPixelRatio: number; maxPixels?: number },
   ) {
@@ -113,7 +113,7 @@ export class AdaptiveResolution {
 
     if (fps < LOW_FPS) {
       this.highFpsStreak = 0;
-      // 1.0 倍以下へ落としてぼやけさせる前に、まず重い GTAO パスを切る
+      // 1.0 倍以下へ落としてぼやけさせる前に、まず重い AO パスを切る
       if (this.aoActive && this.ratio <= 1.0 + 1e-4) {
         if (this.clock - this.lastAoRaise < WINDOW_SEC * 3) {
           this.aoCeilingLocked = true;

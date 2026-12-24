@@ -8,7 +8,7 @@ import { getLocale, setLocale, tMotifLabel, tRoomName } from '../../src/core/i18
 import { motifById } from '../../src/world/Motif';
 import { buildScenery } from '../../src/world/Scenery';
 import { generateMap, pickStageVariant } from '../../src/world/generator';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const DOOR_LEAF = (JSON.parse(fs.readFileSync(path.join(ROOT, 'public/data/doors.json'), 'utf8')) as { height: number }).height;
@@ -63,7 +63,7 @@ describe('diner / datacenter motifs', () => {
   });
 
   it('builds the new props from several meshes', () => {
-    const mat = () => new THREE.MeshStandardMaterial();
+    const mat = () => new GFX.MeshStandardMaterial();
     for (const [prop, w, h, d] of [
       ['booth_seat', 1.75, 1.15, 1.25],
       ['kitchen_counter', 1.9, 0.92, 0.75],
@@ -76,7 +76,7 @@ describe('diner / datacenter motifs', () => {
       expect(g, prop).not.toBeNull();
       expect(g!.children.length, prop).toBeGreaterThan(4);
       // 見た目が当たり判定の箱から大きくはみ出さない
-      const bb = new THREE.Box3().setFromObject(g!);
+      const bb = new GFX.Box3().setFromObject(g!);
       expect(bb.max.y, prop).toBeLessThanOrEqual(h + 0.3);
       expect(bb.max.x - bb.min.x, prop).toBeLessThanOrEqual(w + 0.12);
     }

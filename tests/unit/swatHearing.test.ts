@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createGameEventBus, SuspectState } from '../../src/core/events';
@@ -20,7 +20,7 @@ const WALL: Collider = { kind: 'wall', aabb: { min: { x: -10, y: 0, z: 2.9 }, ma
 
 function makeTeam(opts: { colliders?: Collider[]; hearing?: Partial<SwatHearingConfig> } = {}) {
   const bus = createGameEventBus();
-  const playerPos = new THREE.Vector3(0, 0, -2);
+  const playerPos = new GFX.Vector3(0, 0, -2);
   const rooms: RoomDef[] = [{ id: 'room_1', name: 'Living Room', x: 0, z: -2, width: 10, depth: 8, floorY: 0 }];
   const team = new SwatTeam({
     spawns: [{ x: 0, y: 0, z: 6 }],
@@ -31,7 +31,7 @@ function makeTeam(opts: { colliders?: Collider[]; hearing?: Partial<SwatHearingC
       isCrouching: false,
       yawRad: 0,
       hp: 100,
-      getEyePosition: (out = new THREE.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
+      getEyePosition: (out = new GFX.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
       getBodyBounds: () => ({
         min: { x: playerPos.x - 0.3, y: playerPos.y, z: playerPos.z - 0.3 },
         max: { x: playerPos.x + 0.3, y: playerPos.y + 1.75, z: playerPos.z + 0.3 },

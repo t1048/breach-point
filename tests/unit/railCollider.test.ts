@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import type { MapData } from '../../src/core/types';
 import type { TextureLibrary } from '../../src/world/Materials';
 import { WorldBuilder } from '../../src/world/WorldBuilder';
@@ -9,7 +9,7 @@ import { blockedAt } from '../../src/ai/shared/SquadRoute';
 import { findAmbushSpot } from '../../src/modes/swat_mode/Ambush';
 
 const stubTextures = (): TextureLibrary => {
-  const t = new THREE.Texture();
+  const t = new GFX.Texture();
   return { get: () => t, getDecal: () => t, getDerivedMaps: () => ({ bumpMap: t, roughnessMap: t }) } as unknown as TextureLibrary;
 };
 

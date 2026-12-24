@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AdaptiveResolution } from '../../src/core/AdaptiveResolution';
 import {
@@ -129,7 +129,7 @@ describe('AdaptiveResolution: 低FPSで高倍率へ戻って凍結しない', ()
   it('低FPSが続いても段階的に下げ続け、改善しないからといって高倍率に戻して固定しない', () => {
     (globalThis as unknown as { window?: unknown }).window = { devicePixelRatio: 1.5, innerWidth: 1280, innerHeight: 720 };
     let ratio = 1.5;
-    const renderer = { setPixelRatio: (r: number) => { ratio = r; } } as unknown as THREE.WebGLRenderer;
+    const renderer = { setPixelRatio: (r: number) => { ratio = r; } } as unknown as GFX.Renderer;
     const ar = new AdaptiveResolution(renderer, true, { maxPixelRatio: 1.5, minPixelRatio: 0.6, maxPixels: 2560 * 1440 });
 
     // 40 FPS 相当のウィンドウを複数回流す（AO 切断後も改善しないケース）
@@ -166,9 +166,9 @@ describe('RoomLightPool: 画質プリセットのスロット数', () => {
     const spots: LightSpot[] = Array.from({ length: 12 }, (_, i) => ({
       x: i * 3, y: 2.6, z: 0, color: 0xffffff, intensity: 8, distance: 10, decay: 1.7,
     }));
-    const parent = new THREE.Group();
+    const parent = new GFX.Group();
     new RoomLightPool(spots, parent, { slots: QUALITY_PROFILES.low.roomLightSlots, shadowMap: 256 });
-    const lights = parent.children as THREE.PointLight[];
+    const lights = parent.children as GFX.PointLight[];
     expect(lights.length).toBe(QUALITY_PROFILES.low.roomLightSlots);
     expect(lights.filter((l) => l.castShadow).length).toBe(1);
     expect(lights[0]!.shadow.mapSize.x).toBe(256);

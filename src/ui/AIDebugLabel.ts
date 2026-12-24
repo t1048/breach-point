@@ -1,11 +1,11 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 
 /** 頭上に「ID / ステート / 士気」を出すデバッグ用スプライト。 */
 export class AIDebugLabel {
-  readonly sprite: THREE.Sprite;
+  readonly sprite: GFX.Sprite;
   private readonly canvas = document.createElement('canvas');
   private readonly ctx: CanvasRenderingContext2D;
-  private readonly texture: THREE.CanvasTexture;
+  private readonly texture: GFX.CanvasTexture;
   private lastText = '';
 
   constructor() {
@@ -14,9 +14,9 @@ export class AIDebugLabel {
     const ctx = this.canvas.getContext('2d');
     if (!ctx) throw new Error('2D canvas context を取得できません');
     this.ctx = ctx;
-    this.texture = new THREE.CanvasTexture(this.canvas);
-    const mat = new THREE.SpriteMaterial({ map: this.texture, depthWrite: false, transparent: true });
-    this.sprite = new THREE.Sprite(mat);
+    this.texture = new GFX.CanvasTexture(this.canvas);
+    const mat = new GFX.SpriteMaterial({ map: this.texture, depthWrite: false, transparent: true });
+    this.sprite = new GFX.Sprite(mat);
     this.sprite.scale.set(1.4, 0.35, 1);
   }
 

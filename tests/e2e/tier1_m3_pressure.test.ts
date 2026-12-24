@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createGameEventBus } from '../../src/core/events';
 import * as ColliderIndex from '../../src/world/ColliderIndex';
@@ -42,10 +42,10 @@ function track(h: SwatHarness): SwatHarness {
   return h;
 }
 
-function countLightsInGraph(root: THREE.Object3D): number {
+function countLightsInGraph(root: GFX.Object3D): number {
   let lights = 0;
   root.traverse((obj) => {
-    if ((obj as THREE.Light).isLight) lights++;
+    if ((obj as GFX.Light).isLight) lights++;
   });
   return lights;
 }
@@ -181,10 +181,10 @@ describe('Tier 1 — M3 Pressure, Visuals, Audio (F10–F13)', () => {
       h.step(0.2, 0.05);
       let additiveBeams = 0;
       h.team.root.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
+        const mesh = obj as GFX.Mesh;
         if (!mesh.isMesh) return;
-        const mat = mesh.material as THREE.MeshBasicMaterial;
-        if (mat && mat.isMeshBasicMaterial && mat.blending === THREE.AdditiveBlending && mat.depthWrite === false) {
+        const mat = mesh.material as GFX.MeshBasicMaterial;
+        if (mat && mat.isMeshBasicMaterial && mat.blending === GFX.AdditiveBlending && mat.depthWrite === false) {
           additiveBeams++;
         }
       });
@@ -233,10 +233,10 @@ describe('Tier 1 — M3 Pressure, Visuals, Audio (F10–F13)', () => {
       // Additive MeshBasicMaterial laser/flashlight cone meshes must exist
       let additiveBeams = 0;
       h.team.root.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
+        const mesh = obj as GFX.Mesh;
         if (!mesh.isMesh) return;
-        const mat = mesh.material as THREE.MeshBasicMaterial;
-        if (mat && mat.isMeshBasicMaterial && mat.blending === THREE.AdditiveBlending && mat.depthWrite === false) {
+        const mat = mesh.material as GFX.MeshBasicMaterial;
+        if (mat && mat.isMeshBasicMaterial && mat.blending === GFX.AdditiveBlending && mat.depthWrite === false) {
           additiveBeams++;
         }
       });

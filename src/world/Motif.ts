@@ -11,7 +11,7 @@ import { DEDICATED_MOTIF_IDS, LATE_MOTIF_IDS, MOTIF_IDS } from '../core/types';
 import type { TextureName } from './Materials';
 import { normalizeSeed, Rng } from './generator/Rng';
 
-/** キャンバス塗りと Three.js の色乗算で共有する面の色。数値は 0xRRGGBB。 */
+/** キャンバス塗りと材質の色乗算で共有する面の色。数値は 0xRRGGBB。 */
 export interface SurfacePalette {
   id: string;
   wall: number;

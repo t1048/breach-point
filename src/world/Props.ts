@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 import type { ItemDef, ItemKind, WindowDef } from '../core/types';
 import type { TextureLibrary } from './Materials';
 
@@ -10,13 +10,13 @@ function mat(
   tex: TextureLibrary,
   name: PropMaterial,
   color: number,
-  pool?: Map<string, THREE.MeshStandardMaterial>,
-): THREE.MeshStandardMaterial {
+  pool?: Map<string, GFX.MeshStandardMaterial>,
+): GFX.MeshStandardMaterial {
   const key = `prop:${name}:${color}`;
   const hit = pool?.get(key);
   if (hit) return hit;
   if (name === 'plastic') {
-    const m = new THREE.MeshStandardMaterial({
+    const m = new GFX.MeshStandardMaterial({
       color,
       roughness: 0.8,
       metalness: 0.02,
@@ -24,12 +24,12 @@ function mat(
     pool?.set(key, m);
     return m;
   }
-  const map = tex.get(name) as THREE.CanvasTexture | undefined;
+  const map = tex.get(name) as GFX.CanvasTexture | undefined;
   const themed = tex.palette !== null;
   const isMetal = name === 'metal';
   const baseRoughness = themed ? (isMetal ? 0.42 : 0.84) : isMetal ? 0.4 : 0.86;
   const derived = map && tex.getDerivedMaps ? tex.getDerivedMaps(map) : null;
-  const m = new THREE.MeshStandardMaterial({
+  const m = new GFX.MeshStandardMaterial({
     ...(map ? { map } : {}),
     color,
     roughness: derived ? Math.max(0.05, baseRoughness - 0.05) : baseRoughness,
@@ -41,15 +41,15 @@ function mat(
 }
 
 function box(
-  parent: THREE.Object3D,
+  parent: GFX.Object3D,
   tex: TextureLibrary,
   size: [number, number, number],
   pos: [number, number, number],
   kind: PropMaterial,
   color: number,
-  pool?: Map<string, THREE.MeshStandardMaterial>,
+  pool?: Map<string, GFX.MeshStandardMaterial>,
 ): void {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(size[0], size[1], size[2]), mat(tex, kind, color, pool));
+  const mesh = new GFX.Mesh(new GFX.BoxGeometry(size[0], size[1], size[2]), mat(tex, kind, color, pool));
   mesh.position.set(pos[0], pos[1], pos[2]);
   parent.add(mesh);
 }
@@ -58,9 +58,9 @@ function box(
 export function buildItem(
   def: ItemDef,
   tex: TextureLibrary,
-  pool?: Map<string, THREE.MeshStandardMaterial>,
-): THREE.Group {
-  const g = new THREE.Group();
+  pool?: Map<string, GFX.MeshStandardMaterial>,
+): GFX.Group {
+  const g = new GFX.Group();
   g.name = `item:${def.id}`;
   g.position.set(def.x, def.y ?? 0, def.z);
   g.rotation.y = (def.yaw ?? 0) * DEG;
@@ -70,13 +70,13 @@ export function buildItem(
 
 function buildKind(
   kind: ItemKind,
-  g: THREE.Group,
+  g: GFX.Group,
   tex: TextureLibrary,
-  pool?: Map<string, THREE.MeshStandardMaterial>,
+  pool?: Map<string, GFX.MeshStandardMaterial>,
 ): void {
   if (kind === 'rifle') {
     // 横倒しに置くので突出部も天板より上に収まる。
-    const rifle = new THREE.Group();
+    const rifle = new GFX.Group();
     rifle.position.y = 0.032;
     rifle.rotation.z = Math.PI / 2;
     g.add(rifle);
@@ -99,7 +99,7 @@ function buildKind(
     return;
   }
   if (kind === 'flashbang') {
-    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.043, 0.043, 0.13, 12), mat(tex, 'metal', 0x6882a6, pool));
+    const mesh = new GFX.Mesh(new GFX.CylinderGeometry(0.043, 0.043, 0.13, 12), mat(tex, 'metal', 0x6882a6, pool));
     mesh.position.y = 0.065;
     g.add(mesh);
     box(g, tex, [0.045, 0.024, 0.045], [0, 0.139, 0], 'metal', 0xb0b8c0, pool);
@@ -114,16 +114,16 @@ function buildKind(
 
 function windowFrameMat(
   tex: TextureLibrary,
-  pool?: Map<string, THREE.MeshStandardMaterial>,
-): THREE.MeshStandardMaterial {
+  pool?: Map<string, GFX.MeshStandardMaterial>,
+): GFX.MeshStandardMaterial {
   if (!tex.palette) return mat(tex, 'wood', 0x4a3424, pool);
   const frameColor = tex.doorTint?.frame ?? 0xffffff;
   const key = `win:frame:${frameColor}`;
   const hit = pool?.get(key);
   if (hit) return hit;
-  const map = tex.get('doorFrame') as THREE.CanvasTexture | undefined;
+  const map = tex.get('doorFrame') as GFX.CanvasTexture | undefined;
   const derived = map && tex.getDerivedMaps ? tex.getDerivedMaps(map) : null;
-  const m = new THREE.MeshStandardMaterial({
+  const m = new GFX.MeshStandardMaterial({
     ...(map ? { map } : {}),
     color: frameColor,
     roughness: derived ? 0.79 : 0.84,
@@ -136,13 +136,13 @@ function windowFrameMat(
 
 function windowGlassMat(
   tex: TextureLibrary,
-  pool?: Map<string, THREE.MeshStandardMaterial>,
-): THREE.MeshStandardMaterial {
+  pool?: Map<string, GFX.MeshStandardMaterial>,
+): GFX.MeshStandardMaterial {
   const key = 'win:glass';
   const hit = pool?.get(key);
   if (hit) return hit;
-  const map = tex.get('glass') as THREE.CanvasTexture | undefined;
-  const m = new THREE.MeshStandardMaterial({
+  const map = tex.get('glass') as GFX.CanvasTexture | undefined;
+  const m = new GFX.MeshStandardMaterial({
     ...(map ? { map } : {}),
     color: 0xc5e4f5,
     transparent: true,
@@ -150,7 +150,7 @@ function windowGlassMat(
     roughness: 0.05,
     metalness: 0.1,
     depthWrite: false,
-    side: THREE.DoubleSide,
+    side: GFX.DoubleSide,
   });
   pool?.set(key, m);
   return m;
@@ -160,9 +160,9 @@ function windowGlassMat(
 export function buildWindow(
   def: WindowDef,
   tex: TextureLibrary,
-  pool?: Map<string, THREE.MeshStandardMaterial>,
-): THREE.Group {
-  const g = new THREE.Group();
+  pool?: Map<string, GFX.MeshStandardMaterial>,
+): GFX.Group {
+  const g = new GFX.Group();
   g.name = 'window';
   const y = (def.y ?? 0) + def.sill + def.height / 2;
   g.position.set(def.x, y, def.z);
@@ -170,7 +170,7 @@ export function buildWindow(
   const frame = windowFrameMat(tex, pool);
   const t = Math.min(0.06, def.width / 3, def.height / 3);
   const bar = (w: number, h: number, x: number, yy: number) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, t), frame);
+    const m = new GFX.Mesh(new GFX.BoxGeometry(w, h, t), frame);
     m.position.set(x, yy, 0);
     g.add(m);
   };
@@ -180,13 +180,13 @@ export function buildWindow(
   bar(t, def.height - 2 * t, (def.width - t) / 2, 0);
   if (def.interior) {
     // 室内の窓口: ガラス・中桟なし。腰壁の上にカウンター板を渡す（見た目のみ、当たりは腰壁側）
-    const shelf = new THREE.Mesh(new THREE.BoxGeometry(def.width + 0.08, 0.04, 0.46), mat(tex, 'wood', 0x8a6a48, pool));
+    const shelf = new GFX.Mesh(new GFX.BoxGeometry(def.width + 0.08, 0.04, 0.46), mat(tex, 'wood', 0x8a6a48, pool));
     shelf.position.set(0, -def.height / 2 + 0.02, 0);
     g.add(shelf);
     return g;
   }
   bar(t * 0.6, def.height - 2 * t, 0, 0);
-  const glass = new THREE.Mesh(new THREE.PlaneGeometry(def.width - 2 * t, def.height - 2 * t), windowGlassMat(tex, pool));
+  const glass = new GFX.Mesh(new GFX.PlaneGeometry(def.width - 2 * t, def.height - 2 * t), windowGlassMat(tex, pool));
   g.add(glass);
   return g;
 }

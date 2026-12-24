@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../../../gfx';
 import { t } from '../../../core/i18n';
 import type { Vec3 } from '../../../core/types';
 import type { StairMark } from '../../../world/Walk';
@@ -52,7 +52,7 @@ const STAIR_CLIMB_TIMEOUT_SEC = 16;
 const STAIR_PREAIM_SPREAD_MUL = 0.55;
 const STAIR_PREAIM_SHOTS = 3;
 
-const flashStartTmp = new THREE.Vector3();
+const flashStartTmp = new GFX.Vector3();
 
 /** 階段の水平進行方向（上りは下端→上端、下りは上端→下端）の単位ベクトル。 */
 export function stairTravelDir(s: StairMark, up: boolean): XZ {
@@ -317,7 +317,7 @@ function selectStairFlashThrow(
   ctx: SquadContext,
   op: StairOp,
   live: readonly AllyUnit[],
-): { thrower: AllyUnit; start: THREE.Vector3; goal: Vec3 } | null {
+): { thrower: AllyUnit; start: GFX.Vector3; goal: Vec3 } | null {
   const e = stairEntry(op.stair, op.up);
   const target = stairExit(op.stair, op.up);
   const d = stairTravelDir(op.stair, op.up);
@@ -333,7 +333,7 @@ function selectStairFlashThrow(
   ];
   for (const thrower of candidates) {
     const eye = thrower.body.eye(flashStartTmp);
-    const start = new THREE.Vector3(eye.x + d.x * 0.25, eye.y, eye.z + d.z * 0.25);
+    const start = new GFX.Vector3(eye.x + d.x * 0.25, eye.y, eye.z + d.z * 0.25);
     if (!hasThrowLineOfSight(ctx.colliders, eye, start)) continue;
     for (const goal of goals) {
       const directAim: Vec3 = { x: goal.x, y: goal.y + 0.4, z: goal.z };
@@ -465,7 +465,7 @@ function updateClimbStage(ctx: SquadContext, ally: AllyUnit, op: StairOp, dt: nu
   const entry = stairEntry(s, op.up);
   const exit = stairExit(s, op.up);
   const stairLen = Math.max(0.5, Math.hypot(exit.x - entry.x, exit.z - entry.z));
-  const frac = THREE.MathUtils.clamp(stairProgress(s, op.up, body.px, body.pz) / stairLen, 0, 1);
+  const frac = GFX.MathUtils.clamp(stairProgress(s, op.up, body.px, body.pz) / stairLen, 0, 1);
   const look = stairClimbLook(s, op.up, idx, n, ctx.simTime, frac);
 
   if (ally.stairStartT < 0) {

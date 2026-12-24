@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../../gfx';
 import { disposeObject } from '../../core/dispose';
 import type { NvgGeneration, Vec3 } from '../../core/types';
 import { raycastColliders } from '../../world/ColliderIndex';
@@ -9,7 +9,7 @@ export const FLASHLIGHT_MAX_DIST = 10;
 export const LASER_RADIUS = 0.0045;
 export const LASER_DOT_RADIUS = 0.028;
 export const CONE_UNIT_END_RADIUS = 0.2;
-const UNIT_Z = new THREE.Vector3(0, 0, 1);
+const UNIT_Z = new GFX.Vector3(0, 0, 1);
 
 /**
  * 赤外線レーザー専用の描画レイヤー。肉眼（既定のカメラ）では見えず、
@@ -30,53 +30,53 @@ export function irLaserVisibleFor(nvg: { generation: NvgGeneration; level: numbe
  * レーザーとドットは不可視の赤外線で、IR_LASER_LAYER にだけ載せる（Gen3 暗視装置越しにのみ見える）。
  */
 export class TacticalOptics {
-  readonly group = new THREE.Group();
-  readonly laserMesh: THREE.Mesh;
-  readonly dotMesh: THREE.Mesh;
-  readonly coneMesh: THREE.Mesh;
-  private readonly dirVec = new THREE.Vector3();
-  private readonly quat = new THREE.Quaternion();
+  readonly group = new GFX.Group();
+  readonly laserMesh: GFX.Mesh;
+  readonly dotMesh: GFX.Mesh;
+  readonly coneMesh: GFX.Mesh;
+  private readonly dirVec = new GFX.Vector3();
+  private readonly quat = new GFX.Quaternion();
 
   constructor() {
     this.group.name = 'tacticalOptics';
     this.group.visible = false;
 
-    const laserGeo = new THREE.CylinderGeometry(LASER_RADIUS, LASER_RADIUS, 1, 6, 1, true);
+    const laserGeo = new GFX.CylinderGeometry(LASER_RADIUS, LASER_RADIUS, 1, 6, 1, true);
     laserGeo.translate(0, 0.5, 0);
     laserGeo.rotateX(Math.PI / 2);
-    const laserMat = new THREE.MeshBasicMaterial({
+    const laserMat = new GFX.MeshBasicMaterial({
       color: 0xff2222,
       transparent: true,
       opacity: 0.45,
-      blending: THREE.AdditiveBlending,
+      blending: GFX.AdditiveBlending,
       depthWrite: false,
     });
-    this.laserMesh = new THREE.Mesh(laserGeo, laserMat);
+    this.laserMesh = new GFX.Mesh(laserGeo, laserMat);
     this.laserMesh.frustumCulled = false;
 
-    const dotGeo = new THREE.SphereGeometry(LASER_DOT_RADIUS, 6, 6);
-    const dotMat = new THREE.MeshBasicMaterial({
+    const dotGeo = new GFX.SphereGeometry(LASER_DOT_RADIUS, 6, 6);
+    const dotMat = new GFX.MeshBasicMaterial({
       color: 0xff4433,
       transparent: true,
       opacity: 0.92,
-      blending: THREE.AdditiveBlending,
+      blending: GFX.AdditiveBlending,
       depthWrite: false,
     });
-    this.dotMesh = new THREE.Mesh(dotGeo, dotMat);
+    this.dotMesh = new GFX.Mesh(dotGeo, dotMat);
     this.dotMesh.frustumCulled = false;
 
-    const coneGeo = new THREE.CylinderGeometry(CONE_UNIT_END_RADIUS, 0.008, 1, 12, 1, true);
+    const coneGeo = new GFX.CylinderGeometry(CONE_UNIT_END_RADIUS, 0.008, 1, 12, 1, true);
     coneGeo.translate(0, 0.5, 0);
     coneGeo.rotateX(Math.PI / 2);
-    const coneMat = new THREE.MeshBasicMaterial({
+    const coneMat = new GFX.MeshBasicMaterial({
       color: 0xdceeff,
       transparent: true,
       opacity: 0.065,
-      blending: THREE.AdditiveBlending,
+      blending: GFX.AdditiveBlending,
       depthWrite: false,
-      side: THREE.DoubleSide,
+      side: GFX.DoubleSide,
     });
-    this.coneMesh = new THREE.Mesh(coneGeo, coneMat);
+    this.coneMesh = new GFX.Mesh(coneGeo, coneMat);
     this.coneMesh.frustumCulled = false;
     this.coneMesh.visible = false;
 

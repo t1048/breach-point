@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 import type { GameEventBus } from '../core/events';
 import { t } from '../core/i18n';
 import type { InputManager } from '../core/InputManager';
@@ -14,7 +14,7 @@ const MAX_DT = 0.05;
  */
 export class WarningCall {
   private cooldown = 0;
-  private readonly eye = new THREE.Vector3();
+  private readonly eye = new GFX.Vector3();
   private disposed = false;
 
   constructor(

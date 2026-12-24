@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../../gfx';
 import type { GameEventBus, NoiseKind, NoiseSource } from '../../core/events';
 import type { PerceptionConfig, Vec3 } from '../../core/types';
 import { hasLineOfSight } from '../../weapons/Flashbang';
@@ -12,8 +12,8 @@ export type { DarknessView };
 
 /** 知覚が参照するプレイヤー情報（リーン込みの目の位置・足元位置・しゃがみ） */
 export interface PerceptionTarget {
-  getEyePosition(out?: THREE.Vector3): THREE.Vector3;
-  readonly position: THREE.Vector3;
+  getEyePosition(out?: GFX.Vector3): GFX.Vector3;
+  readonly position: GFX.Vector3;
   readonly isCrouching: boolean;
   readonly alive?: boolean;
 }
@@ -46,7 +46,7 @@ export function noiseRayOriginY(pos: Vec3, kind: string): number {
 export class SwatModePerception {
   private readonly unsubs: (() => void)[] = [];
   private readonly seen = new Map<string, number>();
-  private readonly eye = new THREE.Vector3();
+  private readonly eye = new GFX.Vector3();
   private readonly originTmp: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly playerEyePt: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly playerBodyPt: Vec3 = { x: 0, y: 0, z: 0 };

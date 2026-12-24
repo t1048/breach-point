@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../../../gfx';
 import { CivilianState, SuspectState } from '../../../core/events';
 import { t } from '../../../core/i18n';
 import { AREA_SECURE, CIVILIAN_SECURE, CUFF, WEAPON_SECURE, pickRadio, roomClearLine } from '../SwatSquadRadio';
@@ -20,10 +20,10 @@ import {
 import { navigateTo } from './squadMovement';
 import { holdAtPod } from './squadEntry';
 
-const playerEyeTmp = new THREE.Vector3();
-const sweepEyeTmp = new THREE.Vector3();
+const playerEyeTmp = new GFX.Vector3();
+const sweepEyeTmp = new GFX.Vector3();
 const cellTargetTmp: Vec3 = { x: 0, y: 0, z: 0 };
-const observersPool: { feet: number; eye: THREE.Vector3; dir: THREE.Vector3 }[] = [];
+const observersPool: { feet: number; eye: GFX.Vector3; dir: GFX.Vector3 }[] = [];
 const lastDoorStagesByCtx = new WeakMap<SquadContext, string[]>();
 
 export function updateCoverage(ctx: SquadContext, dt: number): void {
@@ -67,7 +67,7 @@ export function updateCoverage(ctx: SquadContext, dt: number): void {
     if (a.down) continue;
     let slot = observersPool[obsCount];
     if (!slot) {
-      slot = { feet: 0, eye: new THREE.Vector3(), dir: new THREE.Vector3() };
+      slot = { feet: 0, eye: new GFX.Vector3(), dir: new GFX.Vector3() };
       observersPool.push(slot);
     }
     slot.feet = a.body.footY;
@@ -294,7 +294,7 @@ export function enterSecured(ctx: SquadContext, ally: AllyUnit, room: RoomDef, p
     const b = ally.body;
     const bearing = Math.atan2(b.px - ally.podLook.x, b.pz - ally.podLook.z);
     const delta = Math.abs(Math.atan2(Math.sin(bearing - b.yawRad), Math.cos(bearing - b.yawRad)));
-    ally.securedTurnRate = THREE.MathUtils.clamp(delta / SECURED_TURN_SEC, 1.0, 5.0);
+    ally.securedTurnRate = GFX.MathUtils.clamp(delta / SECURED_TURN_SEC, 1.0, 5.0);
   }
   const key = `${room.id}:${portal.id}`;
   if (!ctx.announcedRooms.has(key)) {

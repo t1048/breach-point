@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../../gfx';
 import type { GameEventBus } from '../../core/events';
 import type { AimSettleParams, CombatParams, MobilityParams, RoomDef, Vec3 } from '../../core/types';
 import { hasLineOfSight } from '../../weapons/Flashbang';
@@ -26,8 +26,8 @@ import type { StandoffView } from '../../ai/shared/Standoff';
 
 /** 戦闘系ステートが参照するターゲット情報（プレイヤー・対敵対象） */
 export interface CombatTarget {
-  getEyePosition(out?: THREE.Vector3): THREE.Vector3;
-  readonly position: THREE.Vector3;
+  getEyePosition(out?: GFX.Vector3): GFX.Vector3;
+  readonly position: GFX.Vector3;
   readonly alive?: boolean;
   getBodyBounds?(): AABB;
 }
@@ -99,7 +99,7 @@ const RESIGHT_CONFIRM_SEC = 0.15;
 const HIT_RETREAT_HOLD_SEC = 1.2;
 
 const coverScratch: Collider[] = [];
-const threatPlayerEyeTmp = new THREE.Vector3();
+const threatPlayerEyeTmp = new GFX.Vector3();
 const threatFromTmp: Vec3 = { x: 0, y: 0, z: 0 };
 const threatPtTmp: Vec3 = { x: 0, y: 0, z: 0 };
 
@@ -792,15 +792,15 @@ export class EngageBehavior {
   private settleElapsed = 0;
   private settleUnseen = 0;
   private preAimPending = false;
-  private readonly ray = new THREE.Ray();
-  private readonly tmpBox = new THREE.Box3();
-  private readonly tmpHit = new THREE.Vector3();
-  private readonly shotOrigin = new THREE.Vector3();
-  private readonly shotDir = new THREE.Vector3();
-  private readonly localRay = new THREE.Vector3();
-  private readonly aimRight = new THREE.Vector3();
-  private readonly aimUp = new THREE.Vector3();
-  private readonly aimUpAxis = new THREE.Vector3(0, 1, 0);
+  private readonly ray = new GFX.Ray();
+  private readonly tmpBox = new GFX.Box3();
+  private readonly tmpHit = new GFX.Vector3();
+  private readonly shotOrigin = new GFX.Vector3();
+  private readonly shotDir = new GFX.Vector3();
+  private readonly localRay = new GFX.Vector3();
+  private readonly aimRight = new GFX.Vector3();
+  private readonly aimUp = new GFX.Vector3();
+  private readonly aimUpAxis = new GFX.Vector3(0, 1, 0);
 
   constructor(
     private readonly p: CombatParams,

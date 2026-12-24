@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../../../gfx';
 import { t, tRoomName } from '../../../core/i18n';
 import { RESCAN, pickRadio, roomClearLine } from './EnemySwatRadio';
 import type { RoomDef, Vec3 } from '../../../core/types';
@@ -57,9 +57,9 @@ export class SwatCoverage {
   private scanBudget = 2;
   private scanCursor = 0;
   private rescanCd = 0;
-  private readonly ray = new THREE.Ray();
-  private readonly box = new THREE.Box3();
-  private readonly hit = new THREE.Vector3();
+  private readonly ray = new GFX.Ray();
+  private readonly box = new GFX.Box3();
+  private readonly hit = new GFX.Vector3();
 
   constructor(private readonly host: SwatCoverageHost) {}
 

@@ -9,9 +9,9 @@ BREACH POINT。SWAT 4 テイストのブラウザ完結型 3D CQB タクティ�
 
 ## Stack (do not introduce alternatives)
 
-- **ランタイム**: Three.js `^0.187.0`（唯一の `dependencies`）
+- **ランタイム**: Babylon.js `@babylonjs/core` `^9.40.0`（唯一の `dependencies`。WebGL2 必須。Three.js は使わない）
 - **言語**: TypeScript `^7.0.2`（`tsconfig.json`: `strict: true`, `noUnusedLocals: true`, `noUnusedParameters: true`, `noFallthroughCasesInSwitch: true`, `target: "ES2022"`, `include: ["src"]`）
-- **ビルド**: Vite `^8.3.8`（`vite.config.ts`: `base: './'`, `rolldownOptions` で `three` / `world-gen` にチャンク分割）
+- **ビルド**: Vite `^8.3.8`（`vite.config.ts`: `base: './'`, `rolldownOptions` で `babylon` をチャンク分割）
 - **テスト**: Vitest `^5.1.1`（`vitest.config.ts` / `vitest.e2e.config.ts`、いずれも `environment: 'node'`）
 - **UI / スタイリング**: Vanilla DOM（`document.createElement`）＋各 UI モジュール内の `<style>` テンプレート文字列注入。外部 `.css` ファイルは無し
 - **無いもの（勝手に追加しない）**: React / Vue 等の UI フレームワーク、Tailwind / CSS Modules / Sass、ESLint、Prettier、Husky、Playwright / Cypress 等の実ブラウザ E2E ツール
@@ -30,7 +30,8 @@ BREACH POINT。SWAT 4 テイストのブラウザ完結型 3D CQB タクティ�
 
 - `index.html` — エントリ HTML（`/src/main.ts` をロード、最小リセット CSS のみ）
 - `src/main.ts` — `App` クラス・ブート処理・共有レンダラ / オーディオ管理・HMR 破棄
-- `src/core/` — `DataLoader.ts`（JSON 読み込みとスキーマ / 相互参照検証）、`EventBus.ts` / `events.ts`、`GameLoop.ts`、`InputManager.ts`、`Audio.ts`、`PostFX.ts`、`Settings.ts`、`i18n.ts`、`types.ts`
+- `src/core/` — `DataLoader.ts`（JSON 読み込みとスキーマ / 相互参照検証）、`EventBus.ts` / `events.ts`、`GameLoop.ts`、`InputManager.ts`、`Audio.ts`、`Settings.ts`、`i18n.ts`、`types.ts`
+- `src/gfx/` — シーンの記述（`object3d.ts` / `mesh.ts` / `material.ts` / `light.ts` / `shapes.ts` 等）と数学型（`math.ts`）。エンジンにも DOM にも依存しない。`babylon/` だけが Babylon.js を import し、`BabylonRenderer.ts` / `SceneView.ts` / `ShadowMaps.ts` / `surfaceShader.ts` / `PostFX.ts` で描く
 - `src/world/` — `WorldBuilder.ts`、`Door.ts`、`DoorTraps.ts`、`BreakerPanel.ts`、`Flashlights.ts`、`Materials.ts`、`Motif.ts`、`StaticBatcher.ts`、`generator/`（`ModularGenerator.ts`, `AircraftGenerator.ts`, `HouseGenerator.ts`, `Rng.ts` 等）
 - `src/ai/` — `EntityManager.ts`、`Suspect.ts`、`Civilian.ts`、`Squad.ts`、`squad/`、`Perception.ts`、`Morale.ts`、`Ambush.ts`、`HostageShield.ts`、`HostageThreat.ts`、`SuspectAlert.ts`、`ScoutIntel.ts`
 - `src/modes/` — `SuspectMode.ts`、`SuspectAllies.ts`、`SwatTeam.ts`、`swat/`、`PreAssaultNegotiation.ts`、`Fortify.ts`、`HostageGrab.ts`
@@ -52,7 +53,11 @@ BREACH POINT。SWAT 4 テイストのブラウザ完結型 3D CQB タクティ�
 - **README と実装の差分（コード wins）**: README の `public/data/` 一覧に無い `public/data/siege.json` を `DataLoader.loadAll()` が必須読み込みする。また README は容疑者モード武器を「改造フルオート拳銃のみ」としているが、実装では進行度に応じ `machine_pistol` / `suspect_smg` / `suspect_shotgun` / `suspect_ar`・ベスト・仲間方針を選択でき、停電 / 配電盤（`Power.ts` / `BreakerPanel.ts`）と暗視装置（`NightVision.ts`）も実装済み。
 - **`localStorage` キー接頭辞（すべて `cqb.`）**: `cqb.settings.v1`（設定・言語）、`cqb.progression.v1`（XP・解放・ロードアウト）、`cqb.favorites.v1`（お気に入りシード・モード別初クリア記念、`src/rules/SeedFavorites.ts`）、`cqb.tour.negotiation.v1` / `cqb.tour.squad.v1`（初回ツアー既読）。設定メニューの「進行度・記録をリセット」（`src/rules/resetSaveData.ts`）は `cqb.settings.v1` 以外の `cqb.*` を全削除する（新しいキーも `cqb.` 接頭辞にすれば自動で対象になる）。**キー名や構造を破壊的に変更しない**。プライベートモード対策の try-catch + メモリフォールバックを維持する。
 - **乱数の使い分け**: マップ生成は `src/world/generator/Rng.ts`（mulberry32）でシード決定論的。AI・戦闘・交渉等は `Math.random()` を使用し、`npm run test:e2e` は `tests/e2e/helpers/setupDeterministic.ts` の `beforeEach` で `seedRandom(0x5eed)` により固定している。
-- **共有レンダラとリトライ破棄**: `src/main.ts` が `WebGLRenderer`・PMREM 環境マップ・`TextureLibrary`・`AudioEngine` をモジュール共有し、リトライ時は `App.destroy()` → `new App(...)` で再生成する。**`sharedRenderer.shadowMap.autoUpdate = false` は GTAOPass によるシャドウ二重描画防止のため変更しない**。
+- **描画層（`src/gfx/`）**: ゲーム側は `import * as GFX from '../gfx'` でシーンを組み立て、`babylon/SceneView` が毎フレーム差分だけを Babylon.js へ写す。**`src/gfx/babylon/` の外で `@babylonjs/*` を import しない**（ルール・AI・テストを Node で動かすため）。設計は `docs/design/babylon-migration.md`。
+- **数学型の規約**: `GFX.Vector3` 等の `add` / `sub` / `multiply` は**自分自身を書き換える**（Babylon.js の同名メソッドは新しい値を返す）。右手系・Y が上・カメラの前は -Z・既定の回転順は XYZ（視点は YXZ）。
+- **ライトは 1 つの uniform block にまとめる**: 同時に 17 本前後点くため、Babylon.js 標準の `PBRMaterial`（1 灯 1 block）では WebGL2 の上限 12 を超える。物体は `surfaceShader.ts` の `ShaderMaterial` で描く。上限は `MAX_LIGHTS`、影は太陽 1・点光源 1・円錐光 2。
+- **影の描き直し**: 光源の `shadow.autoUpdate = false` ＋ `needsUpdate = true` を立てたフレームだけ描く。
+- **共有レンダラとリトライ破棄**: `src/core/sharedResources.ts` が `BabylonRenderer`・`TextureLibrary`・`AudioEngine` を共有し、リトライ時は `App.destroy()` → `new App(...)` で再生成する。シーンを使い終わったら **`renderer.releaseScene(scene)` を必ず呼ぶ**（呼ばないと GPU 資源が残る）。
 - **コンソールデバッグフック**: `src/main.ts` が `window.__cqbRetry(mapId?, seed?, mode?)` と `window.__cqbTitle()` を公開している。本番コードへの無関係なデバッグ通信は無い（`fetch` は `DataLoader.ts` の `public/data/` 取得のみ）。
 - **`tsconfig.json` の対象範囲**: `include: ["src"]` のため `tsc --noEmit` は `tests/` を型チェックしない。テストの検証は `npm test` / `npm run test:e2e` で行う。
 
@@ -64,7 +69,7 @@ BREACH POINT。SWAT 4 テイストのブラウザ完結型 3D CQB タクティ�
 
 ## Conventions
 
-- **クラス設計**: ゲームシステム・UI・エンティティは TypeScript クラスで構成し、破棄時は `destroy()` / `dispose()` でイベント購読・DOM・Three.js リソース（`disposeObject`）を解放する。
+- **クラス設計**: ゲームシステム・UI・エンティティは TypeScript クラスで構成し、破棄時は `destroy()` / `dispose()` でイベント購読・DOM・シーンのリソース（`disposeObject`）を解放する。
 - **イベント・状態管理**: 外部状態管理ライブラリは使わず、ゲーム内イベントは型付き `EventBus`（`src/core/EventBus.ts` / `events.ts`）、設定と進行度はモジュールシングルトン＋`subscribe*` リスナー（`Settings.ts`, `Progression.ts`）で管理する。
 - **UI とスタイル**: 各画面クラス（`Hud.ts`, `TitleScreen.ts` 等）が独自の `<style>` を `document.head` に注入し DOM を組み立てる。日英テキストは `src/core/i18n.ts` の `t(ja, en)` を通す。
 - **データ駆動**: 数値パラメータはコードに直書きせず `public/data/*.json` に置き、`DataLoader.ts` でバリデーションする。

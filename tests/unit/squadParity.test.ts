@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { createGameEventBus, CivilianState, SuspectState, type GameEventBus } from '../../src/core/events';
 import type { AIProfile, AllyDef, ArrestConfig, DoorConfig, EntityDef, RoomDef, SquadConfig, Vec3, WeaponDef } from '../../src/core/types';
 import type { InputManager } from '../../src/core/InputManager';
@@ -267,7 +267,7 @@ function makeFloor(width = 40, depth = 40): Collider {
 }
 
 function makeStubPlayer(pos: Vec3 = { x: 0, y: 0, z: 8 }, yawRad = 0) {
-  const position = new THREE.Vector3(pos.x, pos.y, pos.z);
+  const position = new GFX.Vector3(pos.x, pos.y, pos.z);
   let hp = 100;
   return {
     position,
@@ -278,7 +278,7 @@ function makeStubPlayer(pos: Vec3 = { x: 0, y: 0, z: 8 }, yawRad = 0) {
     get hp() {
       return hp;
     },
-    getEyePosition(out = new THREE.Vector3()) {
+    getEyePosition(out = new GFX.Vector3()) {
       return out.set(position.x, position.y + 1.6, position.z);
     },
     getBodyBounds() {
@@ -322,13 +322,13 @@ function makeStubTextures(): TextureLibrary {
   return { get: () => undefined } as unknown as TextureLibrary;
 }
 
-function countDynamicLights(root: THREE.Object3D): number {
+function countDynamicLights(root: GFX.Object3D): number {
   let count = 0;
   root.traverse((obj) => {
     if (
-      obj instanceof THREE.PointLight ||
-      obj instanceof THREE.SpotLight ||
-      obj instanceof THREE.DirectionalLight
+      obj instanceof GFX.PointLight ||
+      obj instanceof GFX.SpotLight ||
+      obj instanceof GFX.DirectionalLight
     ) {
       count++;
     }
@@ -553,7 +553,7 @@ describe('SquadSystem M3 SWAT Parity', () => {
 
       // Test flinch / setFlash(false) bug fix
       const internalAlly = (h.squad as unknown as {
-        allies: { id: string; flinchLeft: number; body: { cloth: THREE.MeshStandardMaterial } }[];
+        allies: { id: string; flinchLeft: number; body: { cloth: GFX.MeshStandardMaterial } }[];
       }).allies[1]!;
       h.bus.emit('entityHit', { targetId: 'ally_2', shooter: 's1', damage: 10, pos: { x: 1, y: 1.2, z: 4 } });
       expect(internalAlly.flinchLeft).toBeGreaterThan(0);
@@ -570,7 +570,7 @@ describe('SquadSystem M3 SWAT Parity', () => {
     });
     try {
       const internalAlly = (h.squad as unknown as {
-        allies: { blindLeft: number; optics: { group: THREE.Group } }[];
+        allies: { blindLeft: number; optics: { group: GFX.Group } }[];
       }).allies[0]!;
 
       // Friendly throws must NOT blind

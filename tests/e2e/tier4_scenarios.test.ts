@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   PRESSURE_RAMP_SEC,
@@ -337,10 +337,10 @@ describe('Tier 4 — Real-World Suspect Mode Application Scenarios (8 Scenarios)
     ) as unknown as AudioBridgeSink;
     const bridge = new AudioBridge(h.bus, sink, h.player, h.hw.colliders);
 
-    const countLights = (root: THREE.Object3D): number => {
+    const countLights = (root: GFX.Object3D): number => {
       let n = 0;
       root.traverse((obj) => {
-        if ((obj as THREE.Light).isLight) n++;
+        if ((obj as GFX.Light).isLight) n++;
       });
       return n;
     };
@@ -357,10 +357,10 @@ describe('Tier 4 — Real-World Suspect Mode Application Scenarios (8 Scenarios)
     }
     let additiveBeams = 0;
     h.team.root.traverse((obj) => {
-      const mesh = obj as THREE.Mesh;
+      const mesh = obj as GFX.Mesh;
       if (mesh.isMesh) {
-        const mat = mesh.material as THREE.MeshBasicMaterial;
-        if (mat && mat.isMeshBasicMaterial && mat.blending === THREE.AdditiveBlending && mat.depthWrite === false) {
+        const mat = mesh.material as GFX.MeshBasicMaterial;
+        if (mat && mat.isMeshBasicMaterial && mat.blending === GFX.AdditiveBlending && mat.depthWrite === false) {
           additiveBeams++;
         }
       }

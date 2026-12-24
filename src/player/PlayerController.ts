@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 import { getSettings } from '../core/Settings';
 import type { InputManager } from '../core/InputManager';
 import type { GameEventBus } from '../core/events';
@@ -19,7 +19,7 @@ const NO_ARMOR_WEIGHT: ArmorWeight = { speedMul: 1, footstepRadiusMul: 1, leanSp
  */
 export class PlayerController {
   /** 足元位置（ワールド座標） */
-  readonly position = new THREE.Vector3();
+  readonly position = new GFX.Vector3();
   private yaw: number;
   private pitch = 0;
   private eyeHeight: number;
@@ -29,11 +29,11 @@ export class PlayerController {
   private moving = false;
   private leanProgress = 0; // リーン進捗 [-1,1]（右が正）
   private leanOffset = 0; // 現在の横オフセット（右が正, m）
-  private readonly eyeWorld = new THREE.Vector3();
-  private readonly projScratch = new THREE.Vector3();
+  private readonly eyeWorld = new GFX.Vector3();
+  private readonly projScratch = new GFX.Vector3();
   private verticalVelocity = 0;
   /** 直前に有効な支持面の上にいた足元位置（無支持時の安全側復帰先） */
-  private readonly lastValidPos = new THREE.Vector3();
+  private readonly lastValidPos = new GFX.Vector3();
   /** true = 旧固定マップ（無支持を地面 y=0 とみなす）。false = 無支持領域への進入を拒否する */
   private readonly legacyGround: boolean;
   private disposed = false;
@@ -76,7 +76,7 @@ export class PlayerController {
   lastHitHead = false;
 
   constructor(
-    private readonly camera: THREE.PerspectiveCamera,
+    private readonly camera: GFX.PerspectiveCamera,
     private readonly input: InputManager,
     private readonly colliders: readonly Collider[],
     private readonly config: PlayerConfig,
@@ -448,7 +448,7 @@ export class PlayerController {
   }
 
   /** リーン込みの目線位置（射撃原点用）。毎回カメラと同じ値を返す。 */
-  getEyePosition(out: THREE.Vector3 = new THREE.Vector3()): THREE.Vector3 {
+  getEyePosition(out: GFX.Vector3 = new GFX.Vector3()): GFX.Vector3 {
     const rx = Math.cos(this.yaw);
     const rz = -Math.sin(this.yaw);
     return out.set(

@@ -1,5 +1,4 @@
-import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import * as GFX from '../gfx';
 import type { BoxDef, MapData, RoomDef } from '../core/types';
 import type { TextureLibrary } from './Materials';
 import { motifById, type DecalKind, type MotifDef } from './Motif';
@@ -13,19 +12,19 @@ const WALL_KINDS: ReadonlySet<DecalKind> = new Set([
 ]);
 
 interface DecalBucket {
-  geos: THREE.BufferGeometry[];
+  geos: GFX.BufferGeometry[];
   hasSign: boolean;
 }
 
-const _pos = new THREE.Vector3();
-const _euler = new THREE.Euler();
-const _quat = new THREE.Quaternion();
-const _one = new THREE.Vector3(1, 1, 1);
-const _mat4 = new THREE.Matrix4();
+const _pos = new GFX.Vector3();
+const _euler = new GFX.Euler();
+const _quat = new GFX.Quaternion();
+const _one = new GFX.Vector3(1, 1, 1);
+const _mat4 = new GFX.Matrix4();
 
 function addBakedDecal(
-  buckets: Map<THREE.Material, DecalBucket>,
-  mat: THREE.Material,
+  buckets: Map<GFX.Material, DecalBucket>,
+  mat: GFX.Material,
   w: number,
   h: number,
   x: number,
@@ -36,7 +35,7 @@ function addBakedDecal(
   rz: number,
   isSign = false,
 ): void {
-  const geo = new THREE.PlaneGeometry(w, h);
+  const geo = new GFX.PlaneGeometry(w, h);
   _pos.set(x, y, z);
   _euler.set(rx, ry, rz);
   _quat.setFromEuler(_euler);
@@ -56,23 +55,23 @@ function addBakedDecal(
  * テクスチャは TextureLibrary にキャッシュし、種類ごとにマテリアル・メッシュを共有統合する。
  */
 export function addMotifDecals(
-  root: THREE.Object3D,
+  root: GFX.Object3D,
   map: MapData,
   textures: TextureLibrary,
-  keep: (material: THREE.Material) => void,
+  keep: (material: GFX.Material) => void,
 ): void {
   if (!map.motif || map.motif === 'residence' || map.seed === undefined) return;
   const motif = motifById(map.motif);
   const rng = new Rng((map.seed ^ 0x51edec01) >>> 0);
-  const floorMats = new Map<DecalKind, THREE.MeshStandardMaterial>();
-  const wallMats = new Map<DecalKind, THREE.MeshStandardMaterial>();
-  const buckets = new Map<THREE.Material, DecalBucket>();
+  const floorMats = new Map<DecalKind, GFX.MeshStandardMaterial>();
+  const wallMats = new Map<DecalKind, GFX.MeshStandardMaterial>();
+  const buckets = new Map<GFX.Material, DecalBucket>();
 
-  const matOfFloor = (kind: DecalKind): THREE.MeshStandardMaterial => {
+  const matOfFloor = (kind: DecalKind): GFX.MeshStandardMaterial => {
     const hit = floorMats.get(kind);
     if (hit) return hit;
-    const decalMap = textures.getDecal(kind) as THREE.CanvasTexture | undefined;
-    const m = new THREE.MeshStandardMaterial({
+    const decalMap = textures.getDecal(kind) as GFX.CanvasTexture | undefined;
+    const m = new GFX.MeshStandardMaterial({
       ...(decalMap ? { map: decalMap } : {}),
       color: 0xffffff,
       transparent: true,
@@ -88,11 +87,11 @@ export function addMotifDecals(
     keep(m);
     return m;
   };
-  const matOfWall = (kind: DecalKind): THREE.MeshStandardMaterial => {
+  const matOfWall = (kind: DecalKind): GFX.MeshStandardMaterial => {
     const hit = wallMats.get(kind);
     if (hit) return hit;
-    const decalMap = textures.getDecal(kind) as THREE.CanvasTexture | undefined;
-    const m = new THREE.MeshStandardMaterial({
+    const decalMap = textures.getDecal(kind) as GFX.CanvasTexture | undefined;
+    const m = new GFX.MeshStandardMaterial({
       ...(decalMap ? { map: decalMap } : {}),
       color: 0xffffff,
       transparent: true,
@@ -123,15 +122,15 @@ export function addMotifDecals(
   addFacadeSign(buckets, map, motif, matOfWall);
 
   for (const [mat, bucket] of buckets) {
-    let geo: THREE.BufferGeometry | null;
+    let geo: GFX.BufferGeometry | null;
     if (bucket.geos.length === 1) {
       geo = bucket.geos[0]!;
     } else {
-      geo = mergeGeometries(bucket.geos, false);
+      geo = GFX.mergeGeometries(bucket.geos);
       for (const g of bucket.geos) g.dispose();
     }
     if (!geo) continue;
-    const mesh = new THREE.Mesh(geo, mat);
+    const mesh = new GFX.Mesh(geo, mat);
     mesh.name = bucket.hasSign ? 'decal-sign' : 'decal';
     mesh.updateMatrix();
     mesh.matrixAutoUpdate = false;
@@ -152,12 +151,12 @@ function pickWallKind(motif: MotifDef, rng: Rng): DecalKind | undefined {
 }
 
 function addFloorDecal(
-  buckets: Map<THREE.Material, DecalBucket>,
+  buckets: Map<GFX.Material, DecalBucket>,
   room: RoomDef,
   map: MapData,
   motif: MotifDef,
   rng: Rng,
-  matOf: (kind: DecalKind) => THREE.Material,
+  matOf: (kind: DecalKind) => GFX.Material,
 ): boolean {
   const kind = pickFloorKind(motif, rng);
   if (!kind) return false;
@@ -263,12 +262,12 @@ function openingOverlapsDecal(
 }
 
 function addWallDecal(
-  buckets: Map<THREE.Material, DecalBucket>,
+  buckets: Map<GFX.Material, DecalBucket>,
   room: RoomDef,
   map: MapData,
   motif: MotifDef,
   rng: Rng,
-  matOf: (kind: DecalKind) => THREE.Material,
+  matOf: (kind: DecalKind) => GFX.Material,
 ): boolean {
   const kind = pickWallKind(motif, rng);
   if (!kind) return false;
@@ -306,10 +305,10 @@ function addWallDecal(
 
 /** 突入側から見える外壁に、モチーフ名の看板を 1 枚だけ貼る。 */
 function addFacadeSign(
-  buckets: Map<THREE.Material, DecalBucket>,
+  buckets: Map<GFX.Material, DecalBucket>,
   map: MapData,
   motif: MotifDef,
-  matOf: (kind: DecalKind) => THREE.Material,
+  matOf: (kind: DecalKind) => GFX.Material,
 ): void {
   const spawn = map.playerSpawn;
   let best: BoxDef | undefined;

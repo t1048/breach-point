@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { createGameEventBus } from '../../src/core/events';
 import type { RoomDef } from '../../src/core/types';
 import {
@@ -18,14 +18,14 @@ import type { Subtitle } from '../../src/ui/Subtitle';
 
 function makeTestSwatTeam(overrides: Partial<SwatTeamDeps> = {}) {
   const bus = createGameEventBus();
-  const playerPos = new THREE.Vector3(0, 0, 0);
+  const playerPos = new GFX.Vector3(0, 0, 0);
   const player = {
     position: playerPos,
     alive: true,
     isCrouching: false,
     yawRad: 0,
     hp: 100,
-    getEyePosition: (out = new THREE.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
+    getEyePosition: (out = new GFX.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
     getBodyBounds: () => ({
       min: { x: playerPos.x - 0.3, y: playerPos.y, z: playerPos.z - 0.3 },
       max: { x: playerPos.x + 0.3, y: playerPos.y + 1.75, z: playerPos.z + 0.3 },

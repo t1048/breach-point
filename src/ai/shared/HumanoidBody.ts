@@ -1,6 +1,6 @@
 import { sampleGround } from '../../world/Walk';
 import type { Collider } from '../../world/WorldBuilder';
-import * as THREE from 'three';
+import * as GFX from '../../gfx';
 import type { AABB } from '../../world/WorldBuilder';
 import type { Vec3 } from '../../core/types';
 import type { TextureLibrary } from '../../world/Materials';
@@ -33,7 +33,7 @@ const LEAN_HIP_SHIFT = 0.075;
 const LEAN_DROP = 0.035;
 const MAX_LEAN_ROLL_RAD = 0.28;
 
-const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
+const UNIT_BOX = new GFX.BoxGeometry(1, 1, 1);
 UNIT_BOX.userData.shared = true;
 
 /**
@@ -41,23 +41,23 @@ UNIT_BOX.userData.shared = true;
  * テクスチャは共有ライブラリ（shared）を参照し、ここでは破棄しない。
  */
 export class HumanoidBody {
-  readonly group = new THREE.Group();
-  private readonly legs: { hip: THREE.Group; knee: THREE.Group; ankle: THREE.Group; side: number }[] = [];
-  private readonly arms: { shoulder: THREE.Group; elbow: THREE.Group; side: number }[] = [];
+  readonly group = new GFX.Group();
+  private readonly legs: { hip: GFX.Group; knee: GFX.Group; ankle: GFX.Group; side: number }[] = [];
+  private readonly arms: { shoulder: GFX.Group; elbow: GFX.Group; side: number }[] = [];
   ground: readonly Collider[] = [];
-  private feet = [new THREE.Vector3(), new THREE.Vector3()];
+  private feet = [new GFX.Vector3(), new GFX.Vector3()];
   private feetReady = false;
   private swing = -1;
   private stepTime = 0;
-  private readonly stepStart = new THREE.Vector3();
-  private readonly stepEnd = new THREE.Vector3();
-  private readonly target = new THREE.Vector3();
-  private readonly previous = new THREE.Vector3();
-  private readonly releaseStart = new THREE.Vector3();
+  private readonly stepStart = new GFX.Vector3();
+  private readonly stepEnd = new GFX.Vector3();
+  private readonly target = new GFX.Vector3();
+  private readonly previous = new GFX.Vector3();
+  private readonly releaseStart = new GFX.Vector3();
   private releaseRoll = 0;
   private poseTime = 0;
   private fallStart = 0;
-  private readonly headPivot = new THREE.Group();
+  private readonly headPivot = new GFX.Group();
   private shake = 0;
   private leanTarget = 0;
   private leanCurrent = 0;
@@ -66,19 +66,19 @@ export class HumanoidBody {
   private turnBudget = 5 / 60;
   /** 胴ひねりの目標（faceToward が設定、tick でブレンド） */
   private torsoTarget = 0;
-  private readonly torso = new THREE.Group();
+  private readonly torso = new GFX.Group();
   private phase = 0;
   private travel = 0;
   private stride = 0;
   private drop = 0;
   private kneeling = 0;
-  private readonly rig = new THREE.Group();
-  private readonly geos: THREE.BufferGeometry[] = [];
-  private readonly mats: THREE.Material[] = [];
-  private readonly cloth: THREE.MeshStandardMaterial;
-  private readonly skin: THREE.MeshStandardMaterial;
-  private readonly gun: THREE.Group | null;
-  private readonly muzzle: THREE.Mesh;
+  private readonly rig = new GFX.Group();
+  private readonly geos: GFX.BufferGeometry[] = [];
+  private readonly mats: GFX.Material[] = [];
+  private readonly cloth: GFX.MeshStandardMaterial;
+  private readonly skin: GFX.MeshStandardMaterial;
+  private readonly gun: GFX.Group | null;
+  private readonly muzzle: GFX.Mesh;
   private gunShown: boolean;
   private muzzleLeft = 0;
   private pose: Pose = 'stand';
@@ -87,11 +87,11 @@ export class HumanoidBody {
   private baseColor: number;
   private restrained = false;
   private restrainBlend = 0;
-  private readonly cuffs = new THREE.Group();
+  private readonly cuffs = new GFX.Group();
   footY: number;
   /** 防弾盾を構えている（盾越しにハンドガンを撃つ） */
   readonly hasShield: boolean;
-  private readonly shieldMesh: THREE.Group | null = null;
+  private readonly shieldMesh: GFX.Group | null = null;
 
   constructor(
     private x: number,
@@ -111,12 +111,12 @@ export class HumanoidBody {
     const trim = this.makeMat(undefined, 'fabric', 0x333938, 0.9);
     const pants = this.makeMat(undefined, 'fabric', role === 'civilian' ? 0x4d6072 : 0x48504d, 0.94);
     const cube = UNIT_BOX;
-    const box = (parent: THREE.Object3D, material: THREE.Material, x: number, y: number, z: number,
+    const box = (parent: GFX.Object3D, material: GFX.Material, x: number, y: number, z: number,
       width: number, height: number, depth: number) => {
       this.part(cube, material, parent, x, y, z).scale.set(width, height, depth);
     };
-    const joint = (parent: THREE.Group, x: number, y: number, z: number) => {
-      const pivot = new THREE.Group();
+    const joint = (parent: GFX.Group, x: number, y: number, z: number) => {
+      const pivot = new GFX.Group();
       pivot.position.set(x, y, z);
       parent.add(pivot);
       return pivot;
@@ -153,7 +153,7 @@ export class HumanoidBody {
     }
     this.gunShown = armed;
     if (armed) {
-      this.gun = new THREE.Group();
+      this.gun = new GFX.Group();
       const gunMat = this.makeMat(tex, 'metal', 0x22262a, 0.45);
       // 隊員は AR 系カービン（黒い樹脂ストック・レール・ドットサイト）。容疑者は木製ストックの小銃のまま
       const wood = role === 'ally' ? this.makeMat(tex, 'metal', 0x2a2d31, 0.6) : this.makeMat(tex, 'wood', 0x6b4424, 0.7);
@@ -177,19 +177,19 @@ export class HumanoidBody {
     } else {
       this.gun = null;
     }
-    const muzzleMat = new THREE.MeshBasicMaterial({ color: 0xffdd55 });
+    const muzzleMat = new GFX.MeshBasicMaterial({ color: 0xffdd55 });
     this.mats.push(muzzleMat);
-    this.muzzle = new THREE.Mesh(cube, muzzleMat);
+    this.muzzle = new GFX.Mesh(cube, muzzleMat);
     this.muzzle.scale.set(0.08, 0.08, 0.08);
     this.muzzle.visible = false;
     this.muzzle.position.set(0, 0.02, this.hasShield ? -0.17 : -0.36);
     this.gun?.add(this.muzzle);
 
     if (this.hasShield) {
-      const g = new THREE.Group();
+      const g = new GFX.Group();
       const plate = this.makeMat(tex, 'metal', 0x1c2430, 0.4);
       const edge = this.makeMat(tex, 'metal', 0x3a4250, 0.5);
-      const glass = new THREE.MeshStandardMaterial({ color: 0x6f8fa8, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.55 });
+      const glass = new GFX.MeshStandardMaterial({ color: 0x6f8fa8, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.55 });
       this.mats.push(glass);
       // 腰〜顔の下まで（上半身を守る）。窓付きの防弾盾
       const top = 1.6;
@@ -226,7 +226,7 @@ export class HumanoidBody {
     this.setPose('stand');
     // 全リーフ Mesh のローカル変換は構築後に不変（関節 Group のみ回転・移動する）なので行列再計算を凍結
     this.group.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh) {
+      if ((obj as GFX.Mesh).isMesh) {
         obj.castShadow = false;
         obj.userData.noShadow = true;
         obj.updateMatrix();
@@ -235,9 +235,9 @@ export class HumanoidBody {
     });
   }
 
-  private makeMat(tex: TextureLibrary | undefined, name: 'camo' | 'fabric' | 'metal' | 'wood' | 'skin', color: number, roughness: number): THREE.MeshStandardMaterial {
+  private makeMat(tex: TextureLibrary | undefined, name: 'camo' | 'fabric' | 'metal' | 'wood' | 'skin', color: number, roughness: number): GFX.MeshStandardMaterial {
     const map = tex?.get(name);
-    const m = new THREE.MeshStandardMaterial({
+    const m = new GFX.MeshStandardMaterial({
       color,
       roughness,
       metalness: name === 'metal' ? 0.45 : 0.02,
@@ -247,8 +247,8 @@ export class HumanoidBody {
     return m;
   }
 
-  private part(geo: THREE.BufferGeometry, material: THREE.Material, parent: THREE.Object3D, x: number, y: number, z: number): THREE.Mesh {
-    const mesh = new THREE.Mesh(geo, material);
+  private part(geo: GFX.BufferGeometry, material: GFX.Material, parent: GFX.Object3D, x: number, y: number, z: number): GFX.Mesh {
+    const mesh = new GFX.Mesh(geo, material);
     mesh.position.set(x, y, z);
     mesh.castShadow = false;
     mesh.userData.noShadow = true;
@@ -344,8 +344,8 @@ export class HumanoidBody {
     this.travel = 0;
     this.phase += distance * 6.6;
     this.stride += (Math.min(1, distance / Math.max(0.001, dt * 1.7)) - this.stride) * blend;
-    this.kneeling += ((this.pose === 'kneel' ? THREE.MathUtils.smoothstep(this.poseTime, 0.1, 0.4) : 0) - this.kneeling) * blend;
-    const targetDrop = this.pose === 'kneel' ? KNEEL_DROP * THREE.MathUtils.smoothstep(this.poseTime, 0.38, 0.72) : this.pose === 'crouch' ? STAND_H - CROUCH_H : 0;
+    this.kneeling += ((this.pose === 'kneel' ? GFX.MathUtils.smoothstep(this.poseTime, 0.1, 0.4) : 0) - this.kneeling) * blend;
+    const targetDrop = this.pose === 'kneel' ? KNEEL_DROP * GFX.MathUtils.smoothstep(this.poseTime, 0.38, 0.72) : this.pose === 'crouch' ? STAND_H - CROUCH_H : 0;
     this.drop += (targetDrop - this.drop) * blend;
     const leanGoal = this.pose === 'stand' || this.pose === 'crouch' ? this.leanTarget : 0;
     this.leanCurrent += (leanGoal - this.leanCurrent) * (1 - Math.exp(-9 * dt));
@@ -389,7 +389,7 @@ export class HumanoidBody {
       if (this.swing >= 0) {
         this.stepTime = Math.min(1,this.stepTime + dt / (0.19 - 0.055 * this.stride));
         const foot = this.feet[this.swing]!;
-        foot.lerpVectors(this.stepStart,this.stepEnd,THREE.MathUtils.smoothstep(this.stepTime,0,1));
+        foot.lerpVectors(this.stepStart,this.stepEnd,GFX.MathUtils.smoothstep(this.stepTime,0,1));
         foot.y += Math.sin(Math.PI*this.stepTime) * (0.035 + 0.045*this.stride);
         if (this.stepTime >= 1) this.swing = -1;
       }
@@ -409,9 +409,9 @@ export class HumanoidBody {
         // Two-link IK keeps the supporting boot on the floor while the hips descend.
         const reach = Math.min(0.7399, Math.hypot(vertical, z));
         const thighAngle = Math.atan2(-z, vertical) +
-          Math.acos(THREE.MathUtils.clamp((0.38 ** 2 + reach ** 2 - 0.36 ** 2) / (2 * 0.38 * reach), -1, 1));
+          Math.acos(GFX.MathUtils.clamp((0.38 ** 2 + reach ** 2 - 0.36 ** 2) / (2 * 0.38 * reach), -1, 1));
         hip.rotation.x = thighAngle;
-        knee.rotation.x = -Math.acos(THREE.MathUtils.clamp((reach ** 2 - 0.38 ** 2 - 0.36 ** 2) / (2 * 0.38 * 0.36), -1, 1));
+        knee.rotation.x = -Math.acos(GFX.MathUtils.clamp((reach ** 2 - 0.38 ** 2 - 0.36 ** 2) / (2 * 0.38 * 0.36), -1, 1));
         ankle.rotation.x = -hip.rotation.x - knee.rotation.x;
       }
       this.restrainBlend += ((this.restrained ? 1 : 0) - this.restrainBlend) * blend;
@@ -423,15 +423,15 @@ export class HumanoidBody {
         const baseShoulderX = carryShoulder + (1 - carry) * side * Math.cos(this.phase) * this.stride * 0.44 + this.kneeling * 0.76;
         const baseShoulderZ = side * this.kneeling * 0.65;
         const baseElbowX = 0.13 + carryElbow + this.kneeling * 1.53;
-        shoulder.rotation.x = THREE.MathUtils.lerp(baseShoulderX, -0.45, this.restrainBlend);
-        shoulder.rotation.z = THREE.MathUtils.lerp(baseShoulderZ, -side * 0.12, this.restrainBlend);
-        elbow.rotation.x = THREE.MathUtils.lerp(baseElbowX, -0.32, this.restrainBlend);
-        elbow.rotation.z = THREE.MathUtils.lerp(0, -side * 0.72, this.restrainBlend);
+        shoulder.rotation.x = GFX.MathUtils.lerp(baseShoulderX, -0.45, this.restrainBlend);
+        shoulder.rotation.z = GFX.MathUtils.lerp(baseShoulderZ, -side * 0.12, this.restrainBlend);
+        elbow.rotation.x = GFX.MathUtils.lerp(baseElbowX, -0.32, this.restrainBlend);
+        elbow.rotation.z = GFX.MathUtils.lerp(0, -side * 0.72, this.restrainBlend);
       }
     } else {
-      const t = THREE.MathUtils.smoothstep(this.poseTime, 0, 0.55);
+      const t = GFX.MathUtils.smoothstep(this.poseTime, 0, 0.55);
       this.rig.rotation.x = -Math.PI / 2 * t;
-      this.rig.position.y = THREE.MathUtils.lerp(this.fallStart,0.25,t);
+      this.rig.position.y = GFX.MathUtils.lerp(this.fallStart,0.25,t);
       this.rig.position.z = -0.55*t;
       for (const leg of this.legs) {
         leg.hip.position.x = leg.side * 0.096;
@@ -461,9 +461,9 @@ export class HumanoidBody {
       this.gun.rotation.z += (targetRoll - this.gun.rotation.z) * blend;
     }
     if (this.gunShown && this.gun && this.gun.parent === this.group) {
-      const t = THREE.MathUtils.smoothstep(this.poseTime,0.05,0.42);
+      const t = GFX.MathUtils.smoothstep(this.poseTime,0.05,0.42);
       this.gun.position.lerpVectors(this.releaseStart,this.target.set(0.32,0.06,0.15),t);
-      this.gun.rotation.z = THREE.MathUtils.lerp(this.releaseRoll,1.2,t);
+      this.gun.rotation.z = GFX.MathUtils.lerp(this.releaseRoll,1.2,t);
     }
     if (this.muzzleLeft <= 0) return;
     this.muzzleLeft -= dt;
@@ -475,7 +475,7 @@ export class HumanoidBody {
     if (this.pose !== 'down') this.cloth.color.setHex(hex);
   }
 
-  private readonly droppedPosTmp = new THREE.Vector3();
+  private readonly droppedPosTmp = new GFX.Vector3();
 
   getDroppedWeaponPos(): { x: number; y: number; z: number } | null {
     if (!this.gun || !this.gun.visible || this.pose === 'stand' || this.pose === 'crouch') return null;
@@ -531,15 +531,15 @@ export class HumanoidBody {
   }
 
   /** 頭（首振りに追従する）にメッシュを付ける。隊員の暗視装置など */
-  attachToHead(obj: THREE.Object3D): void {
+  attachToHead(obj: GFX.Object3D): void {
     this.headPivot.add(obj);
   }
 
-  gaze(out: THREE.Vector3): THREE.Vector3 {
+  gaze(out: GFX.Vector3): GFX.Vector3 {
     return this.headPivot.getWorldDirection(out).negate();
   }
 
-  eye(out: THREE.Vector3): THREE.Vector3 {
+  eye(out: GFX.Vector3): GFX.Vector3 {
     return this.headPivot.localToWorld(out.set(0,0.125,-0.1));
   }
 
@@ -584,7 +584,7 @@ export class HumanoidBody {
 
   /** AI の左右リーン量を設定する（-1=左, 0=直立, +1=右）。tick() で滑らかに補間される。 */
   setLean(amount: number): void {
-    this.leanTarget = THREE.MathUtils.clamp(amount, -1, 1);
+    this.leanTarget = GFX.MathUtils.clamp(amount, -1, 1);
   }
 
   getLean(): number {
@@ -603,10 +603,10 @@ export class HumanoidBody {
     // 首で追える範囲（±0.5rad）を超えた分だけ体を回す。頭ヨーは neck の連続関数（境界で跳ばない）。
     if (Math.abs(neck) > HEAD_YAW_LIMIT) this.faceToward(x, z, maxTurn);
     const blend = 1 - Math.exp(-10 * Math.min(dt, 0.05));
-    const headYaw = THREE.MathUtils.clamp(neck, -HEAD_YAW_LIMIT, HEAD_YAW_LIMIT);
+    const headYaw = GFX.MathUtils.clamp(neck, -HEAD_YAW_LIMIT, HEAD_YAW_LIMIT);
     this.headPivot.rotation.y += (headYaw - this.headPivot.rotation.y) * blend;
     const rawPitch = Math.atan2(y - (this.footY + 1.55), dist);
-    const pitch = THREE.MathUtils.clamp(rawPitch, -0.68, 0.68);
+    const pitch = GFX.MathUtils.clamp(rawPitch, -0.68, 0.68);
     this.headPivot.rotation.x += (pitch - this.headPivot.rotation.x) * blend;
     this.aimPitch += (pitch - this.aimPitch) * blend;
   }
@@ -623,11 +623,11 @@ export class HumanoidBody {
     const shortest = Math.atan2(Math.sin(delta), Math.cos(delta));
     // 同一フレーム内で何度呼ばれても合計旋回量は 5*lastDt（tick でリセット）を超えない
     const limit = Math.max(0, Math.min(maxTurn, this.turnBudget));
-    const applied = THREE.MathUtils.clamp(shortest, -limit, limit);
+    const applied = GFX.MathUtils.clamp(shortest, -limit, limit);
     this.group.rotation.y += applied;
     this.turnBudget -= Math.abs(applied);
     // 胴ひねりはスナップせず目標だけ更新し、tick でブレンドする
-    this.torsoTarget = THREE.MathUtils.clamp(shortest, -0.26, 0.26);
+    this.torsoTarget = GFX.MathUtils.clamp(shortest, -0.26, 0.26);
   }
 
   get isDown(): boolean {
@@ -643,7 +643,7 @@ export class HumanoidBody {
 
   dispose(): void {
     for (const m of this.mats) {
-      if (m instanceof THREE.MeshStandardMaterial) m.map = null;
+      if (m instanceof GFX.MeshStandardMaterial) m.map = null;
       m.dispose();
     }
     for (const g of this.geos) g.dispose();

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { createGameEventBus } from '../../src/core/events';
 import type { WeaponDef, WindowDef } from '../../src/core/types';
 import type { InputManager } from '../../src/core/InputManager';
@@ -82,9 +82,9 @@ describe('Fortify は持ち込み装備のトラップ部材・製作数・補�
     const fortify = new Fortify({
       windows,
       colliders: [] as Collider[],
-      scene: new THREE.Scene(),
+      scene: new GFX.Scene(),
       textures: { get: () => null } as unknown as TextureLibrary,
-      player: { position: new THREE.Vector3(0, 0, 1.0), alive: true, yawRad: 0 } as unknown as PlayerController,
+      player: { position: new GFX.Vector3(0, 0, 1.0), alive: true, yawRad: 0 } as unknown as PlayerController,
       input: {} as unknown as InputManager,
       interaction,
       doors: { doors: [] } as unknown as DoorSystem,

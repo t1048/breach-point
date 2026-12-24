@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { describe, expect, it, vi } from 'vitest';
 import { createGameEventBus } from '../../src/core/events';
 import { validateWeapons } from '../../src/core/DataLoader';
@@ -18,12 +18,12 @@ const defs = validateWeapons(weaponsJson);
 const floor: Collider = { kind: 'floor', aabb: { min: { x: -20, y: -0.2, z: -20 }, max: { x: 20, y: 0, z: 20 } } } as Collider;
 
 function makeHarness() {
-  const position = new THREE.Vector3(0, 0, 0);
+  const position = new GFX.Vector3(0, 0, 0);
   const player = {
     position,
     yawRad: 0,
     pitchRad: -0.3,
-    getEyePosition: (out = new THREE.Vector3()) => out.set(position.x, position.y + 1.6, position.z),
+    getEyePosition: (out = new GFX.Vector3()) => out.set(position.x, position.y + 1.6, position.z),
   };
   const pressed = new Set<string>();
   let mouse = false;
@@ -86,7 +86,7 @@ describe('ケミカルライト（容疑者モードの投擲ガジェット）'
     const stick = fb.root.children.find((o) => o.name === 'chemlight')!;
     expect(stick.position.y).toBeLessThan(0.2); // 床に落ちた
     expect(fb.activeChemCount).toBe(1); // 起爆せず残る
-    const lit = pool.filter((l) => (l as THREE.PointLight).intensity > 0);
+    const lit = pool.filter((l) => (l as GFX.PointLight).intensity > 0);
     expect(lit.length).toBe(1);
     expect(fb.chemLitAt({ x: stick.position.x, y: 0.9, z: stick.position.z + 0.5 })).toBe(true);
     expect(fb.chemLitAt({ x: stick.position.x + 10, y: 0.9, z: stick.position.z })).toBe(false);
@@ -105,7 +105,7 @@ describe('ケミカルライト（容疑者モードの投擲ガジェット）'
     expect(fb.activeChemCount).toBe(4);
     expect(fb.equipped).toBe(false);
     expect(fb.root.children.filter((o) => o.name === 'chemlight-pool').length).toBe(glow.maxLit);
-    expect(pool.filter((l) => (l as THREE.PointLight).intensity > 0).length).toBe(glow.maxLit);
+    expect(pool.filter((l) => (l as GFX.PointLight).intensity > 0).length).toBe(glow.maxLit);
     fb.dispose();
   });
 

@@ -5,7 +5,7 @@
  * - planEntry: スタック枠ごとのサイド固定突入計画（side / rank / order / waypoints / PoD / look）
  *
  * 座標系（部屋座標）：ドア中心原点、u = axis 方向 lateral、v = into 方向 depth（屋外→屋内が +）。
- * three.js には依存しない。
+ * 描画層（gfx）には依存しない。
  */
 import type { RoomDef, Vec3 } from '../../core/types';
 

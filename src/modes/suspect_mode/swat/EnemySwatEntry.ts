@@ -1,6 +1,6 @@
 /**
  * 容疑者モード・敵 SWAT 用の CQB 突入計画＆スタック枠配置（純関数）。
- * three.js には依存しない。
+ * 描画層（gfx）には依存しない。
  */
 import type { RoomDef, Vec3 } from '../../../core/types';
 

@@ -1,6 +1,6 @@
 import { ScoutIntel } from './ScoutIntel';
 import { refreshScoutIntel, updatePlayerSightings } from './squad/squadScout';
-import * as THREE from 'three';
+import * as GFX from '../../gfx';
 import type { GameEventBus } from '../../core/events';
 import { t } from '../../core/i18n';
 import type { InputManager } from '../../core/InputManager';
@@ -188,22 +188,22 @@ export class SquadSystem implements SquadContext {
   postClearActive = false;
   postClearAnnounced = false;
 
-  readonly root = new THREE.Group();
+  readonly root = new GFX.Group();
   readonly allies: AllyUnit[] = [];
   readonly provoked = new Set<string>();
   readonly announcedRooms = new Set<string>();
   readonly announcedStacks = new Set<string>();
   private readonly unsubs: (() => void)[] = [];
   private readonly livingAlliesBuf: (AllyTarget & { shieldBlocks(from: Vec3, hit: Vec3): boolean })[] = [];
-  private readonly coverEyeTmp = new THREE.Vector3();
-  private readonly sightGazeTmp = new THREE.Vector3();
+  private readonly coverEyeTmp = new GFX.Vector3();
+  private readonly sightGazeTmp = new GFX.Vector3();
   private readonly labelChestTmp: Vec3 = { x: 0, y: 0, z: 0 };
   readonly menu: CommandMenu;
 
   readonly thrownFlashes: ThrownFlash[] = [];
-  readonly flashGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.13, 10);
-  readonly flashMat = new THREE.MeshStandardMaterial({ color: 0x3b4d6b, roughness: 0.55 });
-  readonly burstMesh: THREE.Mesh;
+  readonly flashGeo = new GFX.CylinderGeometry(0.045, 0.045, 0.13, 10);
+  readonly flashMat = new GFX.MeshStandardMaterial({ color: 0x3b4d6b, roughness: 0.55 });
+  readonly burstMesh: GFX.Mesh;
   burstLife = 0;
   readonly c2Blasts: C2BlastFx[] = [];
   readonly flashbang?: Flashbang;
@@ -390,7 +390,7 @@ export class SquadSystem implements SquadContext {
       };
       const nav = new SuspectNavigator(body, allyCtx);
       const engageBus = createAllyEngageBus(this, weaponId);
-      const eyeScratch = new THREE.Vector3();
+      const eyeScratch = new GFX.Vector3();
       const chestScratch: Vec3 = { x: 0, y: 0, z: 0 };
       const aabbScratch: AABB = { min: { x: 0, y: 0, z: 0 }, max: { x: 0, y: 0, z: 0 } };
       const targetWrapper: AllyTarget & { shieldBlocks(from: Vec3, hit: Vec3): boolean } = {
@@ -573,9 +573,9 @@ export class SquadSystem implements SquadContext {
       this.weapons.addTarget(ally);
     });
 
-    const burstGeo = new THREE.SphereGeometry(0.45, 10, 8);
-    const burstMat = new THREE.MeshBasicMaterial({ color: 0xfff8dc, transparent: true, opacity: 0.9, depthWrite: false });
-    this.burstMesh = new THREE.Mesh(burstGeo, burstMat);
+    const burstGeo = new GFX.SphereGeometry(0.45, 10, 8);
+    const burstMat = new GFX.MeshBasicMaterial({ color: 0xfff8dc, transparent: true, opacity: 0.9, depthWrite: false });
+    this.burstMesh = new GFX.Mesh(burstGeo, burstMat);
     this.burstMesh.visible = false;
     this.root.add(this.burstMesh);
 
@@ -862,7 +862,7 @@ export class SquadSystem implements SquadContext {
 
     if (this.burstLife > 0) {
       this.burstLife -= dt;
-      const mat = this.burstMesh.material as THREE.MeshBasicMaterial;
+      const mat = this.burstMesh.material as GFX.MeshBasicMaterial;
       mat.opacity = Math.max(0, this.burstLife / 0.35);
       this.burstMesh.scale.setScalar(1 + (1 - Math.max(0, this.burstLife / 0.35)) * 1.4);
       this.burstMesh.visible = this.burstLife > 0;
@@ -1162,7 +1162,7 @@ export class SquadSystem implements SquadContext {
     this.thrownFlashes.length = 0;
     for (const b of this.c2Blasts) {
       this.root.remove(b.mesh);
-      (b.mesh.material as THREE.Material).dispose();
+      (b.mesh.material as GFX.Material).dispose();
     }
     this.c2Blasts.length = 0;
     this.livingAlliesBuf.length = 0;
@@ -1184,7 +1184,7 @@ export class SquadSystem implements SquadContext {
     this.allies.length = 0;
     this.burstMesh.geometry.dispose();
     const mat = this.burstMesh.material;
-    if (mat instanceof THREE.Material) mat.dispose();
+    if (mat instanceof GFX.Material) mat.dispose();
     this.root.removeFromParent();
   }
 }

@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../../gfx';
 import { disposeObject } from '../../core/dispose';
 import type { GameEventBus } from '../../core/events';
 import { SuspectState } from '../../core/events';
@@ -22,7 +22,7 @@ import { SuspectModeHostage } from './SuspectModeHostage';
 import type { StandoffView } from '../../ai/shared/Standoff';
 
 export interface GasField {
-  exposureAt(pos: THREE.Vector3): number;
+  exposureAt(pos: GFX.Vector3): number;
 }
 
 export interface PlayerCombatReceiver extends CombatTarget {
@@ -37,7 +37,7 @@ export interface PlayerCombatReceiver extends CombatTarget {
  * 容疑者モードの NPC 管理: 味方容疑者（Accomplice）と人質（SuspectModeHostage）を生成・更新・破棄する。
  */
 export class SuspectModeEntities {
-  readonly root = new THREE.Group();
+  readonly root = new GFX.Group();
   readonly accomplices = new Map<string, Accomplice>();
   readonly hostages = new Map<string, SuspectModeHostage>();
   private readonly unsubs: (() => void)[] = [];
@@ -50,7 +50,7 @@ export class SuspectModeEntities {
   private tearGas: GasField | null = null;
   private isDoorTrappedFn: ((doorId: string) => boolean) | null = null;
   private standoff: StandoffView | null = null;
-  private readonly gasProbe = new THREE.Vector3();
+  private readonly gasProbe = new GFX.Vector3();
   private readonly chestTmp: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly recentGasClouds: { pos: Vec3; radius: number; remainingSec: number }[] = [];
   private readonly accompliceTargets = new Map<string, AllyTarget>();
@@ -103,7 +103,7 @@ export class SuspectModeEntities {
         );
         this.accomplices.set(s.id, s);
         const b = s.body;
-        const eyeScratch = new THREE.Vector3();
+        const eyeScratch = new GFX.Vector3();
         const chestScratch: Vec3 = { x: 0, y: 0, z: 0 };
         const aabbScratch: AABB = { min: { x: 0, y: 0, z: 0 }, max: { x: 0, y: 0, z: 0 } };
         this.accompliceTargets.set(s.id, {

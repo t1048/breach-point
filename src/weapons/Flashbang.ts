@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 import type { InputManager } from '../core/InputManager';
 import type { GameEventBus } from '../core/events';
 import type { ThrowableDef, Vec3, WeaponDef } from '../core/types';
@@ -26,11 +26,11 @@ const SPAWN_FORWARD = 0.4;
 const FLOOR_GUARD_DEPTH = 2.0;
 
 interface Grenade {
-  pos: THREE.Vector3;
-  vel: THREE.Vector3;
+  pos: GFX.Vector3;
+  vel: GFX.Vector3;
   fuse: number;
   resting: boolean;
-  mesh: THREE.Mesh;
+  mesh: GFX.Mesh;
   /** 投擲者 id（'player' または AI の id） */
   thrower: string;
   /** ケミカルライト（起爆せず、着弾後も光り続ける） */
@@ -44,7 +44,7 @@ interface ChemStick {
 }
 
 interface Burst {
-  mesh: THREE.Mesh;
+  mesh: GFX.Mesh;
   life: number;
 }
 
@@ -121,15 +121,15 @@ function segmentHitsAABB(o: Vec3, dx: number, dy: number, dz: number, box: AABB)
  * 効果の AI への適用は T3 が flashDetonated を購読し hasLineOfSight で判定する。全パラメータは weapons.json。
  */
 export class Flashbang {
-  readonly root = new THREE.Group();
+  readonly root = new GFX.Group();
   private readonly def: WeaponDef;
   private readonly cfg: ThrowableDef;
   private lowestY: number | null = null;
   private readonly grenades: Grenade[] = [];
   private readonly bursts: Burst[] = [];
-  private readonly geo: THREE.CylinderGeometry;
-  private readonly mat: THREE.MeshStandardMaterial;
-  private readonly burstGeo: THREE.SphereGeometry;
+  private readonly geo: GFX.CylinderGeometry;
+  private readonly mat: GFX.MeshStandardMaterial;
+  private readonly burstGeo: GFX.SphereGeometry;
   private count: number;
   private readonly gasDef: WeaponDef | null;
   private gasCount: number;
@@ -139,15 +139,15 @@ export class Flashbang {
   private chemCount = 0;
   /** 投げたケミカルライト（新しい順に maxLit 本だけ PointLight で周囲を照らす） */
   private readonly chems: Grenade[] = [];
-  private readonly chemPool: THREE.PointLight[] = [];
-  private chemGeo: THREE.CylinderGeometry | null = null;
-  private chemMat: THREE.MeshBasicMaterial | null = null;
+  private readonly chemPool: GFX.PointLight[] = [];
+  private chemGeo: GFX.CylinderGeometry | null = null;
+  private chemMat: GFX.MeshBasicMaterial | null = null;
   private cooldown = 0;
   private isEquipped = false;
   private prevMouse = true; // 構え直後のクリック持ち越しで即投擲しない
   private disposed = false;
-  private readonly eye = new THREE.Vector3();
-  private readonly fwd = new THREE.Vector3();
+  private readonly eye = new GFX.Vector3();
+  private readonly fwd = new GFX.Vector3();
 
   constructor(
     private readonly player: PlayerController,
@@ -170,9 +170,9 @@ export class Flashbang {
     this.gasCount = this.gasDef ? this.gasDef.magazineSize : 0;
     const chem = weapons.find((w) => w.category === 'throwable' && w.id === 'chemlight');
     this.chemDef = chem?.throwable?.glow ? chem : null;
-    this.geo = new THREE.CylinderGeometry(this.cfg.ballRadius, this.cfg.ballRadius, this.cfg.ballRadius * 3, 10);
-    this.mat = new THREE.MeshStandardMaterial({ color: 0x2d3a52, roughness: 0.6 });
-    this.burstGeo = new THREE.SphereGeometry(1, 12, 8);
+    this.geo = new GFX.CylinderGeometry(this.cfg.ballRadius, this.cfg.ballRadius, this.cfg.ballRadius * 3, 10);
+    this.mat = new GFX.MeshStandardMaterial({ color: 0x2d3a52, roughness: 0.6 });
+    this.burstGeo = new GFX.SphereGeometry(1, 12, 8);
   }
 
   get equipped(): boolean {
@@ -205,15 +205,15 @@ export class Flashbang {
     this.chemCount = glow ? Math.max(0, Math.floor(n)) : 0;
     if (glow && this.chemCount > 0 && this.chemPool.length === 0) {
       for (let i = 0; i < glow.maxLit; i++) {
-        const l = new THREE.PointLight(glow.color, 0, glow.distance, 1.6);
+        const l = new GFX.PointLight(glow.color, 0, glow.distance, 1.6);
         l.name = 'chemlight-pool';
         l.visible = false;
         this.root.add(l);
         this.chemPool.push(l);
       }
       const r = this.chemDef!.throwable!.ballRadius;
-      this.chemGeo = new THREE.CylinderGeometry(r * 0.45, r * 0.45, r * 5, 8).rotateZ(Math.PI / 2);
-      this.chemMat = new THREE.MeshBasicMaterial({ color: glow.color });
+      this.chemGeo = new GFX.CylinderGeometry(r * 0.45, r * 0.45, r * 5, 8).rotateZ(Math.PI / 2);
+      this.chemMat = new GFX.MeshBasicMaterial({ color: glow.color });
     }
     if (this.count === 0 && this.gasCount === 0 && this.chemCount === 0 && this.isEquipped) this.setEquipped(false);
   }
@@ -288,11 +288,11 @@ export class Flashbang {
       const b = this.bursts[i];
       b.life -= dt;
       const k = Math.max(0, b.life / BURST_SEC);
-      (b.mesh.material as THREE.MeshBasicMaterial).opacity = k;
+      (b.mesh.material as GFX.MeshBasicMaterial).opacity = k;
       b.mesh.scale.setScalar(0.3 + (1 - k) * 1.2);
       if (b.life <= 0) {
         this.root.remove(b.mesh);
-        (b.mesh.material as THREE.Material).dispose();
+        (b.mesh.material as GFX.Material).dispose();
         this.bursts.splice(i, 1);
       }
     }
@@ -385,7 +385,7 @@ export class Flashbang {
       return;
     }
 
-    const mesh = new THREE.Mesh(this.geo, this.mat);
+    const mesh = new GFX.Mesh(this.geo, this.mat);
     mesh.position.copy(pos);
     this.root.add(mesh);
     this.grenades.push({
@@ -411,11 +411,10 @@ export class Flashbang {
     this.fwd.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)).normalize();
     const pos = this.eye.clone().addScaledVector(this.fwd, SPAWN_FORWARD);
     if (!hasLineOfSight(this.colliders, this.eye, pos)) pos.copy(this.eye);
-    const mesh = new THREE.Mesh(this.chemGeo, this.chemMat);
+    const mesh = new GFX.Mesh(this.chemGeo, this.chemMat);
     mesh.name = 'chemlight';
     mesh.rotation.y = yaw;
     mesh.position.copy(pos);
-    mesh.raycast = () => {};
     mesh.userData.noShadow = true;
     this.root.add(mesh);
     this.chems.push({
@@ -436,13 +435,13 @@ export class Flashbang {
    */
   throwFrom(origin: Vec3, velocity: Vec3, thrower: string, fuseSec = this.cfg.fuseTime): void {
     if (this.disposed) return;
-    const pos = new THREE.Vector3(origin.x, origin.y, origin.z);
-    const mesh = new THREE.Mesh(this.geo, this.mat);
+    const pos = new GFX.Vector3(origin.x, origin.y, origin.z);
+    const mesh = new GFX.Mesh(this.geo, this.mat);
     mesh.position.copy(pos);
     this.root.add(mesh);
     this.grenades.push({
       pos,
-      vel: new THREE.Vector3(velocity.x, velocity.y, velocity.z),
+      vel: new GFX.Vector3(velocity.x, velocity.y, velocity.z),
       fuse: fuseSec,
       resting: false,
       mesh,
@@ -609,8 +608,8 @@ export class Flashbang {
     this.bus.emit('noise', { pos, radius: this.def.noiseRadius, kind: 'flash' });
     this.applyToPlayer(pos, radius);
 
-    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, depthWrite: false });
-    const mesh = new THREE.Mesh(this.burstGeo, mat);
+    const mat = new GFX.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, depthWrite: false });
+    const mesh = new GFX.Mesh(this.burstGeo, mat);
     mesh.position.copy(g.pos);
     this.root.add(mesh);
     this.bursts.push({ mesh, life: BURST_SEC });
@@ -620,7 +619,7 @@ export class Flashbang {
   private applyToPlayer(pos: Vec3, radius: number): number {
     const c = this.cfg;
     this.player.getEyePosition(this.eye);
-    const to = new THREE.Vector3(pos.x - this.eye.x, pos.y - this.eye.y, pos.z - this.eye.z);
+    const to = new GFX.Vector3(pos.x - this.eye.x, pos.y - this.eye.y, pos.z - this.eye.z);
     const d = to.length();
     if (d > radius) return 0;
     // 床スレスレの起爆点で床面に潰れないよう少し持ち上げて判定
@@ -649,7 +648,7 @@ export class Flashbang {
     if (this.disposed) return;
     this.disposed = true;
     this.weaponSystem.suppressFire = false;
-    for (const b of this.bursts) (b.mesh.material as THREE.Material).dispose();
+    for (const b of this.bursts) (b.mesh.material as GFX.Material).dispose();
     this.bursts.length = 0;
     this.grenades.length = 0;
     this.chems.length = 0;

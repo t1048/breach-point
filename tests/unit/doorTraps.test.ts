@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { describe, expect, it, vi } from 'vitest';
 import { createGameEventBus } from '../../src/core/events';
 import { validateSquad } from '../../src/core/DataLoader';
@@ -230,8 +230,8 @@ describe('ブービートラップの共通仕様（SWAT / 容疑者モード共
     sys.root.updateMatrixWorld(true);
     const out: number[] = [];
     sys.root.traverse((o) => {
-      if (!(o as THREE.Mesh).isMesh) return;
-      const p = o.getWorldPosition(new THREE.Vector3());
+      if (!(o as GFX.Mesh).isMesh) return;
+      const p = o.getWorldPosition(new GFX.Vector3());
       out.push((p.x - door.centerX) * door.normalX + (p.z - door.centerZ) * door.normalZ);
     });
     return out;

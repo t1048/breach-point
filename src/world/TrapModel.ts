@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 
 /**
  * ドア・ブービートラップの共通 3D モデル（SWAT モード / 容疑者モード / 解放演出で同じ見た目を使う）。
@@ -31,28 +31,28 @@ export const TRAP_CHARGE_Y = 0.07;
 
 /** ジオメトリ・マテリアルを共有してトラップのメッシュを作る。 */
 export class TrapModelKit {
-  private readonly pipeGeo = new THREE.CylinderGeometry(0.036, 0.036, 0.26, 12);
-  private readonly capGeo = new THREE.CylinderGeometry(0.042, 0.042, 0.03, 12);
-  private readonly tapeGeo = new THREE.CylinderGeometry(0.039, 0.039, 0.035, 12);
-  private readonly boxGeo = new THREE.BoxGeometry(1, 1, 1);
-  private readonly ledGeo = new THREE.SphereGeometry(1, 8, 6);
-  private readonly pipeMat = new THREE.MeshStandardMaterial({ color: 0x4a5236, roughness: 0.75, metalness: 0.2 });
-  private readonly capMat = new THREE.MeshStandardMaterial({ color: 0x2c2e30, roughness: 0.45, metalness: 0.7 });
-  private readonly tapeMat = new THREE.MeshStandardMaterial({ color: 0x6f6f6a, roughness: 0.95 });
-  private readonly boxMat = new THREE.MeshStandardMaterial({ color: 0x1d1f22, roughness: 0.6 });
-  private readonly ledMat = new THREE.MeshBasicMaterial({ color: 0xff2a1a });
-  private readonly wireMat = new THREE.MeshBasicMaterial({ color: 0xb9b2a2 });
+  private readonly pipeGeo = new GFX.CylinderGeometry(0.036, 0.036, 0.26, 12);
+  private readonly capGeo = new GFX.CylinderGeometry(0.042, 0.042, 0.03, 12);
+  private readonly tapeGeo = new GFX.CylinderGeometry(0.039, 0.039, 0.035, 12);
+  private readonly boxGeo = new GFX.BoxGeometry(1, 1, 1);
+  private readonly ledGeo = new GFX.SphereGeometry(1, 8, 6);
+  private readonly pipeMat = new GFX.MeshStandardMaterial({ color: 0x4a5236, roughness: 0.75, metalness: 0.2 });
+  private readonly capMat = new GFX.MeshStandardMaterial({ color: 0x2c2e30, roughness: 0.45, metalness: 0.7 });
+  private readonly tapeMat = new GFX.MeshStandardMaterial({ color: 0x6f6f6a, roughness: 0.95 });
+  private readonly boxMat = new GFX.MeshStandardMaterial({ color: 0x1d1f22, roughness: 0.6 });
+  private readonly ledMat = new GFX.MeshBasicMaterial({ color: 0xff2a1a });
+  private readonly wireMat = new GFX.MeshBasicMaterial({ color: 0xb9b2a2 });
 
-  build(o: TrapModelOptions): THREE.Group {
-    const g = new THREE.Group();
+  build(o: TrapModelOptions): GFX.Group {
+    const g = new GFX.Group();
     g.name = 'doorTrapModel';
     const s = o.side;
     const half = o.width / 2;
     const z = s * TRAP_CHARGE_OFFSET;
     const cx = half + 0.18;
     const y = TRAP_CHARGE_Y;
-    const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, yy: number, zz: number, sx = 1, sy = 1, sz = 1): THREE.Mesh => {
-      const m = new THREE.Mesh(geo, mat);
+    const add = (geo: GFX.BufferGeometry, mat: GFX.Material, x: number, yy: number, zz: number, sx = 1, sy = 1, sz = 1): GFX.Mesh => {
+      const m = new GFX.Mesh(geo, mat);
       m.position.set(x, yy, zz);
       m.scale.set(sx, sy, sz);
       m.castShadow = false;
@@ -78,7 +78,7 @@ export class TrapModelKit {
     const wire = add(this.boxGeo, this.wireMat, 0, 0, 0, 0.004, 0.004, 1);
     // 扉板側の留め具
     const clip = add(this.boxGeo, this.capMat, 0, 0, 0, 0.025, 0.025, 0.012);
-    const data: TrapWireData = { wire, clip, from: new THREE.Vector3(cx - 0.15, y + 0.01, z), width: o.width, double: o.double === true, side: s };
+    const data: TrapWireData = { wire, clip, from: new GFX.Vector3(cx - 0.15, y + 0.01, z), width: o.width, double: o.double === true, side: s };
     g.userData.trapWire = data;
     setTrapLeafAngle(g, 0, 1);
     return g;
@@ -100,24 +100,24 @@ export class TrapModelKit {
 }
 
 interface TrapWireData {
-  wire: THREE.Mesh;
-  clip: THREE.Mesh;
-  from: THREE.Vector3;
+  wire: GFX.Mesh;
+  clip: GFX.Mesh;
+  from: GFX.Vector3;
   width: number;
   double: boolean;
   side: 1 | -1;
 }
 
 const WIRE_ANCHOR_Y = 0.14;
-const tmpDir = new THREE.Vector3();
-const tmpTo = new THREE.Vector3();
-const Z_AXIS = new THREE.Vector3(0, 0, 1);
+const tmpDir = new GFX.Vector3();
+const tmpTo = new GFX.Vector3();
+const Z_AXIS = new GFX.Vector3(0, 0, 1);
 
 /**
  * 扉板の開き角に合わせてワイヤーの留め具（扉板側）を動かす。
  * swingSign: 扉板が開く向き（+1 = Door.normal 側へ開く）。
  */
-export function setTrapLeafAngle(g: THREE.Object3D, angleDeg: number, swingSign: number): void {
+export function setTrapLeafAngle(g: GFX.Object3D, angleDeg: number, swingSign: number): void {
   const d = g.userData.trapWire as TrapWireData | undefined;
   if (!d) return;
   const a = (angleDeg * Math.PI) / 180;

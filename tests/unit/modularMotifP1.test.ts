@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { getLocale, setLocale, tRoomName } from '../../src/core/i18n';
 import type { MotifId } from '../../src/core/types';
 import {
@@ -180,7 +180,7 @@ describe('Phase 1: modular motif structure (1-1 to 1-4)', () => {
   });
 
   it('builds scenery geometry for all new Phase 1 approach props', () => {
-    const mat = () => new THREE.MeshStandardMaterial();
+    const mat = () => new GFX.MeshStandardMaterial();
     const newProps = [
       'bollard',
       'atm_kiosk',

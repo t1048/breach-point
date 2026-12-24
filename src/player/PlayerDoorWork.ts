@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 import type { SwatModeEntities } from '../modes/swat_mode/SwatModeEntities';
 import {
   SWAT_C2_BLAST_HALF_ANGLE_DEG,
@@ -27,7 +27,7 @@ const C2_RANGE = 2.6;
 const URGENT_AT_SEC = 1.1;
 const BEEP_INTERVAL = 0.45;
 const URGENT_BEEP_INTERVAL = 0.2;
-const FIREBALL_GEO = new THREE.SphereGeometry(1, 10, 8);
+const FIREBALL_GEO = new GFX.SphereGeometry(1, 10, 8);
 
 export interface PlayerDoorWorkDeps {
   player: PlayerController;
@@ -38,7 +38,7 @@ export interface PlayerDoorWorkDeps {
   entities: SwatModeEntities;
   bus: GameEventBus;
   subtitle: Subtitle;
-  root: THREE.Object3D;
+  root: GFX.Object3D;
   trap: DoorTrapConfig;
   rand?: () => number;
   /** C2 爆破ブリーチが解放済みか（未指定は true） */
@@ -79,7 +79,7 @@ export class PlayerDoorWork {
   private disarmOpenedDoor = false;
   private planting: { door: Door; side: number; sec: number } | null = null;
   private readonly planted: PlantedC2[] = [];
-  private readonly blasts: { mesh: THREE.Mesh; t: number }[] = [];
+  private readonly blasts: { mesh: GFX.Mesh; t: number }[] = [];
   private disposed = false;
 
   constructor(private readonly d: PlayerDoorWorkDeps) {
@@ -370,13 +370,13 @@ export class PlayerDoorWork {
       b.t += dt;
       if (b.t < 0.45) {
         b.mesh.scale.setScalar(0.45 * (1 + b.t * 5.2));
-        (b.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.85 * (1 - b.t / 0.45));
+        (b.mesh.material as GFX.MeshBasicMaterial).opacity = Math.max(0, 0.85 * (1 - b.t / 0.45));
       } else {
         b.mesh.visible = false;
       }
       if (b.t > 0.55) {
         this.d.root.remove(b.mesh);
-        (b.mesh.material as THREE.Material).dispose();
+        (b.mesh.material as GFX.Material).dispose();
         this.blasts.splice(i, 1);
       }
     }
@@ -396,9 +396,9 @@ export class PlayerDoorWork {
     const center: Vec3 = { x: door.centerX, y: door.sillY + 1.0, z: door.centerZ };
     this.d.bus.emit('c2Detonated', { doorId: door.id, pos: center, dir, radius: SWAT_C2_BLAST_RADIUS });
     this.d.bus.emit('noise', { pos: center, radius: 42, kind: 'breach', source: 'ally' });
-    const mesh = new THREE.Mesh(
+    const mesh = new GFX.Mesh(
       FIREBALL_GEO,
-      new THREE.MeshBasicMaterial({ color: 0xffaa44, transparent: true, opacity: 0.85, depthWrite: false }),
+      new GFX.MeshBasicMaterial({ color: 0xffaa44, transparent: true, opacity: 0.85, depthWrite: false }),
     );
     mesh.scale.setScalar(0.45);
     mesh.position.set(center.x + dir.x * 0.45, center.y, center.z + dir.z * 0.45);
@@ -414,7 +414,7 @@ export class PlayerDoorWork {
     this.unreg();
     for (const b of this.blasts) {
       this.d.root.remove(b.mesh);
-      (b.mesh.material as THREE.Material).dispose();
+      (b.mesh.material as GFX.Material).dispose();
     }
     this.blasts.length = 0;
     this.planted.length = 0;

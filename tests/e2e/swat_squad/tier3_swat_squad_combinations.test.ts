@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../../src/gfx';
 import { SuspectState } from '../../../src/core/events';
 import type { AllyDef, EntityDef } from '../../../src/core/types';
 import { applyMissionRoster } from '../../../src/rules/MissionRoster';
@@ -430,7 +430,7 @@ describe('Tier 3 — SWAT-Mode Cross-Feature Combinations', () => {
     expect(blast.inCone).toBe(true);
     expect(blast.damage).toBeGreaterThan(0);
 
-    const scene = new THREE.Scene();
+    const scene = new GFX.Scene();
     const optics = new opticsMod!.TacticalOptics!(scene);
     optics.update({ x: 0, y: 1.4, z: 0 }, { x: 0, y: 0, z: -1 }, [], true);
     expect(countDynamicLights(optics.group ?? scene)).toBe(0);

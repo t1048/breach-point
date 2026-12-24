@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 import type { GameEventBus, NoiseSource } from '../core/events';
 import { disposeObject } from '../core/dispose';
 import type { DoorTrapConfig, RoomDef, Vec3 } from '../core/types';
@@ -93,7 +93,7 @@ export function rigCount(cfg: DoorTrapConfig, baselineAlert: number, rand: () =>
 
 interface RiggedTrap {
   doorId: string;
-  mesh: THREE.Group;
+  mesh: GFX.Group;
   /** 仕掛けがある面（+1 = Door.normal 側） */
   side: 1 | -1;
   discovered: boolean;
@@ -150,13 +150,13 @@ export interface DoorTrapDeps {
 }
 
 export class DoorTrapSystem {
-  readonly root = new THREE.Group();
+  readonly root = new GFX.Group();
   private readonly traps = new Map<string, RiggedTrap>();
   /** 安全ピークでワイヤー切断中のドア ID */
   private readonly disarming = new Set<string>();
-  private readonly fx: { mesh: THREE.Mesh; t: number }[] = [];
+  private readonly fx: { mesh: GFX.Mesh; t: number }[] = [];
   private readonly kit = new TrapModelKit();
-  private readonly fxGeo = new THREE.SphereGeometry(1, 10, 8);
+  private readonly fxGeo = new GFX.SphereGeometry(1, 10, 8);
   private disposed = false;
   /** 起爆した回数・解除した回数（成績・テスト用） */
   detonated = 0;
@@ -282,9 +282,9 @@ export class DoorTrapSystem {
       }
       door.command(door.maxAngle, true, px, pz);
     }
-    const mesh = new THREE.Mesh(
+    const mesh = new GFX.Mesh(
       this.fxGeo,
-      new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.9, depthWrite: false }),
+      new GFX.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.9, depthWrite: false }),
     );
     mesh.position.set(center.x, center.y, center.z);
     mesh.scale.setScalar(0.2);
@@ -305,10 +305,10 @@ export class DoorTrapSystem {
       f.t += dt;
       const k = Math.min(1, f.t / 0.35);
       f.mesh.scale.setScalar(0.2 + k * (this.d.cfg.blastRadius * 0.6));
-      (f.mesh.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - k);
+      (f.mesh.material as GFX.MeshBasicMaterial).opacity = 0.9 * (1 - k);
       if (k >= 1) {
         this.root.remove(f.mesh);
-        (f.mesh.material as THREE.Material).dispose();
+        (f.mesh.material as GFX.Material).dispose();
         this.fx.splice(i, 1);
       }
     }
@@ -388,7 +388,7 @@ export class DoorTrapSystem {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    for (const f of this.fx) (f.mesh.material as THREE.Material).dispose();
+    for (const f of this.fx) (f.mesh.material as GFX.Material).dispose();
     this.fx.length = 0;
     this.traps.clear();
     this.disarming.clear();

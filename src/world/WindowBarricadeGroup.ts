@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../gfx';
 import type { GameEventBus } from '../core/events';
 import { t } from '../core/i18n';
 import type { Vec3, WindowDef } from '../core/types';
@@ -14,7 +14,7 @@ const DEFAULT_BARRICADE_HP = 170;
 export interface WindowBarricadeGroupDeps {
   windows: readonly WindowDef[];
   colliders: Collider[];
-  scene: THREE.Object3D;
+  scene: GFX.Object3D;
   bus: GameEventBus;
   textures?: TextureLibrary;
   subtitle?: Subtitle;
@@ -39,11 +39,11 @@ interface WindowBarricade {
   collider: Collider;
   colliderAdded: boolean;
   on: AABB;
-  mesh: THREE.Group;
+  mesh: GFX.Group;
   built: boolean;
   boarded: boolean;
   hp: number;
-  planks: THREE.Mesh[];
+  planks: GFX.Mesh[];
   floorY: number;
   cx: number;
   cy: number;
@@ -55,12 +55,12 @@ interface WindowBarricade {
  * Fortify から独立し、指定窓の板張り描画・コライダ追加・被弾破壊（HP 170 / 板剥がれ / 破壊時 noise 発火）のみを担う。
  */
 export class WindowBarricadeGroup {
-  readonly root = new THREE.Group();
+  readonly root = new GFX.Group();
   private readonly barricades: WindowBarricade[] = [];
   private readonly maxHp: number;
-  private readonly unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
-  private readonly woodMat: THREE.MeshStandardMaterial;
-  private readonly backMat: THREE.MeshStandardMaterial;
+  private readonly unitBoxGeo = new GFX.BoxGeometry(1, 1, 1);
+  private readonly woodMat: GFX.MeshStandardMaterial;
+  private readonly backMat: GFX.MeshStandardMaterial;
   private readonly unsubs: (() => void)[] = [];
   private boardedCountNum = 0;
   private disposed = false;
@@ -70,12 +70,12 @@ export class WindowBarricadeGroup {
     d.scene.add(this.root);
     this.maxHp = Math.max(1, d.hp ?? DEFAULT_BARRICADE_HP);
     const woodTex = d.textures?.get('wood');
-    this.woodMat = new THREE.MeshStandardMaterial({
+    this.woodMat = new GFX.MeshStandardMaterial({
       ...(woodTex ? { map: woodTex } : {}),
       color: 0x9a7a52,
       roughness: 0.85,
     });
-    this.backMat = new THREE.MeshStandardMaterial({
+    this.backMat = new GFX.MeshStandardMaterial({
       ...(woodTex ? { map: woodTex } : {}),
       color: 0x6e5236,
       roughness: 0.9,
@@ -170,7 +170,7 @@ export class WindowBarricadeGroup {
       kind: 'wall',
       aabb: { min: { ...on.min, y: DISABLED_Y }, max: { ...on.max, y: DISABLED_Y + 0.01 } },
     };
-    const mesh = new THREE.Group();
+    const mesh = new GFX.Group();
     mesh.position.set(def.x, cy, def.z);
     mesh.rotation.y = def.yaw * DEG;
     mesh.visible = false;
@@ -204,7 +204,7 @@ export class WindowBarricadeGroup {
     const planks = Math.max(3, Math.ceil(coverH / 0.16));
     const pitch = coverH / planks;
     for (const side of [-1, 1]) {
-      const back = new THREE.Mesh(this.unitBoxGeo, this.backMat);
+      const back = new GFX.Mesh(this.unitBoxGeo, this.backMat);
       back.position.set(0, 0, side * 0.095);
       back.scale.set(coverW, coverH, 0.02);
       back.userData.noShadow = true;
@@ -215,7 +215,7 @@ export class WindowBarricadeGroup {
       b.mesh.add(back);
 
       for (let i = 0; i < planks; i++) {
-        const m = new THREE.Mesh(this.unitBoxGeo, this.woodMat);
+        const m = new GFX.Mesh(this.unitBoxGeo, this.woodMat);
         const y = -coverH / 2 + pitch * (i + 0.5);
         m.position.set((Math.random() - 0.5) * 0.04, y, side * 0.115);
         m.rotation.z = (Math.random() - 0.5) * 0.025;
@@ -229,7 +229,7 @@ export class WindowBarricadeGroup {
         b.planks.push(m);
       }
 
-      const brace = new THREE.Mesh(this.unitBoxGeo, this.woodMat);
+      const brace = new GFX.Mesh(this.unitBoxGeo, this.woodMat);
       brace.position.set(0, 0, side * 0.14);
       brace.rotation.z = Math.atan2(def.height, def.width) * (side > 0 ? 1 : -1);
       brace.scale.set(Math.hypot(def.width, def.height) * 0.95, 0.12, 0.03);

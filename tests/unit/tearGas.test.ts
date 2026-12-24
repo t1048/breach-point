@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as THREE from 'three';
+import * as GFX from '../../src/gfx';
 import { createGameEventBus } from '../../src/core/events';
 import { TearGas, computeGasDensityAt, gasViewScaleForNvg, GAS_CLOUD_DURATION } from '../../src/weapons/TearGas';
 import { TearGasEffect } from '../../src/player/TearGasEffect';
@@ -102,8 +102,8 @@ describe('F10 — Tear Gas (CS Gas) & Anti-Camping', () => {
     let lightCount = 0;
     let basicPuffCount = 0;
     gas.root.traverse((obj) => {
-      if (obj instanceof THREE.Light) lightCount++;
-      if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshBasicMaterial) {
+      if (obj instanceof GFX.Light) lightCount++;
+      if (obj instanceof GFX.Mesh && obj.material instanceof GFX.MeshBasicMaterial) {
         expect(obj.material.transparent).toBe(true);
         expect(obj.material.depthWrite).toBe(false);
         basicPuffCount++;
@@ -175,7 +175,7 @@ describe('F10 — Tear Gas (CS Gas) & Anti-Camping', () => {
       if (e.kind === 'voice') voiceNoises.push(e);
     });
 
-    const playerPos = new THREE.Vector3(0, 0, 0);
+    const playerPos = new GFX.Vector3(0, 0, 0);
     const playerMock = {
       alive: true,
       isMoving: false,
@@ -184,8 +184,8 @@ describe('F10 — Tear Gas (CS Gas) & Anti-Camping', () => {
       yawRad: 0,
       pitchRad: 0,
       addViewKick: vi.fn(),
-      getEyePosition: (out = new THREE.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
-      getForward: (out = new THREE.Vector3()) => out.set(0, 0, -1),
+      getEyePosition: (out = new GFX.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
+      getForward: (out = new GFX.Vector3()) => out.set(0, 0, -1),
     };
     const inputMock = {
       isOrderMenuOpen: false,
@@ -281,7 +281,7 @@ describe('F10 — Tear Gas (CS Gas) & Anti-Camping', () => {
 
   it('SwatTeam throws CS gas when player camps in a room past threshold, and hears close player coughs', () => {
     const bus = createGameEventBus();
-    const playerPos = new THREE.Vector3(0, 0, 0);
+    const playerPos = new GFX.Vector3(0, 0, 0);
     const room: RoomDef = { id: 'living', name: 'リビング', x: 0, z: 0, width: 8, depth: 8, floorY: 0 };
     const throwFrom = vi.fn();
     const deps: SwatTeamDeps = {
@@ -292,7 +292,7 @@ describe('F10 — Tear Gas (CS Gas) & Anti-Camping', () => {
         isCrouching: false,
         yawRad: 0,
         position: playerPos,
-        getEyePosition: (out = new THREE.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
+        getEyePosition: (out = new GFX.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
         takeDamage: () => 100,
       },
       colliders: [makeFloor(-20, -20, 20, 20, 0)],
@@ -352,7 +352,7 @@ describe('F10 — Tear Gas (CS Gas) & Anti-Camping', () => {
 
   it('SwatTeam does not gas a player who is shooting it out from the room (camp clock pauses during a firefight)', () => {
     const bus = createGameEventBus();
-    const playerPos = new THREE.Vector3(0, 0, 0);
+    const playerPos = new GFX.Vector3(0, 0, 0);
     const room: RoomDef = { id: 'living', name: 'リビング', x: 0, z: 0, width: 8, depth: 8, floorY: 0 };
     const throwFrom = vi.fn();
     const deps: SwatTeamDeps = {
@@ -363,7 +363,7 @@ describe('F10 — Tear Gas (CS Gas) & Anti-Camping', () => {
         isCrouching: false,
         yawRad: 0,
         position: playerPos,
-        getEyePosition: (out = new THREE.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
+        getEyePosition: (out = new GFX.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
         takeDamage: () => 100,
       },
       colliders: [makeFloor(-20, -20, 20, 20, 0)],
@@ -399,7 +399,7 @@ describe('F10 — Tear Gas (CS Gas) & Anti-Camping', () => {
 
   it('SwatTeam does not count camping while hunters can see the player', () => {
     const bus = createGameEventBus();
-    const playerPos = new THREE.Vector3(0, 0, 0);
+    const playerPos = new GFX.Vector3(0, 0, 0);
     const room: RoomDef = { id: 'living', name: 'リビング', x: 0, z: 0, width: 8, depth: 8, floorY: 0 };
     const throwFrom = vi.fn();
     const deps: SwatTeamDeps = {
@@ -410,7 +410,7 @@ describe('F10 — Tear Gas (CS Gas) & Anti-Camping', () => {
         isCrouching: false,
         yawRad: 0,
         position: playerPos,
-        getEyePosition: (out = new THREE.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
+        getEyePosition: (out = new GFX.Vector3()) => out.set(playerPos.x, playerPos.y + 1.6, playerPos.z),
         takeDamage: () => 100,
       },
       colliders: [makeFloor(-20, -20, 20, 20, 0)],

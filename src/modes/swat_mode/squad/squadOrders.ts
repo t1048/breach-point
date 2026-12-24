@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import * as GFX from '../../../gfx';
 import { t, tElementLabel, tOrderLabel } from '../../../core/i18n';
 import { unlockLevel } from '../../../rules/Progression';
 import type { RoomDef, SquadConfig, SquadElement, SquadOrder } from '../../../core/types';
@@ -1009,7 +1009,7 @@ export function getRoster(ctx: SquadContext): SquadRosterEntry[] {
   });
 }
 
-const aimEyeTmp = new THREE.Vector3();
+const aimEyeTmp = new GFX.Vector3();
 const aimChestTmp = { x: 0, y: 0, z: 0 };
 
 export function aimedAlly(ctx: SquadContext): AllyUnit | null {
