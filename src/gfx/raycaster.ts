@@ -21,6 +21,7 @@ const inverse = new Matrix4();
 const local = new Ray();
 const box = new Box3();
 const boxHit = new Vector3();
+const end = new Vector3();
 
 /** 見た目の三角形に対するレイ判定（配置の検査用。ゲーム中の当たりは ColliderIndex を使う） */
 export class Raycaster {
@@ -62,11 +63,25 @@ export class Raycaster {
     const point = new Vector3();
     const side = mesh.material.side;
     const n = index ? index.count : p.count;
+    this.localSegmentBounds();
+    const { min, max } = box;
+    const pos = p.array;
+    const stride = p.itemSize;
+    const ids = index?.array;
     for (let i = 0; i + 2 < n; i += 3) {
-      for (let k = 0; k < 3; k++) {
-        const j = index ? index.getX(i + k) : i + k;
-        tri[k]!.set(p.getX(j), p.getY(j), p.getZ(j));
-      }
+      const a = (ids ? ids[i]! : i) * stride;
+      const b = (ids ? ids[i + 1]! : i + 1) * stride;
+      const c = (ids ? ids[i + 2]! : i + 2) * stride;
+      // まとめた壁などは 1 物体で数千枚あるので、レイの通る範囲の外の三角形を先に飛ばす
+      const ax = pos[a]!, bx = pos[b]!, cx = pos[c]!;
+      if ((ax < min.x && bx < min.x && cx < min.x) || (ax > max.x && bx > max.x && cx > max.x)) continue;
+      const az = pos[a + 2]!, bz = pos[b + 2]!, cz = pos[c + 2]!;
+      if ((az < min.z && bz < min.z && cz < min.z) || (az > max.z && bz > max.z && cz > max.z)) continue;
+      const ay = pos[a + 1]!, by = pos[b + 1]!, cy = pos[c + 1]!;
+      if ((ay < min.y && by < min.y && cy < min.y) || (ay > max.y && by > max.y && cy > max.y)) continue;
+      tri[0].set(ax, ay, az);
+      tri[1].set(bx, by, bz);
+      tri[2].set(cx, cy, cz);
       const hit =
         side === BackSide
           ? local.intersectTriangle(tri[2], tri[1], tri[0], true, point)
@@ -81,6 +96,15 @@ export class Raycaster {
         .normalize();
       hits.push({ distance, point: world, object: o, faceIndex: i / 3, face: { normal } });
     }
+  }
+
+  /** レイの始点から far までが物体のローカル座標で占める範囲を box に入れる（local と inverse は設定済み） */
+  private localSegmentBounds(): void {
+    if (Number.isFinite(this.far)) this.ray.at(this.far, end).applyMatrix4(inverse);
+    else for (const k of ['x', 'y', 'z'] as const) end[k] = local.origin[k] + (local.direction[k] && local.direction[k] * Infinity);
+    box.makeEmpty().expandByPoint(local.origin).expandByPoint(end);
+    box.min.addScalar(-BOUNDS_MARGIN);
+    box.max.addScalar(BOUNDS_MARGIN);
   }
 
   /** レイの near〜far が物体の外接球に届くか。届かなければ三角形を調べなくてよい */
