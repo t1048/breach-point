@@ -4,3 +4,5 @@ dist/
 .render-check/
 *.png
 reports/
+test-results/
+playwright-report/

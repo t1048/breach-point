@@ -235,7 +235,7 @@ export interface ArchitecturalModuleDef {
 | NAV-3 | MotifScenes は生成済みの壁・扉・スポーンを動かさない（S-1）。追加するのは covers / floors だけ | レビュー |
 | NAME-1 | 部屋名候補の先頭は従来名。**`dressWithMotif` の出力において**、役割が 1 室でもあれば従来名が必ず 1 回は出る（後続の `applyMotifScenes` がホールやトイレを改名するため最終マップでは消える場合があり、`buildReconciledSummary` の正規表現はそれも許容する） | T-NAME |
 | NAME-2 | すべての部屋名候補・新ホール名に `ROOM_NAME_EN` の英訳がある（`tRoomName(name) !== name`） | T-NAME（既存 `dinerDatacenterMotifs.test.ts:127` 等を配列対応に直す） |
-| INV-W | 新しい部屋名・要約文・家具の文言は「籠城 6 時間目・包囲済み・終盤」の前提（AGENTS.md）と矛盾しない（例:「受付開始」「開店準備中」のような序盤・平常時を思わせる語を使わない） | レビュー |
+| INV-W | 新しい部屋名・要約文・家具の文言は「通報から約 1 時間・包囲済み・交渉の直前」の前提（AGENTS.md）と矛盾しない（例:「受付開始」「開店準備中」のような序盤・平常時を思わせる語を使わない） | レビュー |
 
 ---
 
@@ -398,7 +398,7 @@ flowchart LR
 - [ ] 部屋名候補の先頭が従来名（`dressWithMotif` 出力で NAME-1 成立）、全候補に英訳、要約文の正規表現が候補名を拾う。
 - [ ] ステージ高 0.36m、`floors` に入れ covers ではない（`stageRects` で後続家具を拒否、人物は矩形 +0.4m 点包含で検査、`WorldBuilder.buildFloorSlabs` で全面 topMat・ceiling-under なし）。
 - [ ] 開放階段・バルコニーは `ops` のみに `Opening.window`（腰壁片 = `parapetHeight`）で入れ、`WindowDef`・`layout.openings` には出さない。`coreEdgeIntervals` / `doorBlocked` で flight 側面を除外し（NAV-1 / NAV-1b）、開口 keep-out と `hasBackingWall`（高さ ≥ 1.5m）で家具による視線遮蔽を防ぐ。
-- [ ] 文言が籠城終盤の前提と矛盾しない（INV-W）。
+- [ ] 文言が「ゲームの前提」（AGENTS.md）と矛盾しない（INV-W）。
 - [ ] §7.2 の既存テスト修正は期待の意味を変えていない。
 
 ---
