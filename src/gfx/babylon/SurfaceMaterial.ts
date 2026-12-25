@@ -2,7 +2,6 @@ import { Constants } from '@babylonjs/core/Engines/constants';
 import type { InternalTexture } from '@babylonjs/core/Materials/Textures/internalTexture';
 import { Material as BMaterial } from '@babylonjs/core/Materials/material';
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial';
-import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer';
 import { Vector4 } from '@babylonjs/core/Maths/math.vector';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh';
 import type { Scene as BScene } from '@babylonjs/core/scene';
@@ -16,6 +15,7 @@ import {
   type PointsMaterial,
 } from '../material';
 import type { Texture } from '../texture';
+import type { FrameBlock } from './FrameBlock';
 import { DEPTH_SHADER, SURFACE_SHADER } from './shaders';
 import type { TextureStore } from './TextureStore';
 
@@ -60,7 +60,7 @@ export class SurfaceMaterial extends ShaderMaterial {
   constructor(
     scene: BScene,
     private readonly src: Material,
-    frame: UniformBuffer,
+    frame: FrameBlock,
     receiveShadow: boolean,
     private readonly textures: TextureStore,
   ) {
@@ -69,7 +69,10 @@ export class SurfaceMaterial extends ShaderMaterial {
     const slots: { sampler: string; tex: Texture }[] = [];
     const lit = isLit(src);
     const receives = lit && receiveShadow;
-    if (lit) defines.push('LIT');
+    if (lit) {
+      defines.push('LIT');
+      samplers.push('gridSampler');
+    }
     if (src.type === 'MeshLambertMaterial') defines.push('NOSPECULAR');
     if (src.type === 'PointsMaterial') defines.push('POINTS');
     if (src.side === DoubleSide) defines.push('DOUBLESIDE');
@@ -94,7 +97,8 @@ export class SurfaceMaterial extends ShaderMaterial {
     });
     this.receivesShadow = receives;
     this.slots = slots;
-    this.setUniformBuffer('Frame', frame);
+    this.setUniformBuffer('Frame', frame.buffer);
+    if (lit) this.setTexture('gridSampler', frame.gridTexture);
     this.setVector4('uvTransform', this.uvTransform);
     this.setVector4('baseColor', this.baseColor);
     this.setVector4('surface', this.surface);

@@ -97,6 +97,7 @@ const CSS = `
 .bfs-seed input{width:110px;padding:6px 8px;font:13px monospace;color:#e6eef8;background:#0b1118;border:1px solid #354a63;border-radius:5px}
 .bfs-seed button{padding:6px 10px;font:13px sans-serif;color:#d6e4f0;background:#192534;border:1px solid #354a63;border-radius:5px;cursor:pointer}
 .bfs-seed button:hover{background:#24364d;border-color:#6ea3db}
+.bfs-footer{position:sticky;bottom:-24px;z-index:1;margin:20px -30px -24px!important;padding:14px 30px;background:#111822}
 .bfs-start{padding:15px 36px;font:bold 19px sans-serif;color:${THEME.ctaText};background:${THEME.ctaBg};box-shadow:${THEME.ctaGlow};border:none;border-radius:8px;cursor:pointer;letter-spacing:.04em}
 .bfs-start:hover{filter:brightness(1.08)}
 .bfs-toggle{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:10px 12px;border-radius:8px;background:#192534;border:2px solid #34495f;color:#dce6f2;cursor:pointer;font:14px/1.4 sans-serif;transition:background .12s,border-color .12s}
@@ -104,7 +105,7 @@ const CSS = `
 .bfs-toggle[aria-pressed="true"]{border-color:${THEME.select};background:${THEME.selectTint};box-shadow:0 0 0 1px ${THEME.select}55 inset}
 .bfs-toggle-badge{white-space:nowrap;font:bold 12px monospace;padding:2px 8px;border-radius:999px;background:#263649;color:#9fb2c6}
 .bfs-toggle[aria-pressed="true"] .bfs-toggle-badge{background:${THEME.select};color:#0a121a}
-@media (max-width:760px){.bfs-setup{grid-template-columns:1fr}.bfs-card{padding:16px}.bfs-check{font-size:0;padding:2px 6px}.bfs-check::first-letter{font-size:12px}}
+@media (max-width:760px){.bfs-setup{grid-template-columns:1fr}.bfs-card{padding:16px}.bfs-footer{bottom:-16px;margin:16px -16px -16px!important;padding:12px 16px}.bfs-check{font-size:0;padding:2px 6px}.bfs-check::first-letter{font-size:12px}}
 `;
 
 export interface BriefingScreenOptions {
@@ -132,6 +133,8 @@ export interface BriefingScreenOptions {
   seedShareInfo?: SeedShareInfo;
   /** ロードアウト変更時のコールバック */
   onLoadoutChange?: () => void;
+  /** 見出しに添える札（日替わり事件・夜間など） */
+  tags?: readonly string[];
   /** SWAT の突入口の候補（SWAT モードのみ。2 つ以上あれば選択 UI を出す） */
   entryPoints?: readonly EntryPointDef[];
   /** いま選んでいる突入口 */
@@ -272,6 +275,17 @@ export class BriefingScreen {
         : tStageName(map.id, map.name);
     title.style.cssText = 'font:bold 26px sans-serif;color:#f4f8fc';
     header.append(badge, title);
+    if (options.tags && options.tags.length > 0) {
+      const tags = document.createElement('div');
+      tags.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin-top:6px';
+      for (const text of options.tags) {
+        const tag = document.createElement('span');
+        tag.textContent = text;
+        tag.style.cssText = `font:bold 12px sans-serif;padding:3px 10px;border-radius:999px;color:#dce8f5;border:1px solid #3a5170;background:#1a2635`;
+        tags.appendChild(tag);
+      }
+      header.append(tags);
+    }
 
     // 2 カラム本体（左: 間取り図、右: インテル＆操作ガイド）
     const body = document.createElement('div');
@@ -411,6 +425,7 @@ export class BriefingScreen {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'bfs-lo-btn';
+        btn.dataset.entryId = ep.id;
         const active = ep.id === (options.activeEntryId ?? entries[0]!.id);
         if (active) btn.classList.add('active');
         const name = document.createElement('span');
@@ -524,7 +539,8 @@ export class BriefingScreen {
 
     // フッター（控えめな Ko-fi + 突入開始ボタン）
     const footer = document.createElement('div');
-    footer.style.cssText = 'margin-top:20px;padding-top:14px;border-top:1px solid #263649;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap';
+    footer.className = 'bfs-footer';
+    footer.style.cssText = 'margin-top:20px;border-top:1px solid #263649;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap';
     const footLeft = document.createElement('div');
     footLeft.style.cssText = 'display:flex;align-items:center;gap:12px;flex-wrap:wrap';
     const footHelp = document.createElement('div');
@@ -1250,7 +1266,8 @@ export class BriefingScreen {
     this.visible = true;
     this.root.style.display = 'flex';
     window.addEventListener('keydown', this.onKeyDown);
-    this.startBtn.focus();
+    // フォーカスで一番下のボタンまで画面が送られ、間取り図が見えなくなるのを防ぐ
+    this.startBtn.focus({ preventScroll: true });
   }
 
   hide(): void {

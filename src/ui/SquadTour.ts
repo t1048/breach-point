@@ -2,17 +2,16 @@ import { t } from '../core/i18n';
 
 /**
  * 初回プレイ時だけ出す「Z キーで仲間に指示」ツアー（SWAT モード）。
- * 画面下の「Z : 〜」表示の真上に吹き出しを出し、Z を押すたびに次の段階へ進む。
+ * 照準・字幕・画面下の「Z : 〜」を隠さないよう、左の列（ミニマップと分隊パネルの間）に出す。Z を押すたびに次の段階へ進む。
  * それ以外の操作は後から覚えればよいので、ここでは Z（と呼び戻しの X）だけ教える。
  */
 const STYLE_ID = 'squad-tour-style';
 const CSS = `
-.sqt-tip{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);z-index:12;width:min(460px,90vw);box-sizing:border-box;background:rgba(18,38,60,.94);border:2px solid #8fd3ff;border-radius:10px;padding:12px 16px;color:#eaf4ff;font:15px/1.6 sans-serif;pointer-events:none;box-shadow:0 10px 30px rgba(0,0,0,.55);transition:opacity .4s}
-.sqt-tip::after{content:'';position:absolute;bottom:-10px;left:50%;margin-left:-9px;border:9px solid transparent;border-top-color:#8fd3ff;border-bottom:0}
-.sqt-step{font:bold 12px monospace;letter-spacing:.1em;color:#8fd3ff;margin-bottom:2px}
-.sqt-title{font:bold 17px sans-serif;margin-bottom:2px}
-.sqt-tip kbd{display:inline-block;min-width:1.4em;padding:0 6px;margin:0 2px;font:bold 15px monospace;text-align:center;color:#0a121a;background:#ffe28a;border-radius:4px}
-.sqt-sub{font-size:13px;color:#a9bfd6;margin-top:4px}
+.sqt-tip{position:fixed;left:16px;top:232px;z-index:12;width:min(370px,30vw);box-sizing:border-box;background:rgba(18,38,60,.94);border:2px solid #8fd3ff;border-radius:10px;padding:8px 12px;color:#eaf4ff;font:13px/1.5 sans-serif;pointer-events:none;box-shadow:0 10px 30px rgba(0,0,0,.55);transition:opacity .4s}
+.sqt-step{font:bold 11px monospace;letter-spacing:.1em;color:#8fd3ff;margin-bottom:2px}
+.sqt-title{font:bold 14.5px sans-serif;margin-bottom:2px}
+.sqt-tip kbd{display:inline-block;min-width:1.4em;padding:0 6px;margin:0 2px;font:bold 13px monospace;text-align:center;color:#0a121a;background:#ffe28a;border-radius:4px}
+.sqt-sub{font-size:12px;color:#a9bfd6;margin-top:4px}
 .sqt-pulse{animation:sqt-pulse 1.4s ease-in-out infinite}
 @keyframes sqt-pulse{0%,100%{box-shadow:0 0 0 0 rgba(143,211,255,.6)}50%{box-shadow:0 0 0 8px rgba(143,211,255,0)}}
 `;
@@ -24,19 +23,19 @@ function getStep(index: number): { title: string; body: string; sub?: string } {
     {
       title: t('仲間への指示は <kbd>Z</kbd>（段階を踏んで進める）', 'Command your squad with <kbd>Z</kbd> (step by step)'),
       body: t(
-        'ドアに近づいて、ドアを見ながら <kbd>Z</kbd> を押すと、まず仲間が扉脇に<b>スタック</b>します（まだ入りません）。続けて <kbd>Z</kbd> で<b>ドアチェック</b>（施錠・ブービートラップの確認。ダイナミックは扉を少し開けて、ステルスはオプティワンド（解放後）で見る）、もう一度で<b>オープン&クリア</b>です。',
-        'Look at a door and press <kbd>Z</kbd>: your squad <b>stacks</b> on it (no entry yet). Press <kbd>Z</kbd> again to <b>check the door</b> (lock & booby trap — Dynamic cracks it open, Stealth uses the optiwand once unlocked), then once more to <b>open & clear</b>.',
+        'ドアを見て <kbd>Z</kbd> を押すたびに、<b>扉脇で待機 → ドアチェック（鍵と罠）→ 開けて突入</b> と進みます。',
+        'Look at a door. Each <kbd>Z</kbd> moves your squad on: <b>stack up → check the door (lock & traps) → open & clear</b>.',
       ),
       sub: t(
-        '確認せずに開けると未発見のトラップが爆発することも。<kbd>4</kbd>／中クリックのオプティワンド（左クリック長押しで映像） / 右クリックの「ミラー確認」で部屋の中を先に見ておくと、画面下に「推奨」が出ます',
-        'Opening without a check can set off an undiscovered trap. Scout with the <kbd>4</kbd>/MMB Optiwand (hold LMB for the view) or the right-click "Mirror" to get a recommendation at the bottom of the screen',
+        '確認せずに開けると罠が爆発することも。右クリックの「ミラー確認」で先に中を見ると、画面下に「推奨」が出ます',
+        'Opening unchecked can set off a trap. Use the right-click "Mirror" to look inside first and get a recommendation at the bottom of the screen',
       ),
     },
     {
       title: t('いいね！ 閃光・ガスは<b>右クリックメニュー</b>から', 'Nice! Flash & gas come from the <b>right-click menu</b>'),
       body: t(
-        '容疑者だけの部屋は <b>ガス突入</b>（CS を満たしてから入る）、人質・民間人がいる部屋は <b>閃光クリア</b>。空の部屋は素のオープン&クリアで十分です。数に限りがあり、閃光は容疑者全員の<b>警戒度</b>を大きく上げます。',
-        "Suspects only: <b>Gas & Clear</b> (let the CS fill the room first). Hostages or civilians inside: <b>Flash & Clear</b>. Empty room: plain Open & Clear. Supplies are limited, and flashbangs sharply raise every suspect's <b>alert level</b>.",
+        '人質がいる部屋は <b>閃光クリア</b>、容疑者だけなら <b>ガス突入</b>（解放後）。どちらも数に限りがあり、閃光は容疑者の<b>警戒度</b>を大きく上げます。',
+        "Hostages inside: <b>Flash & Clear</b>. Suspects only: <b>Gas & Clear</b> (once unlocked). Both are limited, and flashbangs sharply raise the suspects' <b>alert level</b>.",
       ),
     },
     {
@@ -46,8 +45,8 @@ function getStep(index: number): { title: string; body: string; sub?: string } {
         'Press <kbd>X</kbd> to recall your squad. You can pick up the rest of the controls as you go.',
       ),
       sub: t(
-        '階段は上（下）の階口で待ち伏せられやすい場所です。連れて上がらず、<b>階段を見て</b> <kbd>Z</kbd>（階段クリア）で上らせましょう',
-        'Stairs are a favorite ambush spot. Instead of leading the squad up, <b>look at the stairs</b> and press <kbd>Z</kbd> (Clear Stairs)',
+        '階段は待ち伏せの名所です。<b>階段を見て</b> <kbd>Z</kbd>（階段クリア）で仲間に先に上らせましょう',
+        'Stairs are a favorite ambush spot. <b>Look at the stairs</b> and press <kbd>Z</kbd> (Clear Stairs) to send the squad up first',
       ),
     },
   ];

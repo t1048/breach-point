@@ -101,120 +101,120 @@ const MOTIF_EN: Record<string, { label: string; summaries: [string, string] }> =
   residence: {
     label: 'Residence',
     summaries: [
-      'Six hours into a barricade standoff at a suburban residence. Perimeter containment is complete and fatigue is mounting; clear all rooms and secure the hostages.',
-      'Late-stage standoff inside a private home after six hours of siege. Watch interior sightlines and furniture cover as you clear every room.',
+      'One hour into a barricade standoff at a suburban residence. Perimeter containment is complete and phone contact is about to begin; clear all rooms and secure the hostages.',
+      'A private home is surrounded one hour after the first call. Watch interior sightlines and furniture cover as you clear every room.',
     ],
   },
   japanese_house: {
     label: 'Japanese House',
     summaries: [
-      'Six hours into a standoff inside a traditional Japanese residence. With both sides worn down, watch narrow doors and clear each room methodically.',
-      'A six-hour barricade inside a wooden house has entered its final phase. Check blind corners around plaster walls and secure all civilians.',
+      'One hour into a standoff inside a traditional Japanese residence. The block is sealed off; watch narrow doors and clear each room methodically.',
+      'One hour in, a wooden house is fully surrounded. Check blind corners around plaster walls and secure all civilians.',
     ],
   },
   hospital: {
     label: 'Clinic / Hospital',
     summaries: [
-      'Armed suspects have held this medical facility for six hours. Containment is tight and fatigue is setting in; clear the wards carefully and protect trapped staff and patients.',
-      'Six hours into a hospital wing standoff, tensions are peaking. Watch fluorescent hallway sightlines and avoid collateral damage in tight treatment areas.',
+      'Armed suspects have held this medical facility for an hour. Containment is tight and negotiators are standing by; clear the wards carefully and protect trapped staff and patients.',
+      'One hour into a hospital wing standoff, the perimeter is sealed. Watch fluorescent hallway sightlines and avoid collateral damage in tight treatment areas.',
     ],
   },
   clubhouse: {
     label: 'Clubhouse',
     summaries: [
-      'Six hours into an armed occupation at a private clubhouse. Low lighting and tight alcoves favor ambush; clear every room deliberately.',
-      'A six-hour standoff inside a dimly lit lounge is nearing its breaking point. Watch bar alcoves and wood-paneled corners on entry.',
+      'One hour into an armed occupation at a private clubhouse. Low lighting and tight alcoves favor ambush; clear every room deliberately.',
+      'One hour in, a dimly lit lounge is fully surrounded. Watch bar alcoves and wood-paneled corners on entry.',
     ],
   },
   bank: {
     label: 'Bank Branch',
     summaries: [
-      'Six hours into a stalled bank standoff. Fatigued suspects remain entrenched with hostages; breach methodically and secure the lobby and office zones.',
-      'Armed suspects have been pinned inside this bank branch for six hours. Expect fortified choke points and desperate resistance behind marble counters.',
+      'One hour into a bank standoff. Suspects are entrenched with hostages; breach methodically and secure the lobby and office zones.',
+      'Armed suspects have been pinned inside this bank branch for an hour. Expect choke points and stiff resistance behind marble counters.',
     ],
   },
   downtown: {
     label: 'Downtown Building',
     summaries: [
-      'Six hours into a standoff at the Meridian Trust, a brick building on a downtown street. The block is cordoned off; clear the street-level branch, then the tenants upstairs, floor by floor.',
-      'A drained armed crew is still holed up in this mixed-use building at night. Watch the shop-window sightlines and ambushes from the top of the stairs as you push up each floor.',
+      'One hour into a standoff at the Meridian Trust, a brick building on a downtown street. The block is cordoned off; clear the street-level branch, then the tenants upstairs, floor by floor.',
+      'One hour after the first call, an armed crew is holed up in this mixed-use building at night. Watch the shop-window sightlines and ambushes from the top of the stairs as you push up each floor.',
     ],
   },
   office: {
     label: 'Office Suite',
     summaries: [
-      'Six hours into a corporate office standoff. Exhaustion is setting in on both sides; clear workspaces, meeting rooms, and corridors systematically.',
-      'Barricaded intruders have held this office facility for six hours. Watch long hallway sightlines and desk cover while rescuing trapped staff.',
+      'One hour into a corporate office standoff. The perimeter is complete; clear workspaces, meeting rooms, and corridors systematically.',
+      'Barricaded intruders have held this office facility for an hour. Watch long hallway sightlines and desk cover while rescuing trapped staff.',
     ],
   },
   warehouse: {
     label: 'Warehouse',
     summaries: [
-      'Six hours into an industrial warehouse siege. Expect heavy cover behind racks and containers as worn-down suspects hold out inside.',
-      'A six-hour standoff at a logistics depot has entered its final breach phase. Clear loading bays and storage zones while watching crossfire lanes.',
+      'One hour into an industrial warehouse siege. Expect heavy cover behind racks and containers as the suspects hold out inside.',
+      'One hour in, a logistics depot is fully surrounded. Clear loading bays and storage zones while watching crossfire lanes.',
     ],
   },
   embassy: {
     label: 'Embassy / Estate',
     summaries: [
-      'Six hours into an armed occupation of a diplomatic compound. High-value civilians remain inside; breach decisively and protect all embassy staff.',
-      'A six-hour siege at the embassy complex is reaching a critical juncture. Coordinate carefully across grand corridors and executive suites.',
+      'One hour into an armed occupation of a diplomatic compound. High-value civilians remain inside; breach decisively and protect all embassy staff.',
+      'One hour in, the embassy complex is fully surrounded. Coordinate carefully across grand corridors and executive suites.',
     ],
   },
   diner: {
     label: 'Diner / Restaurant',
     summaries: [
-      'Six hours into a barricade at a late-night diner. Clear the booth seating, then push through the stainless kitchen and walk-in cooler to secure trapped staff and customers.',
-      'A drawn-out diner standoff has reached its final phase. High-backed booths cut sightlines and the cramped kitchen hides blind corners; clear each zone deliberately.',
+      'One hour into a barricade at a late-night diner. Clear the booth seating, then push through the stainless kitchen and walk-in cooler to secure trapped staff and customers.',
+      'One hour in, a diner is fully surrounded. High-backed booths cut sightlines and the cramped kitchen hides blind corners; clear each zone deliberately.',
     ],
   },
   datacenter: {
     label: 'Data Center',
     summaries: [
-      'Armed suspects have held a suburban data center for six hours on backup power. Tall server rack aisles break up every sightline; clear them one row at a time.',
-      'Six hours into a data center siege, both sides are worn down. Watch the ends of each rack row and the NOC and UPS rooms as you clear zone by zone.',
+      'Armed suspects have held a suburban data center for an hour on backup power. Tall server rack aisles break up every sightline; clear them one row at a time.',
+      'One hour into a data center siege, the perimeter is sealed. Watch the ends of each rack row and the NOC and UPS rooms as you clear zone by zone.',
     ],
   },
   motel: {
     label: 'Motel',
     summaries: [
-      'Suspects have been barricaded inside a roadside motel for six hours. Rows of identical guest rooms line the corridors; clear them methodically, one room at a time.',
-      'A long motel standoff has reached its final phase. Watch every door along the guest corridor and the blind corners around the front desk.',
+      'Suspects have been barricaded inside a roadside motel for an hour. Rows of identical guest rooms line the corridors; clear them methodically, one room at a time.',
+      'One hour in, a roadside motel is fully surrounded. Watch every door along the guest corridor and the blind corners around the front desk.',
     ],
   },
   museum: {
     label: 'Museum',
     summaries: [
-      'Suspects have held a closed museum for six hours. Open galleries dotted with display cases and partition walls lead into dimly lit storage vaults.',
-      'A drawn-out museum siege is nearing its end. Long gallery sightlines favor the defenders; move cover to cover and clear behind every partition.',
+      'Suspects have held a closed museum for an hour. Open galleries dotted with display cases and partition walls lead into dimly lit storage vaults.',
+      'One hour in, a museum is fully surrounded. Long gallery sightlines favor the defenders; move cover to cover and clear behind every partition.',
     ],
   },
   biolab: {
     label: 'Research Lab',
     summaries: [
-      'Armed suspects have occupied a research laboratory under containment for six hours. Dense lab benches and fume hoods create tight, unpredictable sightlines.',
-      'Six hours into a lab siege, both sides are exhausted. Expect sudden close-range contact around island benches, the sample store and the plant room.',
+      'Armed suspects have occupied a research laboratory under containment for an hour. Dense lab benches and fume hoods create tight, unpredictable sightlines.',
+      'One hour into a lab siege, containment is in place. Expect sudden close-range contact around island benches, the sample store and the plant room.',
     ],
   },
   supermarket: {
     label: 'Supermarket',
     summaries: [
-      'Suspects have been holed up in a late-night supermarket for six hours. Cross the open checkout lanes, clear the shelf aisles, then push into the stockroom.',
-      'A six-hour supermarket standoff is entering its final phase. Choose between the front checkouts and the rear loading dock, and watch the end of every aisle.',
+      'Suspects have been holed up in a late-night supermarket for an hour. Cross the open checkout lanes, clear the shelf aisles, then push into the stockroom.',
+      'One hour in, a supermarket is fully surrounded. Choose between the front checkouts and the rear loading dock, and watch the end of every aisle.',
     ],
   },
   cargo_ship: {
     label: 'Cargo Ship',
     summaries: [
-      'A cargo ferry moored at the pier has been held for six hours. Breach from the gangway onto the cargo deck, then fight up through the cabins to the bridge.',
-      'A six-hour standoff aboard a moored cargo ship is at its breaking point. Watch long lanes between containers, tight passageways and flanking routes along the side decks.',
+      'A cargo ferry moored at the pier has been held for an hour. Breach from the gangway onto the cargo deck, then fight up through the cabins to the bridge.',
+      'One hour in, a moored cargo ship is sealed off at the pier. Watch long lanes between containers, tight passageways and flanking routes along the side decks.',
     ],
   },
   air_force_one: {
     label: 'Presidential Jet',
     summaries: [
-      'Six hours into a hijacking standoff aboard the parked presidential jet. Breach via the airstair, clear the narrow cabin compartments, and rescue all passengers.',
-      'A six-hour standoff on the presidential jumbo jet has reached the final breach stage. Clear each deck compartment carefully and secure every hostage.',
+      'One hour into a hijacking standoff aboard the parked presidential jet. Breach via the airstair, clear the narrow cabin compartments, and rescue all passengers.',
+      'One hour in, the presidential jumbo jet is surrounded on the apron. Clear each deck compartment carefully and secure every hostage.',
     ],
   },
 };

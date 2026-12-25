@@ -1,4 +1,4 @@
-import { Color, Euler, Matrix4, Quaternion, Vector3, nextUuid } from './math';
+import { type Box3, Color, Euler, Matrix4, Quaternion, Vector3, nextUuid } from './math';
 import type { Environment } from './environment';
 
 let nextId = 1;
@@ -266,6 +266,8 @@ export class FogExp2 {
 export class Scene extends Object3D {
   readonly isScene = true;
   background: Color | null = null;
+  /** 屋内の範囲。outdoor の光源はこの中では弱くなる */
+  shelter: Box3 | null = null;
   fog: Fog | FogExp2 | null = null;
   /** 環境光。environment.ts の createStudioEnvironment で作る */
   environment: Environment | null = null;

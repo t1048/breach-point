@@ -8,6 +8,7 @@ import { DEDICATED_MOTIF_IDS, motifById, roleOf, type MotifDef } from './Motif';
 import { buildItem, buildWindow } from './Props';
 import { isLegacyGroundMap, registerGroundPolicy, type StairMark } from './Walk';
 import { subtractRects, type Rect } from './generator/Layout';
+import { atmosphereOf, isNightRaid } from './NightRaid';
 import { RoomLightPool, type LightSpot } from './RoomLightPool';
 import { vehicleBoxes } from './EntryStaging';
 import { batchStaticMeshes } from './StaticBatcher';
@@ -157,6 +158,7 @@ export class WorldBuilder {
       roomLightSlots?: number;
       localShadowMap?: number;
       detailedMaterials?: boolean;
+      siegeLights?: 0 | 1 | 2;
     } = {},
   ) {
     this.motif = map.motif && map.motif !== 'residence' ? motifById(map.motif) : null;
@@ -196,7 +198,11 @@ export class WorldBuilder {
     if (this.perimeter || this.disposed) return;
     const map = this.map;
     const urban = map.motif === undefined || map.motif === 'supermarket' || !DEDICATED_MOTIF_IDS.has(map.motif);
-    this.perimeter = new SiegePerimeter(map, (name, color) => this.material(name, color), { urban });
+    this.perimeter = new SiegePerimeter(map, (name, color) => this.material(name, color), {
+      urban,
+      lights: this.lighting.siegeLights ?? 2,
+      night: isNightRaid(map),
+    });
     this.root.add(this.perimeter.root);
   }
 
@@ -925,13 +931,13 @@ export class WorldBuilder {
 
   private buildLights(): void {
     // 環境光は控えめにして、部屋照明の減衰と影で奥行きを作る
-    const atm = this.motif?.atmosphere;
-    this.hemiBase = atm?.hemiIntensity ?? 0.5;
-    this.hemi = new GFX.HemisphereLight(atm?.hemiSky ?? 0xb8c6dc, atm?.hemiGround ?? 0x2a2620, this.hemiBase);
+    const atm = atmosphereOf(this.map);
+    this.hemiBase = atm.hemiIntensity;
+    this.hemi = new GFX.HemisphereLight(atm.hemiSky, atm.hemiGround, this.hemiBase);
     this.root.add(this.hemi);
     // 太陽は影付き: 屋外と窓から差す光だけが明るくなり、屋内は部屋照明が主になる
-    this.sunBase = atm?.sunIntensity ?? 2.4;
-    const sun = new GFX.DirectionalLight(atm?.sunColor ?? 0xffe6c4, this.sunBase);
+    this.sunBase = atm.sunIntensity;
+    const sun = new GFX.DirectionalLight(atm.sunColor, this.sunBase);
     sun.castShadow = true;
     sun.shadow.autoUpdate = false;
     sun.shadow.needsUpdate = true;
@@ -951,8 +957,8 @@ export class WorldBuilder {
     const story = this.map.storyHeight ?? this.map.ceilingHeight;
     const spots: LightSpot[] = [];
     // 部屋ごとに色温度を少し振る（白熱灯寄り / 蛍光灯寄り）
-    const tints = atm?.roomLights ?? [0xffd9a8, 0xffe6c4, 0xf2f0ea, 0xffdcb4, 0xe6eef8];
-    const roomIntensity = atm?.roomIntensity ?? 11;
+    const tints = atm.roomLights;
+    const roomIntensity = atm.roomIntensity;
     this.map.rooms.forEach((room, idx) => {
       const floorY = room.floorY ?? 0;
       if (room.outdoor) {
@@ -1012,6 +1018,20 @@ export class WorldBuilder {
     this.hemi.intensity = this.hemiBase * (on ? 1 : WorldBuilder.DARK_AMBIENT);
     this.sun.intensity = this.sunBase * (on ? 1 : WorldBuilder.DARK_SUN);
     for (const m of this.diffuserMats) m.color.setHex(on ? (m.userData.lit as number) : 0x16171a);
+  }
+
+  /** 屋内の範囲（全室を囲む箱。外壁の面は含まない）。屋外の灯りが壁を抜けて入るのを抑えるのに使う */
+  get shelter(): GFX.Box3 | null {
+    const indoor = this.map.rooms.filter((r) => !r.outdoor);
+    if (indoor.length === 0) return null;
+    const story = this.map.storyHeight ?? this.map.ceilingHeight;
+    const box = new GFX.Box3();
+    for (const r of indoor) {
+      const y = r.floorY ?? 0;
+      box.expandByPoint(new GFX.Vector3(r.x - r.width / 2, y - 0.1, r.z - r.depth / 2));
+      box.expandByPoint(new GFX.Vector3(r.x + r.width / 2, (r.ceilingY ?? y + story) - 0.05, r.z + r.depth / 2));
+    }
+    return box;
   }
 
   dispose(): void {

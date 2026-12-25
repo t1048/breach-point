@@ -457,10 +457,24 @@ export class Hud {
       `SQUAD [RMB Order / Z Quick / X Fall In${wandHint}]`,
     );
     this.objTitleEl.textContent = t('作戦目標 / OBJECTIVES', 'OBJECTIVES');
-    this.promptEl.textContent = t(
-      'クリックで開始 — WASD移動 / Shift静音 / C屈み(切替) / Q,Eリーン / 左クリック射撃 / 右クリック部隊指揮 / Zクイック指示 / X集合 / Space警告 / F開閉・拘束 / 1-4・中クリック装備 / ESCポーズ',
-      'Click to Lock Mouse — WASD Move / Shift Walk / C Crouch (Toggle) / Q,E Lean / LMB Fire / RMB Squad Menu / Z Quick Order / X Fall In / Space Shout / F Interact / 1-4 / MMB Gear / ESC Pause',
-    );
+    const head = t('クリックで開始（それまで時間は止まっています）', 'Click to start (time is frozen until you do)');
+    this.promptEl.textContent = this.squad
+      ? t(
+          `${head} — WASD移動 / Shift静音 / C屈み(切替) / Q,Eリーン / 左クリック射撃 / 右クリック部隊指揮 / Zクイック指示 / X集合 / Space警告 / F開閉・拘束 / 1-4・中クリック装備 / ESCポーズ`,
+          `${head} — WASD Move / Shift Walk / C Crouch (Toggle) / Q,E Lean / LMB Fire / RMB Squad Menu / Z Quick Order / X Fall In / Space Shout / F Interact / 1-4 / MMB Gear / ESC Pause`,
+        )
+      : t(
+          `${head} — WASD移動 / Shift静音 / C屈み(切替) / Q,Eリーン / 左クリック射撃 / Rリロード / F開閉（長押しで施錠・人質確保） / Space準備完了（長押しで投降） / 1・2武器 / 3ケミカルライト / Vライト / H救急キット / ESCポーズ`,
+          `${head} — WASD Move / Shift Walk / C Crouch (Toggle) / Q,E Lean / LMB Fire / R Reload / F Doors (Hold: lock, grab hostage) / Space Ready Up (Hold: surrender) / 1, 2 Weapons / 3 Chem Light / V Flashlight / H Medkit / ESC Pause`,
+        );
+  }
+
+  /** マウスが固定されるのを待っているあいだの案内。時間を止めている間も App が毎フレーム呼ぶ */
+  syncPointerPrompt(): void {
+    const show = !(this.paused || this.input.isPointerLocked || !this.player.alive);
+    if (show === this.lastPromptVisible) return;
+    this.lastPromptVisible = show;
+    this.promptEl.style.display = show ? 'block' : 'none';
   }
 
   setPaused(paused: boolean): void {
@@ -783,11 +797,7 @@ export class Hud {
       this.dmgDirEl.style.opacity = '0';
     }
 
-    const showPrompt = !(this.paused || this.input.isPointerLocked || !this.player.alive);
-    if (showPrompt !== this.lastPromptVisible) {
-      this.lastPromptVisible = showPrompt;
-      this.promptEl.style.display = showPrompt ? 'block' : 'none';
-    }
+    this.syncPointerPrompt();
 
     // インタラクト対象プロンプト
     const target =

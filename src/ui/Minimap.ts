@@ -218,7 +218,7 @@ interface Bounds2D {
   maxZ: number;
 }
 
-interface PlanTransform {
+export interface PlanTransform {
   cw: number;
   ch: number;
   scale: number;
@@ -268,7 +268,7 @@ function computeMapBounds(map: MapData): Bounds2D {
   return bounds;
 }
 
-function computePlanTransform(map: MapData, cw: number, ch: number, pad: number): PlanTransform {
+export function computePlanTransform(map: MapData, cw: number, ch: number, pad: number): PlanTransform {
   const bounds = computeMapBounds(map);
   const worldW = Math.max(0.1, bounds.maxX - bounds.minX);
   const worldD = Math.max(0.1, bounds.maxZ - bounds.minZ);
@@ -1033,6 +1033,7 @@ export class Minimap {
 
     this.ctx = this.canvas.getContext('2d');
 
+    this.root.dataset.role = 'minimap';
     this.root.append(header, this.canvas);
     this.applyLayout();
     parent.appendChild(this.root);

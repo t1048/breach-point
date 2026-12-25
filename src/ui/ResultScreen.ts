@@ -15,6 +15,9 @@ import { UnlockShowcase } from './UnlockShowcase';
 import { buildSeedShareUrl, copyToClipboard, KOFI_URL, type SeedShareInfo } from './shareLinks';
 import { createFavoriteButton } from './favoriteButton';
 import type { FirstClearMemorial } from '../rules/SeedFavorites';
+import { buildDailyShareText, hostageSquares, targetSquares, type DailyChallenge, type DailyRecord } from '../rules/DailyChallenge';
+import type { Replay } from '../rules/ReplayRecorder';
+import { ReplayScreen } from './ReplayScreen';
 import { THEME } from './theme';
 
 /** 色の役割は全画面共通（src/ui/theme.ts）。主ボタン・選択中は黄、モード色はタグのみ */
@@ -43,6 +46,10 @@ const CSS = `
 .rs-memorial.solo{margin:0 0 14px;border:1px solid rgba(255,210,77,.5);border-radius:8px}
 .rs-memorial b{display:block;font-size:14px;color:${ROLE.reward}}
 .rs-memorial span{font-size:12px;color:#f3e6bd}
+.rs-daily{margin-bottom:14px;padding:10px 14px;border:1px solid #3c6fa8;border-radius:8px;background:rgba(40,90,150,.16)}
+.rs-daily-head{display:flex;justify-content:space-between;gap:10px;font:bold 14px sans-serif;color:#cfe6ff}
+.rs-daily-marks{margin:4px 0 8px;font-size:17px;line-height:1.5;letter-spacing:.04em;overflow-wrap:anywhere}
+.rs-daily-note{font-size:12px;color:#9fb2c6;margin-top:6px}
 .rs-stats{display:grid;grid-template-columns:1fr auto;gap:2px 24px;font-size:14px}
 .rs-stats span:nth-child(2n){text-align:right;font-variant-numeric:tabular-nums}
 .rs-details{margin-top:12px;border-top:1px solid rgba(120,160,200,.18);padding-top:8px}
@@ -141,6 +148,13 @@ export interface ResultScreenOptions {
   playXpTick?: (ratio: number, levelUp: boolean) => void;
 }
 
+export interface ResultExtras {
+  /** 「リプレイを見る」で再生する記録 */
+  replay?: { data: Replay; title: string; verdict: string };
+  /** 日替わり事件として遊んだときの記録 */
+  daily?: { challenge: DailyChallenge; record: Readonly<DailyRecord>; streak: number };
+}
+
 /** XP カウントアップ開始までの待ち（リザルトを一瞬見せてから伸ばす） */
 const XP_ANIM_DELAY_MS = 600;
 /** カウントアップ時間（獲得 XP に応じて伸ばす） */
@@ -174,6 +188,7 @@ export class ResultScreen {
   private readonly cleanups: (() => void)[] = [];
   private disposed = false;
   private showcase: UnlockShowcase | null = null;
+  private replayScreen: ReplayScreen | null = null;
   /** Enter で実行する主アクション */
   private primaryAction: () => void = () => this.retry();
   private primaryBtn: HTMLButtonElement | null = null;
@@ -202,7 +217,7 @@ export class ResultScreen {
    * report 指定時（容疑者モード）は RoE スコアの代わりにその内容を表示する。reward 指定時は XP・レベルアップ・新規解放を表示。
    * memorial 指定時は「初クリア記念にこのマップを保存した」旨を表示する。
    */
-  show(failed = false, report?: ResultReport, reward?: ProgressionReward, memorial?: FirstClearMemorial | null): void {
+  show(failed = false, report?: ResultReport, reward?: ProgressionReward, memorial?: FirstClearMemorial | null, extras: ResultExtras = {}): void {
     if (this.el || this.disposed) return;
     if (!document.getElementById(STYLE_ID)) {
       const style = document.createElement('style');
@@ -256,6 +271,8 @@ export class ResultScreen {
     rank.style.color = failed ? ROLE.bad : ROLE.reward;
     summary.append(score, rank);
     body.appendChild(summary);
+
+    if (extras.daily) body.appendChild(this.buildDailyBox(extras.daily));
 
     // ---- 報酬（初クリア記念は XP ボックスの上端に一体化） ----
     let startXpAnim: ((focusTarget: HTMLElement) => void) | null = null;
@@ -397,6 +414,29 @@ export class ResultScreen {
     // シード・お気に入り・Ko-fi
     const utils = el('div', 'rs-utils');
     const seedInfo = this.options?.seedShareInfo;
+    const replay = extras.replay;
+    if (replay && replay.data.durationSec > 1) {
+      const btn = el('button', 'rs-mini', t('🎬 リプレイを見る', '🎬 Watch replay'));
+      btn.type = 'button';
+      btn.dataset.action = 'replay';
+      btn.style.cssText = 'font-weight:bold;border-color:#7fb4ec';
+      this.listen(btn, 'click', () => {
+        if (this.disposed || this.replayScreen) return;
+        this.skipXpAnim?.();
+        this.replayScreen = new ReplayScreen(this.parent, replay.data, {
+          title: replay.title,
+          seed: seedInfo?.seed,
+          verdict: replay.verdict,
+          failed,
+          onClose: () => {
+            this.replayScreen = null;
+            btn.focus();
+            this.openPendingShowcase?.();
+          },
+        });
+      });
+      utils.appendChild(btn);
+    }
     if (seedInfo) {
       const defaultLabel = t(`📋 シード #${seedInfo.seed}`, `📋 Seed #${seedInfo.seed}`);
       const copyBtn = el('button', 'rs-mini', defaultLabel);
@@ -440,6 +480,36 @@ export class ResultScreen {
 
     // リザルト表示 → XP がピロピロと伸びる → 伸び切ってから新規解放の「NEW UNLOCK!」演出
     startXpAnim?.(primary);
+  }
+
+  private buildDailyBox(d: NonNullable<ResultExtras['daily']>): HTMLElement {
+    const { challenge: c, record, streak } = d;
+    const box = el('div', 'rs-daily');
+    box.dataset.role = 'daily';
+    const head = el('div', 'rs-daily-head', t(`📅 日替わり事件 #${c.number}（${c.month}/${c.day}）`, `📅 Daily Incident #${c.number} (${c.month}/${c.day})`));
+    if (streak >= 2) head.append(el('span', undefined, t(`🔥 ${streak}日連続`, `🔥 ${streak}-day streak`)));
+    box.appendChild(head);
+    const r = record.result;
+    if (!r) return box;
+    const marks = el('div', 'rs-daily-marks');
+    marks.append(el('div', undefined, `${c.mode === 'suspect' ? '👮' : '🔫'} ${targetSquares(r)}`), el('div', undefined, `🙋 ${hostageSquares(r)}`));
+    const label = t('📋 結果をコピー', '📋 Copy result');
+    const btn = el('button', 'rs-mini', label);
+    btn.type = 'button';
+    btn.dataset.action = 'share-daily';
+    this.listen(btn, 'click', () => {
+      void copyToClipboard(buildDailyShareText(c, r, isEn(), streak)).then((ok) => {
+        if (!ok || this.disposed) return;
+        btn.textContent = t('✓ コピーしました', '✓ Copied');
+        this.timers.push(window.setTimeout(() => (btn.textContent = label), 2200));
+      });
+    });
+    box.append(marks, btn);
+    // 最初にクリアした回が公式記録。遊び直しの結果と取り違えないように断る
+    if (r.cleared && r.attempt < record.attempts) {
+      box.appendChild(el('div', 'rs-daily-note', t(`公式記録は最初にクリアした ${r.attempt} 回目（RANK ${r.rank}）です`, `Your official result is your first clear: try ${r.attempt} (RANK ${r.rank})`)));
+    }
+    return box;
   }
 
   private buildMemorial(m: FirstClearMemorial): HTMLElement {
@@ -553,6 +623,7 @@ export class ResultScreen {
         if (reward.unlockedItems.length === 0) return;
         // 伸び切ったのを見せてから解放演出へ
         const open = (): void => {
+          if (this.replayScreen) return; // リプレイを閉じたときに開く
           this.openPendingShowcase = null;
           clearTimeout(timer);
           if (this.disposed || this.showcase) return;
@@ -647,6 +718,8 @@ export class ResultScreen {
     this.disposed = true;
     this.showcase?.dispose();
     this.showcase = null;
+    this.replayScreen?.dispose();
+    this.replayScreen = null;
     this.skipXpAnim = null;
     this.openPendingShowcase = null;
     if (this.xpRaf) cancelAnimationFrame(this.xpRaf);

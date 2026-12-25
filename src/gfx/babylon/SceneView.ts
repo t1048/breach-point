@@ -128,7 +128,7 @@ export class SceneView {
 
   render(
     camera: Camera,
-    options: { target: RenderTargetTexture | null; overlay: boolean; exposure: number; targetHeight: number; shadows: boolean },
+    options: { target: RenderTargetTexture | null; overlay: boolean; exposure: number; targetWidth: number; targetHeight: number; shadows: boolean },
   ): void {
     this.sync(camera);
     this.camera.follow(camera);
@@ -139,6 +139,7 @@ export class SceneView {
     this.block.update(this.source, camera, this.lights, set, {
       direct,
       exposure: options.exposure,
+      targetWidth: options.targetWidth,
       targetHeight: options.targetHeight,
     });
     const s = this.scene;
@@ -313,7 +314,7 @@ export class SceneView {
       e.variants[1]?.pull();
     }
     const k = receiveShadow ? 1 : 0;
-    return (e.variants[k] ??= new SurfaceMaterial(this.scene, m, this.block.buffer, receiveShadow, this.textures));
+    return (e.variants[k] ??= new SurfaceMaterial(this.scene, m, this.block, receiveShadow, this.textures));
   }
   private dropMaterial(m: Material): void {
     const e = this.materials.get(m);

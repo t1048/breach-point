@@ -5,6 +5,8 @@ import { Object3D } from './object3d';
 export class Light extends Object3D {
   readonly isLight = true;
   readonly color: Color;
+  /** 屋外の灯り。影が無くても壁を抜けて屋内まで照らさないよう、scene.shelter の中では弱める */
+  outdoor = false;
 
   constructor(
     color: Color | number = 0xffffff,

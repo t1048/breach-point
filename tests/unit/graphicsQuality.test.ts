@@ -39,9 +39,9 @@ describe('画質プリセットの自動判定 (classifyDevice)', () => {
     expect(classifyDevice({ gpu: 'NVIDIA GeForce GTX 1650', cores: 4 })).toBe('medium');
   });
 
-  it('「高」は従来の値、「低」「中」はライト本数・MSAA・解像度上限・ピクセル上限を下げる', () => {
+  it('「低」「中」はライト本数・MSAA・解像度上限・ピクセル上限を下げる', () => {
     const hi = QUALITY_PROFILES.high;
-    expect(hi).toMatchObject({ antialias: true, msaaSamples: 4, maxPixelRatio: 1.5, roomLightSlots: 8, flashlightPool: 4, sunShadowMap: 2048 });
+    expect(hi).toMatchObject({ antialias: true, msaaSamples: 4, maxPixelRatio: 1.5, roomLightSlots: 24, flashlightPool: 4, siegeLights: 2, sunShadowMap: 2048 });
     const med = QUALITY_PROFILES.medium;
     expect(med.antialias).toBe(false);
     expect(med.msaaSamples).toBe(2);

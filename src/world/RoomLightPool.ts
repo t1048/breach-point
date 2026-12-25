@@ -13,8 +13,8 @@ export interface LightSpot {
 }
 
 /**
- * 同時に有効な PointLight の数。前方レンダリングでは全ライトが全フラグメントで評価されるため、
- * 室数ぶん（大型マップで 30 超）置くと GPU 負荷が室数に比例して増える。数は固定（シェーダ再コンパイル回避）。
+ * 同時に有効な PointLight の数の既定値（画質プリセットが上書きする）。
+ * 描画側が画面のマスごとに光源を仕分けるので、遠くの部屋の照明は 1 ピクセルの負荷に響かない。
  */
 export const ROOM_LIGHT_SLOTS = 8;
 const RESELECT_SEC = 0.5;
@@ -156,6 +156,7 @@ export class RoomLightPool {
     s.light.color.setHex(spot.color);
     s.light.distance = spot.distance;
     s.light.decay = spot.decay;
+    s.light.outdoor = spot.outdoor === true;
     s.light.position.set(spot.x, spot.y, spot.z);
     if (s.light.castShadow) s.light.shadow.camera.far = Math.max(1, spot.distance);
   }

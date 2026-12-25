@@ -6,8 +6,10 @@ export interface SeedShareInfo {
   stage: string;
   seed: number;
   mode: GameMode;
-  /** 表示用のモチーフ ID（お気に入り一覧に使う。URL には含めない） */
+  /** 表示用のモチーフ ID（お気に入り一覧に使う） */
   motif?: string;
+  /** 解放前で建物の候補を絞って作ったマップ。シードだけでは再現できないので URL に建物の種類も載せる */
+  limitedPool?: boolean;
 }
 
 /** 現在のシード・ステージ・モードを再現する共有 URL を生成する */
@@ -20,6 +22,7 @@ export function buildSeedShareUrl(info: SeedShareInfo): string {
   params.set('stage', info.stage);
   params.set('seed', String(info.seed));
   if (info.mode === 'suspect') params.set('mode', 'suspect');
+  if (info.limitedPool && info.motif) params.set('motif', info.motif);
   return `${base}?${params.toString()}`;
 }
 
