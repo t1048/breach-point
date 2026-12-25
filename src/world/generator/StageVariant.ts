@@ -108,3 +108,19 @@ export function pickStageVariant(
         : undefined;
   return motif !== undefined ? { generator: v.generator, motif } : { generator: v.generator };
 }
+
+/**
+ * 解放前で候補を絞って作ったマップを、シードと建物の種類から同じように作り直すための候補を返す。
+ * シードだけでは絞り込みの有無が分からず、別の建物になってしまう。
+ * 絞らなくても同じ建物になるとき・どちらでも一致しないときは undefined（絞り込みなし）。
+ */
+export function poolForMotif(
+  stage: StageEntry,
+  seed: number,
+  motif: string | undefined,
+  restricted: readonly MotifId[],
+): readonly MotifId[] | undefined {
+  if (!motif || !restricted.some((m) => m === motif)) return undefined;
+  if (pickStageVariant(stage, seed).motif === motif) return undefined;
+  return pickStageVariant(stage, seed, restricted).motif === motif ? restricted : undefined;
+}

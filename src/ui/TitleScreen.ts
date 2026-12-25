@@ -1,4 +1,6 @@
 import * as GFX from '../gfx';
+import { isTouchOnlyDevice } from '../core/device';
+import { dailyRecord, dailyStreak, todaysChallenge, type DailyChallenge } from '../rules/DailyChallenge';
 import { HumanoidBody } from '../ai/shared/HumanoidBody';
 import type { AudioEngine } from '../core/Audio';
 import type { StageEntry, Vec3 } from '../core/types';
@@ -19,6 +21,7 @@ import { PauseMenu } from './PauseMenu';
 import type { GameMode } from '../modes/gameMode';
 import { disposeObject } from '../core/dispose';
 import {
+  LV1_SMALL_MOTIFS,
   getStageUnlockLevel,
   unlockLevel,
   isStageUnlocked,
@@ -45,7 +48,9 @@ export interface TitleScreenOptions {
   /** モード・広さが決まった。ここからマップ生成が始まる */
   onStart: (mode: GameMode, stageId: string) => void;
   /** お気に入り / 初クリア記念のシードで開始する（共有 URL と同じく解放判定はスキップ） */
-  onStartSeed?: (mode: GameMode, stageId: string, seed: number) => void;
+  onStartSeed?: (mode: GameMode, stageId: string, seed: number, motif?: string) => void;
+  /** 今日の日替わり事件を始める（解放判定はスキップ） */
+  onStartDaily?: (daily: DailyChallenge) => void;
 }
 
 const STYLE_ID = 'title-screen-style';
@@ -86,6 +91,12 @@ const CSS = `
 .tts-start small{font:bold 11px monospace;letter-spacing:.12em;opacity:.7}
 .tts-start:hover{filter:brightness(1.08)}
 .tts-start:disabled{cursor:wait;filter:grayscale(.6) brightness(.8)}
+.tts-daily{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:8px 12px;border-radius:8px;border:1px solid #3c6fa8;background:rgba(40,90,150,.22);min-width:0}
+.tts-daily b{font:bold 14px sans-serif;color:#cfe6ff;white-space:nowrap}
+.tts-daily span{flex:1;min-width:0;font-size:12.5px;color:#b9cde2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tts-daily.pc{border-color:#c98a3a;background:rgba(150,95,30,.28)}
+.tts-daily.pc b{color:#ffe2b0;white-space:normal}
+.tts-daily.pc span{white-space:normal;color:#f0dcc0}
 .tts-ticker{position:absolute;left:0;right:0;bottom:0;height:34px;display:flex;align-items:center;overflow:hidden;background:linear-gradient(90deg,rgba(150,10,18,.92),rgba(110,8,14,.86));border-top:2px solid #ff4b4b;pointer-events:none}
 .tts-ticker-tag{flex:none;position:relative;z-index:1;height:100%;display:flex;align-items:center;padding:0 14px;font:900 13px sans-serif;letter-spacing:.12em;color:#fff;background:#1a0306}
 .tts-ticker-track{white-space:nowrap;font:bold 13px sans-serif;color:#ffe9e9;letter-spacing:.06em;animation:tts-scroll 38s linear infinite;padding-left:100%}
@@ -1168,6 +1179,9 @@ export class TitleScreen {
   private readonly loadingEl = document.createElement('div');
   private readonly loadingText = document.createElement('div');
   private readonly tickerTrack = document.createElement('div');
+  private readonly dailyEl = document.createElement('div');
+  /** マウスとキーボードの無い端末。遊べないので始めさせず、PC で開くよう案内する */
+  private readonly touchOnly = isTouchOnlyDevice();
   private readonly favBtn = document.createElement('button');
   private readonly favEl = document.createElement('div');
   private readonly favCard = document.createElement('div');
@@ -1338,7 +1352,8 @@ export class TitleScreen {
     this.startBtn.type = 'button';
     this.startBtn.className = 'tts-start';
     this.startBtn.addEventListener('click', this.handleStart);
-    panel.append(modeStep, sizeStep, this.startBtn);
+    this.dailyEl.className = 'tts-daily';
+    panel.append(this.dailyEl, modeStep, sizeStep, this.startBtn);
 
     const ticker = document.createElement('div');
     ticker.className = 'tts-ticker';
@@ -1387,6 +1402,7 @@ export class TitleScreen {
       this.renderSizes();
       this.renderStartLabel();
       this.renderFavButton();
+      this.renderDaily();
       if (this.favoritesOpen) this.renderFavorites();
       for (const f of this.staticTexts) if (f !== renderTexts) f();
     };
@@ -1407,6 +1423,7 @@ export class TitleScreen {
     this.unsubFav = subscribeFavorites(() => {
       if (this.disposed) return;
       this.renderFavButton();
+      this.renderDaily();
       if (this.favoritesOpen) this.renderFavorites();
     });
 
@@ -1427,6 +1444,7 @@ export class TitleScreen {
         this.ensureValidStageSelection();
         this.renderSizes();
         this.renderStartLabel();
+        this.renderDaily();
         if (this.favoritesOpen) this.renderFavorites();
       },
       (err: unknown) => {
@@ -1543,8 +1561,77 @@ export class TitleScreen {
     }
   }
 
+  private renderDaily(): void {
+    const box = this.dailyEl;
+    box.innerHTML = '';
+    box.classList.toggle('pc', this.touchOnly);
+    const name = document.createElement('b');
+    const info = document.createElement('span');
+    box.append(name, info);
+    if (this.touchOnly) {
+      box.dataset.role = 'pc-required';
+      name.textContent = t('🖥 PC でお楽しみください', '🖥 Please play on a PC');
+      info.textContent = t('マウスとキーボードが必要です。下のボタンで URL を PC に送れます。', 'A mouse and keyboard are required. Use the button below to send the link to your PC.');
+      return;
+    }
+    const start = this.opts.onStartDaily;
+    if (!start) {
+      box.style.display = 'none';
+      return;
+    }
+    const c = todaysChallenge();
+    const rec = dailyRecord(c.number);
+    const st = this.stages.find((s) => s.id === c.stage);
+    const size = st?.size ? tStageSize(st.id, st.size) : '';
+    const mode = c.mode === 'suspect' ? t('容疑者モード', 'Suspect mode') : t('SWAT モード', 'SWAT mode');
+    const streak = dailyStreak();
+    name.textContent = t(`📅 日替わり事件 #${c.number}`, `📅 Daily Incident #${c.number}`);
+    const parts = [
+      size ? t(`${mode}・マップ${size}`, `${mode} · ${size} map`) : mode,
+      rec.result?.cleared
+        ? t(`✅ RANK ${rec.result.rank}（${rec.result.attempt}回目）`, `✅ RANK ${rec.result.rank} (try ${rec.result.attempt})`)
+        : rec.attempts > 0
+          ? t(`挑戦 ${rec.attempts} 回・未クリア`, `${rec.attempts} tries, not cleared`)
+          : t('全員が同じ現場。解放レベルに関係なく遊べます', 'Everyone gets the same scene. No unlock needed'),
+      ...(streak >= 2 ? [t(`🔥 ${streak}日連続`, `🔥 ${streak}-day streak`)] : []),
+    ];
+    info.textContent = parts.join('　');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tts-btn';
+    btn.dataset.action = 'daily';
+    btn.textContent = rec.result?.cleared ? t('↻ もう一度', '↻ Play again') : t('▶ 挑戦する', '▶ Take it on');
+    btn.addEventListener('click', () => {
+      if (this.disposed || this.loading) return;
+      // 日付が変わっていたら新しい事件で始める
+      this.beginLoading(() => start(todaysChallenge()));
+    });
+    box.appendChild(btn);
+  }
+
+  /** タッチだけの端末: いまの URL（共有されたシードなど）を PC へ送る */
+  private async sendToPc(): Promise<void> {
+    const url = window.location.href;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: 'BREACH POINT', url });
+        return;
+      }
+    } catch {
+      return; // 共有をやめた
+    }
+    if ((await copyToClipboard(url)) && !this.disposed) this.startBtn.firstElementChild!.textContent = t('✓ コピーしました', '✓ Copied');
+  }
+
   private renderStartLabel(): void {
     this.startBtn.innerHTML = '';
+    if (this.touchOnly) {
+      const label = document.createElement('span');
+      label.textContent = t('🔗 URL を PC に送る', '🔗 Send link to my PC');
+      this.startBtn.appendChild(label);
+      this.startBtn.disabled = false;
+      return;
+    }
     const main = document.createElement('span');
     main.textContent = this.mode === 'suspect' ? t('籠城開始', 'HOLD OUT') : t('出動', 'DEPLOY');
     const hint = document.createElement('small');
@@ -1600,6 +1687,10 @@ export class TitleScreen {
   }
 
   private readonly handleStart = (): void => {
+    if (this.touchOnly) {
+      void this.sendToPc();
+      return;
+    }
     if (this.disposed || this.loading || !this.stageId) return;
     if (this.mode === 'suspect' && !isSuspectModeUnlocked()) return;
     if (!isStageUnlocked(this.mode, this.stageId)) return;
@@ -1645,9 +1736,9 @@ export class TitleScreen {
   private playSeed(entry: SeedFavorite): void {
     if (this.disposed || this.loading) return;
     const onStartSeed = this.opts.onStartSeed;
-    if (!onStartSeed) return;
+    if (!onStartSeed || this.touchOnly) return;
     this.closeFavorites();
-    this.beginLoading(() => onStartSeed(entry.mode, entry.stage, entry.seed));
+    this.beginLoading(() => onStartSeed(entry.mode, entry.stage, entry.seed, entry.motif));
   }
 
   private renderFavorites(): void {
@@ -1755,7 +1846,7 @@ export class TitleScreen {
 
     const acts = document.createElement('div');
     acts.className = 'tts-fav-acts';
-    if (this.opts.onStartSeed) {
+    if (this.opts.onStartSeed && !this.touchOnly) {
       const play = document.createElement('button');
       play.type = 'button';
       play.className = 'play';
@@ -1770,7 +1861,7 @@ export class TitleScreen {
     copy.textContent = '📋';
     copy.title = t('シードURLをコピー', 'Copy seed URL');
     copy.addEventListener('click', () => {
-      void copyToClipboard(buildSeedShareUrl(entry)).then((ok) => {
+      void copyToClipboard(buildSeedShareUrl({ ...entry, limitedPool: LV1_SMALL_MOTIFS.some((m) => m === entry.motif) })).then((ok) => {
         if (!ok || this.disposed) return;
         copy.textContent = '✓';
         if (this.copyTimer) clearTimeout(this.copyTimer);

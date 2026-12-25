@@ -3344,3 +3344,5 @@ export const DataLoader = {
     return { player, doors, map, weapons, aiProfiles, roe, perception, squad, suspectAlert, swatAimSettle, siege };
   },
 };
+
+export { poolForMotif } from '../world/generator/StageVariant';

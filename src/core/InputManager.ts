@@ -128,7 +128,8 @@ export class InputManager {
   }
 
   requestPointerLock(): void {
-    void this.element.requestPointerLock();
+    // 拒まれることがある（Esc で外した直後など）。その場合はクリック待ちのまま
+    void Promise.resolve(this.element.requestPointerLock()).catch(() => undefined);
   }
 
   /** アクションが押されている間 true */

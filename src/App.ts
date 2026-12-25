@@ -44,6 +44,8 @@ import { ResultScreen, ScoreHud } from './ui/ResultScreen';
 import { RoE } from './rules/RoE';
 import { Mission } from './rules/Mission';
 import { aiFatigueEffects, fatigueTier, playerFatigueEffects } from './rules/siegeFatigue';
+import { atmosphereOf, isNightRaid } from './world/NightRaid';
+import { MuzzleLights } from './world/MuzzleLights';
 import { WorldBuilder, type Collider } from './world/WorldBuilder';
 import { DOOR_KICK_DURATION_SEC, DoorSystem } from './world/Door';
 import { WindowBarricadeGroup } from './world/WindowBarricadeGroup';
@@ -70,6 +72,8 @@ import {
   recordMissionResult,
 } from './rules/Progression';
 import { computeSuspectScore } from './rules/SuspectScore';
+import { dailyStreak, recordDailyResult, recordDailyStart, type DailyChallenge, type DailyOutcome } from './rules/DailyChallenge';
+import { ReplayRecorder, ReplayState, type ReplayPose } from './rules/ReplayRecorder';
 import { recordFirstClear } from './rules/SeedFavorites';
 import { PowerGrid, type PowerChange } from './rules/Power';
 import { BreakerControl, BreakerPanelMesh, findPanelPlacement } from './world/BreakerPanel';
@@ -81,7 +85,7 @@ import type { NegotiationPowerCtl } from './modes/PreAssaultNegotiation';
 import { PauseMenu } from './ui/PauseMenu';
 import type { SeedShareInfo } from './ui/shareLinks';
 import { getQualityProfile, getSettings, subscribeSettings } from './core/Settings';
-import { t, tRoomName } from './core/i18n';
+import { t, tMotifLabel, tRoomName, tStageName } from './core/i18n';
 import { type GameMode } from './modes/gameMode';
 import {
   SuspectMission,
@@ -98,6 +102,8 @@ import { allyWorkRateForPolicy, suspectLoadout, type SuspectLoadout } from './mo
 type AppPhase = 'briefing' | 'negotiation' | 'playing' | 'paused' | 'ended';
 
 const EMPTY_COVERAGE: readonly Cell[] = [];
+/** マウスの固定を拒まれてから、やり直すまでの時間（Chrome は Esc の後しばらく受け付けない） */
+const LOCK_RETRY_MS = 1400;
 /** ミニマップの敵赤点: 最後に確認してから濃いまま残す秒数 */
 const ENEMY_DOT_HOLD_SEC = 2.5;
 /** ミニマップの敵赤点: 保持後にフェードアウトする秒数 */
@@ -129,6 +135,7 @@ export class App {
   private readonly input: InputManager;
   private readonly loop: GameLoop;
   private readonly world: WorldBuilder;
+  private readonly muzzleLights: MuzzleLights;
   private readonly bus: GameEventBus = createGameEventBus();
   private readonly audio: AudioEngine;
   private readonly audioBridge: AudioBridge;
@@ -207,6 +214,12 @@ export class App {
   private siegeFatigue: number;
   private negotiationInfo: NegotiationAlertInfo = { tension: 0, trust: 0, ultimatums: 0, broken: false };
   private readonly mapId: string;
+  private readonly daily: DailyChallenge | null;
+  /** プレイ中の経過秒。ポーズ中・クリック待ちの間は進まない */
+  private simTime = 0;
+  private readonly replay: ReplayRecorder;
+  private replayTitle = '';
+  private lockRetry = 0;
   private seedShareInfo: SeedShareInfo | undefined;
   private readonly initialHostageCount: number;
   private phase: AppPhase = 'briefing';
@@ -278,7 +291,10 @@ export class App {
     onBackToTitle: () => void,
     /** 突入口（SWAT モードはブリーフィングで選ぶ。未指定はメイン玄関） */
     entry: { id?: string | null; onSelect?: (id: string) => void } = {},
+    /** daily = 日替わり事件として遊ぶ。limitedPool = 解放前で建物の候補を絞って作ったマップ */
+    run: { daily?: DailyChallenge; limitedPool?: boolean } = {},
   ) {
+    this.daily = run.daily ?? null;
     this.mode = mode;
     this.siegeCfg = siegeCfg;
     this.playerMedkitHeal = playerCfg.medkit.heal;
@@ -322,19 +338,21 @@ export class App {
     this.renderer.shadowsEnabled = initialSettings.shadowsEnabled;
 
     this.camera = new GFX.PerspectiveCamera(initialSettings.fov, window.innerWidth / window.innerHeight, 0.1, 160);
-    // モチーフがあれば空・霧・露出を施設ごとに変える。未設定は従来の夕暮れ。
+    // 空・霧・露出は施設と時間帯（夕暮れ / 夜）で変わる
     const motif = map.motif ? motifById(map.motif) : null;
     const visual = motif?.id === 'residence' ? null : motif;
-    const atm = visual?.atmosphere;
-    this.scene.background = new GFX.Color(atm?.background ?? 0x3a4656);
-    this.baseFogColor = new GFX.Color(atm?.fog ?? 0x3a4656);
-    this.scene.fog = new GFX.Fog(this.baseFogColor.clone(), atm?.fogNear ?? 30, atm?.fogFar ?? 100);
-    this.renderer.toneMappingExposure = atm?.exposure ?? 1.15;
+    const atm = atmosphereOf(map);
+    this.scene.background = new GFX.Color(atm.background);
+    this.baseFogColor = new GFX.Color(atm.fog);
+    this.scene.fog = new GFX.Fog(this.baseFogColor.clone(), atm.fogNear, atm.fogFar);
+    this.renderer.toneMappingExposure = atm.exposure;
     this.textures = acquireSharedTextures(() => new TextureLibrary());
     this.textures.bindPalette(visual ? visual.palette : null);
     this.world = new WorldBuilder(map, this.textures, quality);
     this.world.addSiegePerimeter();
     this.scene.add(this.world.root);
+    this.scene.shelter = this.world.shelter;
+    this.muzzleLights = new MuzzleLights(this.scene, this.bus, quality.muzzleLights);
     this.scene.environment = this.environment;
     this.scene.environmentIntensity = 0.35;
     this.postfx = new PostFX(this.renderer, this.scene, this.camera, quality.msaaSamples);
@@ -468,6 +486,8 @@ export class App {
     });
     if (suspect) this.suspectEntities!.attachDarkness(this.flashlights);
     else this.swatEntities!.attachDarkness(this.flashlights);
+    // 電源の変化は、このあとの組み立て中（最初から停電の状況）にも届くので先に用意する
+    this.replay = new ReplayRecorder(map, this.bus, () => this.replayPoses());
     this.power.onChange((c) => this.onPowerChange(c));
     if (!suspect) {
       const swatEntities = this.swatEntities!;
@@ -1036,9 +1056,14 @@ export class App {
 
     const seedShareInfo: SeedShareInfo | undefined =
       map.seed !== undefined
-        ? { stage: map.id, seed: map.seed, mode, motif: map.motif }
+        ? { stage: map.id, seed: map.seed, mode, motif: map.motif, limitedPool: run.limitedPool }
         : undefined;
     this.seedShareInfo = seedShareInfo;
+    this.replayTitle = map.motif ? tMotifLabel(map.motif, motif?.label ?? map.name) : tStageName(map.id, map.name);
+    const tags = [
+      ...(this.daily ? [t(`📅 日替わり事件 #${this.daily.number}`, `📅 Daily Incident #${this.daily.number}`)] : []),
+      ...(isNightRaid(map) ? [t('🌙 夜間', '🌙 Night')] : []),
+    ];
 
     this.pauseMenu = new PauseMenu(document.body, {
       onResume: () => this.resumeGame(),
@@ -1056,7 +1081,9 @@ export class App {
     this.makeBriefing = () =>
       new BriefingScreen(document.body, map, {
         onStart: () => this.openNegotiation(),
-        onRegenerate,
+        // 日替わり事件はマップが決まっているので、間取りの作り直しは出さない
+        onRegenerate: this.daily ? undefined : onRegenerate,
+        tags,
         mode,
         onBackToTitle,
         onOpenSettings: () => this.pauseMenu.open('settings'),
@@ -1147,6 +1174,11 @@ export class App {
     this.world.lights.snap(this.camera.position);
     this.loop = new GameLoop(
       (dt, raw) => {
+        // マウスが固定されるまでは時間を進めない（操作できないまま撃たれるのを防ぐ）
+        if (this.phase === 'playing' && !this.input.isPointerLocked) {
+          this.idleUntilLocked();
+          return;
+        }
         this.resolution.sample(raw, this.phase === 'playing');
         this.update(dt);
       },
@@ -1305,13 +1337,34 @@ export class App {
     this.flashlights.adapted = !this.power.utility;
     if (this.mode === 'swat') this.beginSwatMission();
     this.refreshPowerChip();
+    if (this.daily) recordDailyStart(this.daily.number);
+    this.lockPointer();
+  }
+
+  /**
+   * マウスを固定する。Esc で外した直後はブラウザに拒まれるので、少し待って 1 回だけやり直す。
+   * それでもだめなら画面のクリックを待つ（その間は時間を止める）。
+   */
+  private lockPointer(retry = true): void {
+    window.clearTimeout(this.lockRetry);
+    const failed = (): void => {
+      if (!retry) return;
+      this.lockRetry = window.setTimeout(() => {
+        if (this.phase === 'playing' && !this.input.isPointerLocked) this.lockPointer(false);
+      }, LOCK_RETRY_MS);
+    };
     try {
-      void Promise.resolve(this.renderer.domElement.requestPointerLock()).catch(() => {
-        // ポインタロックが拒否された場合は通常の画面クリック待機にフォールバック
-      });
+      void Promise.resolve(this.renderer.domElement.requestPointerLock()).catch(failed);
     } catch {
-      // ポインタロックが拒否された場合は通常の画面クリック待機にフォールバック
+      failed();
     }
+  }
+
+  private idleUntilLocked(): void {
+    this.hud.syncPointerPrompt();
+    this.input.consumeWheel();
+    this.input.consumeMouseDelta();
+    this.input.endFrame();
   }
 
   private pauseGame(): void {
@@ -1338,13 +1391,7 @@ export class App {
     this.wasLockedDuringPlay = false;
     this.input.allowAutoPointerLock = true;
     this.hud.setPaused(false);
-    try {
-      void Promise.resolve(this.renderer.domElement.requestPointerLock()).catch(() => {
-        // fallback to click-to-lock
-      });
-    } catch {
-      // fallback to click-to-lock
-    }
+    this.lockPointer();
   }
 
   private onGlobalKeyDown = (e: KeyboardEvent): void => {
@@ -1381,6 +1428,7 @@ export class App {
   private endMission(failed = false, report?: ResultReport): void {
     if (this.phase === 'ended') return;
     this.phase = 'ended';
+    this.replay.stop();
     this.invalidateStaticFrame();
     this.input.allowAutoPointerLock = false;
     this.pauseMenu.hide();
@@ -1445,7 +1493,87 @@ export class App {
       isFirstClear && this.seedShareInfo
         ? recordFirstClear(this.seedShareInfo, { rank: String(rankForXp), score: scoreForXp })
         : null;
-    this.resultScreen.show(failed, finalReport, reward, memorial);
+    const verdict = finalReport?.rankText ?? (failed ? 'FAILED' : `RANK ${rankForXp}`);
+    this.resultScreen.show(failed, finalReport, reward, memorial, {
+      replay: { data: this.replay, title: this.replayTitle, verdict },
+      daily: this.daily
+        ? {
+            challenge: this.daily,
+            record: recordDailyResult(this.daily.number, this.dailyOutcome(!failed, rankForXp, scoreForXp)),
+            streak: dailyStreak(),
+          }
+        : undefined,
+    });
+  }
+
+  private dailyOutcome(cleared: boolean, rank: string, score: number): DailyOutcome {
+    const people = this.swatEntities?.civilians.values() ?? this.suspectEntities?.hostages.values() ?? [];
+    let hostagesSafe = 0;
+    let hostagesLost = 0;
+    for (const c of people) {
+      if (c.alive) hostagesSafe++;
+      else hostagesLost++;
+    }
+    let captured = 0;
+    let neutralized = this.swatTeam?.kills ?? 0;
+    let remaining = this.swatTeam ? this.swatTeam.total - neutralized : 0;
+    for (const s of this.swatEntities?.suspects.values() ?? []) {
+      if (!s.alive) neutralized++;
+      else if (s.state === SuspectState.ARRESTED || s.state === SuspectState.SURRENDER) captured++;
+      else remaining++;
+    }
+    return { cleared, rank, score, timeSec: this.simTime, captured, neutralized, remaining, hostagesSafe, hostagesLost };
+  }
+
+  /** リプレイ用: 全員の位置と状態 */
+  private replayPoses(): ReplayPose[] {
+    const suspect = this.mode === 'suspect';
+    const p = this.player.position;
+    const out: ReplayPose[] = [
+      {
+        id: 'player',
+        side: suspect ? 'suspect' : 'swat',
+        label: t('あなた', 'You'),
+        isPlayer: true,
+        x: p.x,
+        y: p.y,
+        z: p.z,
+        yawRad: this.player.yawRad,
+        state: this.player.alive ? ReplayState.Active : ReplayState.Down,
+      },
+    ];
+    const add = (id: string, side: ReplayPose['side'], label: string, body: { px: number; footY: number; pz: number; yawRad: number }, state: ReplayState): void => {
+      out.push({ id, side, label, x: body.px, y: body.footY, z: body.pz, yawRad: body.yawRad, state });
+    };
+    for (const a of this.squad?.allies ?? []) add(a.id, 'swat', a.name, a.body, a.down ? ReplayState.Down : ReplayState.Active);
+    for (const h of this.swatTeam?.hunters ?? []) add(h.id, 'swat', h.callsign, h.body, h.alive ? ReplayState.Active : ReplayState.Down);
+    let n = 0;
+    for (const s of this.swatEntities?.suspects.values() ?? this.suspectEntities?.accomplices.values() ?? []) {
+      n++;
+      const state = !s.alive
+        ? ReplayState.Down
+        : s.state === SuspectState.ARRESTED
+          ? ReplayState.Secured
+          : s.state === SuspectState.SURRENDER
+            ? ReplayState.Yielded
+            : ReplayState.Active;
+      add(s.id, 'suspect', suspect ? t(`仲間 ${n}`, `Accomplice ${n}`) : t(`容疑者 ${n}`, `Suspect ${n}`), s.body, state);
+    }
+    n = 0;
+    for (const c of this.swatEntities?.civilians.values() ?? this.suspectEntities?.hostages.values() ?? []) {
+      n++;
+      const state = !c.alive
+        ? ReplayState.Down
+        : c.evacuated
+          ? ReplayState.Gone
+          : c.state === CivilianState.SECURED
+            ? ReplayState.Secured
+            : c.state === CivilianState.COMPLY
+              ? ReplayState.Yielded
+              : ReplayState.Active;
+      add(c.id, 'civilian', t(`人質 ${n}`, `Hostage ${n}`), c.body, state);
+    }
+    return out;
   }
 
   private update(dt: number): void {
@@ -1462,6 +1590,7 @@ export class App {
       return;
     }
     this.swatTickCount++;
+    this.simTime += dt;
     this.roe?.update(dt);
     if (this.standoff.holding) this.standoff.checkEntry(this.assaultPositions());
     this.updatePowerPromise(dt);
@@ -1473,6 +1602,7 @@ export class App {
     this.interaction.update(dt);
     this.doors.update(dt);
     this.world.update(dt, this.camera.position);
+    this.muzzleLights.update(dt);
     this.optiwand?.update(dt); // フラッシュバンより先（構え切替・射撃抑止の優先順を保つ）
     this.flashbang.update(dt);
     this.tearGas.update(dt);
@@ -1529,6 +1659,7 @@ export class App {
       this.pendingReply = '';
     }
     this.minimap.update(dt);
+    this.replay.update(dt);
     this.mission?.update(dt);
     this.suspectMission?.update(dt);
     if (this.squadTour) {
@@ -1691,7 +1822,7 @@ export class App {
           return;
         }
         // SWAT モード: 漏れた部屋を偵察済みにし、そこにいる犯人をミニマップに出す
-        const now = performance.now() / 1000;
+        const now = this.simTime;
         for (const id of roomIds) {
           this.scoutIntel?.markScouted(id, 'player');
           const room = this.rooms.find((r) => r.id === id);
@@ -1742,7 +1873,7 @@ export class App {
       },
       revealHostageRooms: (roomIds) => {
         if (suspect) return;
-        const now = performance.now() / 1000;
+        const now = this.simTime;
         for (const id of roomIds) {
           this.scoutIntel?.markScouted(id, 'player');
           const room = this.rooms.find((r) => r.id === id);
@@ -1841,6 +1972,7 @@ export class App {
   /** 電源が切り替わった: 照明・環境光・配電盤のランプ・HUD を合わせ、プレイ中なら字幕で知らせる */
   private onPowerChange(c: PowerChange): void {
     const playing = this.phase === 'playing';
+    this.replay.power(c.on);
     this.world.setPower(c.on, !playing);
     this.scene.environmentIntensity = c.on ? 0.35 : 0.008;
     if (this.scene.fog instanceof GFX.Fog) {
@@ -2269,7 +2401,7 @@ export class App {
     z: number,
     kind: 'threat' | 'civilian' | 'unarmed' = 'threat',
   ): void {
-    const now = performance.now() / 1000;
+    const now = this.simTime;
     const rec = this.enemySightings.get(id);
     if (rec) {
       rec.x = x;
@@ -2367,7 +2499,7 @@ export class App {
         this.recordEnemySighting(c.id, c.body.px, c.body.footY, c.body.pz, 'civilian');
       }
     }
-    const now = performance.now() / 1000;
+    const now = this.simTime;
     const out: { x: number; y: number; z: number; alpha: number; kind: 'threat' | 'civilian' | 'unarmed' }[] = [];
     for (const [id, rec] of this.enemySightings) {
       const age = now - rec.t;
@@ -2437,6 +2569,9 @@ export class App {
     delete (window as unknown as { __cqbStep?: unknown }).__cqbStep;
     delete (window as unknown as { __cqbApp?: unknown }).__cqbApp;
     this.loop.destroy();
+    window.clearTimeout(this.lockRetry);
+    this.replay.dispose();
+    this.muzzleLights.dispose();
     this.nightVision?.dispose();
     this.flashlights.dispose();
     this.breaker?.dispose();

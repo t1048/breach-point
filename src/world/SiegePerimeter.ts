@@ -23,6 +23,8 @@ interface Strobe {
   blueGlow: GFX.SpriteMaterial;
   phase: number;
   rate: number;
+  /** 周りを赤青に照らす光（画質「低」では作らない） */
+  light: GFX.PointLight | null;
 }
 
 /** 敷地の辺。n は外向き法線、t は辺に沿う向き。 */
@@ -43,6 +45,8 @@ const GROUND_REACH = 80;
 const BARRIER_OFFSET = 0.55;
 const RED = 0xff2020;
 const BLUE = 0x2a5cff;
+/** 回転灯 1 台ぶんの明るさ */
+const STROBE_INTENSITY = 7;
 const LENS_OFF = 0x1a1416;
 
 function sidesOf(map: MapData): Side[] {
@@ -102,7 +106,7 @@ export class SiegePerimeter {
   private heliBase: GFX.Vector3 | null = null;
   private rotor: GFX.Group | null = null;
 
-  constructor(map: MapData, mat: MatFn, opts: { urban: boolean }) {
+  constructor(map: MapData, mat: MatFn, private readonly opts: { urban: boolean; lights: 0 | 1 | 2; night: boolean }) {
     this.root.name = 'siege-perimeter';
     const rng = new Rng(((map.seed ?? 1) ^ 0x51e6e) >>> 0);
     const sides = sidesOf(map);
@@ -117,6 +121,7 @@ export class SiegePerimeter {
 
     this.buildGround(map, mat, opts.urban);
     if (opts.urban) for (const s of sides) this.buildBlock(s, mat, rng);
+    if (opts.urban && opts.lights >= 2) for (const s of sides) this.buildStreetLamps(s, mat);
     for (const s of sides) this.buildBarrier(s, mat);
 
     // 待機エリアの車両（EntryStaging が当たり付きで置いた装甲車・パトカー）。隊員はこの裏に並ぶ
@@ -134,7 +139,7 @@ export class SiegePerimeter {
       }
     }
 
-    // 突入口の外壁に赤青の照り返し（ライト 1 灯だけ。影なし）
+    // 突入口の外壁に赤青の照り返し（影なし）。車両ごとの回転灯があるときも、壁面を拾う 1 灯として残す
     const active = map.entryPoints?.find((e) => e.id === map.activeEntryId) ?? map.entryPoints?.[0];
     const front = map.entryPoints?.find((e) => e.method === 'ground');
     const sp = front?.spawn ?? map.playerSpawn;
@@ -149,6 +154,7 @@ export class SiegePerimeter {
       skip: (o) => Boolean(o.userData.dynamicStrobe) || Boolean(o.userData.dynamicHeli) || (o as GFX.Light).isLight || (o as GFX.Sprite).isSprite,
     });
     this.root.traverse((obj) => {
+      if ((obj as GFX.Light).isLight) (obj as GFX.Light).outdoor = true;
       if (obj === this.root || (obj as GFX.Light).isLight || obj.userData.dynamicHeli) return;
       obj.updateMatrix();
       obj.matrixAutoUpdate = false;
@@ -323,6 +329,31 @@ export class SiegePerimeter {
     }
   }
 
+  /** 街灯: 歩道の縁に立ち、夜だけ点く。敷地の外なので当たりは無い */
+  private buildStreetLamps(side: Side, mat: MatFn): void {
+    const pole = mat('metal', 0x3a3f46);
+    const lens = new GFX.MeshBasicMaterial({ color: this.opts.night ? 0xffd9a0 : 0x8a8f96 });
+    const n = side.span > 14 ? 3 : 2;
+    for (let i = 0; i < n; i++) {
+      const along = ((i + 0.5) / n - 0.5) * side.span * 2;
+      const base = place(side, SIDEWALK - 0.4, along);
+      const head = place(side, SIDEWALK - 1.6, along);
+      const meshes = [
+        box(this.root, pole, 0.12, 5.6, 0.12, base.x, 2.8, base.z),
+        box(this.root, pole, side.nx !== 0 ? 1.4 : 0.08, 0.08, side.nx !== 0 ? 0.08 : 1.4, (base.x + head.x) / 2, 5.6, (base.z + head.z) / 2),
+        box(this.root, lens, 0.42, 0.08, 0.42, head.x, 5.52, head.z),
+      ];
+      for (const m of meshes) {
+        m.castShadow = false;
+        m.userData.noShadow = true;
+      }
+      if (!this.opts.night) continue;
+      const lamp = new GFX.PointLight(0xffc98a, 9, 13, 1.5);
+      lamp.position.set(head.x, 5.3, head.z);
+      this.root.add(lamp);
+    }
+  }
+
   // ---------- 車両 ----------
 
   private addLightBar(parent: GFX.Object3D, x: number, y: number, z: number, width: number, rng: Rng): void {
@@ -343,7 +374,13 @@ export class SiegePerimeter {
       s.scale.setScalar(1.6);
       parent.add(s);
     }
-    this.strobes.push({ red, blue, redGlow, blueGlow, phase: rng.range(0, 10), rate: rng.range(5.5, 7.5) });
+    let light: GFX.PointLight | null = null;
+    if (this.opts.lights >= 1) {
+      light = new GFX.PointLight(RED, 0, 15, 1.6);
+      light.position.set(x, y + 0.7, z);
+      parent.add(light);
+    }
+    this.strobes.push({ light, red, blue, redGlow, blueGlow, phase: rng.range(0, 10), rate: rng.range(5.5, 7.5) });
   }
 
   private wheel(parent: GFX.Object3D, x: number, z: number, r: number, w: number, mat: MatFn): void {
@@ -393,6 +430,12 @@ export class SiegePerimeter {
     }
     for (const x of [-1.45, 1.45]) for (const z of [-0.86, 0.86]) this.wheel(g, x, z, 0.36, 0.26, mat);
     this.addLightBar(g, -0.3, 1.58, 0, 1.3, rng);
+    if (this.opts.night && this.opts.lights >= 2) {
+      const beam = new GFX.SpotLight(0xfff1d6, 14, 18, 0.5, 0.7, 1.5);
+      beam.position.set(2.4, 0.72, 0);
+      beam.target.position.set(10, 0.2, 0);
+      g.add(beam, beam.target);
+    }
     // 開いたままの運転席ドア（現場に急行した直後の雰囲気）
     if (rng.chance(0.5)) {
       const door = box(g, black, 1.05, 0.95, 0.06, 0, 0.0, 0);
@@ -521,6 +564,10 @@ export class SiegePerimeter {
       s.blue.color.setHex(blueOn ? BLUE : LENS_OFF);
       s.redGlow.opacity = redOn ? 0.95 : 0;
       s.blueGlow.opacity = blueOn ? 0.95 : 0;
+      if (s.light) {
+        s.light.intensity = redOn || blueOn ? STROBE_INTENSITY : 0;
+        s.light.color.setHex(redOn ? RED : BLUE);
+      }
       if (redOn) redSum++;
       if (blueOn) blueSum++;
     }

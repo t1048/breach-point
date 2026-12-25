@@ -86,12 +86,12 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
       ? `${exteriorCount}箇所のタラップ・ハッチから突入ルートを見極め`
       : '前方タラップの単一突入口から機内へ踏み込み';
     if (variant === 0) {
-      return `駐機場でのハイジャック立てこもりから6時間が経過した大統領専用機（${deckSummary}）。双方の消耗が深まる終盤局面、${entryClause}、狭い機内通路と${hasExecOffice ? '大統領執務室' : '各区画'}を順にクリアリングして搭乗者を救出せよ。`;
+      return `駐機場でのハイジャック立てこもりから約1時間が経過した大統領専用機（${deckSummary}）。駐機場の封鎖は完了した。${entryClause}、狭い機内通路と${hasExecOffice ? '大統領執務室' : '各区画'}を順にクリアリングして搭乗者を救出せよ。`;
     }
     const upperClause = hasUpperDeck && hasCockpit ? '上部デッキの操縦室' : '前方の指揮区画';
     const lowerClause = hasLowerDeck && hasCargoHold ? 'や下部デッキの貨物室' : hasLowerDeck ? 'や下部デッキ' : '';
     const hostageClause = hasPressHostage ? '報道席の人質をはじめとする' : '';
-    return `包囲網の中で6時間目の膠着を迎えた大統領専用機（${deckSummary}）。${upperClause}${lowerClause}にも警戒しつつ、${hostageClause}機内の人質を全員確保せよ。`;
+    return `通報から約1時間、駐機場ごと包囲された大統領専用機（${deckSummary}）。${upperClause}${lowerClause}にも警戒しつつ、${hostageClause}機内の人質を全員確保せよ。`;
   }
 
   if (map.motif === 'supermarket') {
@@ -102,10 +102,10 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
     const backZones = joinZones([hasRoom(/搬入ドック/) && '搬入ドック', hasCold && '冷蔵室', hasOffice && '店長事務所', hasRoom(/在庫/) && '在庫バックヤード']);
     const laneClause = lanes > 0 ? `${lanes}列のレジ` : 'レジ帯';
     if (variant === 0) {
-      return `深夜のスーパーマーケットで立てこもりが始まってから6時間が経過した。駐車場側と裏口の包囲は完了し、双方とも消耗している。正面からは${laneClause}前の開けた射線、裏手の搬入口からは${backZones}を抜ける静かな接近になる。${exteriorCount}方向の突入路を見極め、陳列棚の通路を一本ずつ制圧せよ。`;
+      return `深夜のスーパーマーケットで立てこもりが始まってから約1時間が経過した。駐車場側と裏口の包囲は完了し、まもなく電話交渉に入る。正面からは${laneClause}前の開けた射線、裏手の搬入口からは${backZones}を抜ける静かな接近になる。${exteriorCount}方向の突入路を見極め、陳列棚の通路を一本ずつ制圧せよ。`;
     }
     const freezerClause = freezers > 0 ? '横断通路の冷凍ケースと' : '';
-    return `長時間の籠城が終盤を迎えたスーパーマーケット事案。背の高い陳列棚が平行に並ぶ売場では${freezerClause}棚の列端が死角になる。正面の風除室か裏手の搬入ドックから踏み込み、売場から${backZones}まで確実にクリアリングせよ。`;
+    return `通報から約1時間、包囲が完了したスーパーマーケット事案。背の高い陳列棚が平行に並ぶ売場では${freezerClause}棚の列端が死角になる。正面の風除室か裏手の搬入ドックから踏み込み、売場から${backZones}まで確実にクリアリングせよ。`;
   }
 
   if (map.motif === 'cargo_ship') {
@@ -114,10 +114,10 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
     const bridgeZones = joinZones([hasRoom(/操舵室/) && '操舵室', hasRoom(/海図室/) && '海図室', hasRoom(/通信室/) && '通信室']);
     const cargoClause = containers > 0 ? `コンテナ${containers}基が並ぶ貨物甲板` : '貨物甲板';
     if (variant === 0) {
-      return `岸壁に係留された貨物船で立てこもりが始まってから6時間が経過した。岸壁の封鎖は完了し、船内の乗組員も容疑者も疲弊している。タラップから${cargoClause}へ上がり、甲板階の水密扉か両舷の外階段から居住区の側廊へ回り込んで挟撃せよ。最上層の${bridgeZones}まで3層の船内を順にクリアリングすること。`;
+      return `岸壁に係留された貨物船で立てこもりが始まってから約1時間が経過した。岸壁の封鎖は完了し、まもなく電話交渉に入る。タラップから${cargoClause}へ上がり、甲板階の水密扉か両舷の外階段から居住区の側廊へ回り込んで挟撃せよ。最上層の${bridgeZones}まで3層の船内を順にクリアリングすること。`;
     }
     const cabinClause = cabins > 0 ? `${cabins}室の船室が並ぶ` : '';
-    return `長時間の籠城が終盤を迎えた貨物船事案。${cabinClause}居住区の中央通路は狭く、水密扉の向こうは死角が多い。両舷の側廊から同時に踏み込み、船内階段を上がって${bridgeZones}を制圧し、乗組員を全員確保せよ。`;
+    return `通報から約1時間、包囲が完了した貨物船事案。${cabinClause}居住区の中央通路は狭く、水密扉の向こうは死角が多い。両舷の側廊から同時に踏み込み、船内階段を上がって${bridgeZones}を制圧し、乗組員を全員確保せよ。`;
   }
 
   const hasBasement = indoorRooms.some((r) => (r.floorY ?? 0) < -0.5);
@@ -152,9 +152,9 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
         hasPharmacy && '薬品庫',
       ]);
       if (variant === 0) {
-        return `立てこもり発生から約6時間が経過した${storyDesc}の病院棟。包囲網は完了し双方とも疲労が蓄積している。${entryVerb}、${zones}の順でクリアリングして人質を確保せよ。`;
+        return `立てこもり発生から約1時間が経過した${storyDesc}の病院棟。包囲は完了し、まもなく電話交渉に入る。${entryVerb}、${zones}の順でクリアリングして人質を確保せよ。`;
       }
-      return `長時間に及ぶ病院内の籠城戦は終盤に入っている（${storyDesc}）。${entryFrom}進入し、蛍光灯下の死角と${hasPharmacy ? '薬品庫周辺' : '各病区画'}に警戒しつつ制圧せよ。`;
+      return `通報から約1時間、包囲が完了した病院での立てこもり事案（${storyDesc}）。${entryFrom}進入し、蛍光灯下の死角と${hasPharmacy ? '薬品庫周辺' : '各病区画'}に警戒しつつ制圧せよ。`;
     }
     case 'clubhouse': {
       const hasWineCellar = hasRoom(/ワインセラー/);
@@ -166,11 +166,11 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
         hasTerrace && 'テラス',
       ]);
       if (variant === 0) {
-        return `包囲開始から6時間が経過した${storyDesc}のクラブハウス。武装グループは消耗しつつも内部に立てこもり続けている。${entryFrom}突入し、${zones}の死角を制圧せよ。`;
+        return `包囲開始から約1時間が経過した${storyDesc}のクラブハウス。武装グループは内部に立てこもったまま、呼びかけに応じ始めたところだ。${entryFrom}突入し、${zones}の死角を制圧せよ。`;
       }
       const cellarClause = hasWineCellar ? '地下のワインセラーや' : '';
       const terraceClause = hasTerrace ? 'テラス側の動線と' : '';
-      return `長時間籠城の末、緊張が限界に達したクラブハウス事案（${storyDesc}）。${cellarClause}${terraceClause}暗いウッドパネルの奥を警戒し、${multiEntry ? `${exteriorCount}方向から` : '正面から'}制圧を完了させよ。`;
+      return `通報から約1時間、包囲が完了したクラブハウス事案（${storyDesc}）。${cellarClause}${terraceClause}暗いウッドパネルの奥を警戒し、${multiEntry ? `${exteriorCount}方向から` : '正面から'}制圧を完了させよ。`;
     }
     case 'bank': {
       const hasVault = hasRoom(/金庫室|貸金庫室/);
@@ -184,11 +184,11 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
         hasVault && '金庫室',
       ]);
       if (variant === 0) {
-        return `占拠発生から6時間が経過した${storyDesc}の銀行店舗。包囲下で疲労を溜めた容疑者らが人質を盾に立てこもっている。${entryFrom}進入し、${zones}を順に制圧せよ。`;
+        return `占拠発生から約1時間が経過した${storyDesc}の銀行店舗。容疑者らは人質を盾に立てこもっている。${entryFrom}進入し、${zones}を順に制圧せよ。`;
       }
       const vaultClause = hasVault ? '金庫室周辺の遮蔽と' : '';
       const tellerClause = hasTeller ? '大理石の窓口カウンター裏' : '館内の要所';
-      return `長時間の膠着状態が続く銀行事案（${storyDesc}）。${vaultClause}${tellerClause}を警戒しつつ、${entryFrom}段階的に制圧を進めよ。`;
+      return `通報から約1時間、包囲が完了した銀行事案（${storyDesc}）。${vaultClause}${tellerClause}を警戒しつつ、${entryFrom}段階的に制圧を進めよ。`;
     }
     case 'downtown': {
       const hasVault = hasRoom(/金庫室|貸金庫室/);
@@ -199,9 +199,9 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
         hasVault && '金庫室',
       ]);
       if (variant === 0) {
-        return `繁華街のレンガ造りビル「メリディアン信託」の籠城から6時間が経過した（${storyDesc}）。通りは警察車両で封鎖済み。${entryFrom}進入し、${zones}を順に制圧せよ。`;
+        return `繁華街のレンガ造りビル「メリディアン信託」の籠城から約1時間が経過した（${storyDesc}）。通りは警察車両で封鎖済み。${entryFrom}進入し、${zones}を順に制圧せよ。`;
       }
-      return `夜の市街地で膠着が続く雑居ビル事案（${storyDesc}）。ショーウィンドウ越しの射線と階段の上からの待ち伏せに警戒し、${entryFrom}階ごとに制圧を進めよ。`;
+      return `通報から約1時間、夜の市街地で睨み合いが続く雑居ビル事案（${storyDesc}）。ショーウィンドウ越しの射線と階段の上からの待ち伏せに警戒し、${entryFrom}階ごとに制圧を進めよ。`;
     }
     case 'office': {
       const zones = joinZones([
@@ -212,10 +212,10 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
         hasRoom(/屋上テラス/) && '屋上テラス',
       ]);
       if (variant === 0) {
-        return `立てこもり発生から6時間目のオフィス区画（${storyDesc}）。交渉は終盤を迎え、双方の疲労が濃い。${entryFrom}突入し、${zones}を確実にクリアリングせよ。`;
+        return `立てこもり発生から約1時間のオフィス区画（${storyDesc}）。包囲は完了し、まもなく電話交渉に入る。${entryFrom}突入し、${zones}を確実にクリアリングせよ。`;
       }
       const stairClause = hasMultiFloor ? '階段の上下と' : '';
-      return `長時間包囲が続く${storyDesc}のテナントオフィス。${stairClause}長廊下・デスクの陰に潜む容疑者に警戒し、${multiEntry ? `${exteriorCount}箇所の突入口で包囲を狭めて` : `${approachName}から押し込んで`}人質を救出せよ。`;
+      return `通報から約1時間、包囲が完了した${storyDesc}のテナントオフィス。${stairClause}長廊下・デスクの陰に潜む容疑者に警戒し、${multiEntry ? `${exteriorCount}箇所の突入口で包囲を狭めて` : `${approachName}から押し込んで`}人質を救出せよ。`;
     }
     case 'warehouse': {
       const hasHazmat = hasRoom(/危険物庫/);
@@ -226,10 +226,10 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
         hasRoom(/^ヤード\d*$/) && 'ヤード',
       ]);
       if (variant === 0) {
-        return `包囲から6時間が経過した${storyDesc}の港湾倉庫。消耗した武装グループが機材とラックの陰に陣取っている。${entryVerb}、${zones}を順に制圧せよ。`;
+        return `包囲から約1時間が経過した${storyDesc}の港湾倉庫。武装グループが機材とラックの陰に陣取っている。${entryVerb}、${zones}を順に制圧せよ。`;
       }
       const hazmatClause = hasHazmat ? '危険物庫周辺の遮蔽にも' : '通路の交差射線に';
-      return `長時間に及ぶ倉庫籠城事案（${storyDesc}）。高い金属ラックとコンテナの死角、${hazmatClause}注意し、${entryFrom}制圧せよ。`;
+      return `通報から約1時間、包囲が完了した倉庫籠城事案（${storyDesc}）。高い金属ラックとコンテナの死角、${hazmatClause}注意し、${entryFrom}制圧せよ。`;
     }
     case 'embassy': {
       const hasComms = hasRoom(/暗号通信室|警備指令室/);
@@ -243,11 +243,11 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
         hasRoom(/中庭/) && '中庭',
       ]);
       if (variant === 0) {
-        return `武装組織による大使館占拠から6時間目（${storyDesc}）。包囲下で双方が消耗するなか、終盤の突入局面に入った。${entryFrom}展開し、${zones}の職員を保護せよ。`;
+        return `武装組織による大使館占拠から約1時間（${storyDesc}）。敷地の包囲は完了し、まもなく電話交渉に入る。${entryFrom}展開し、${zones}の職員を保護せよ。`;
       }
       const stairClause = hasMultiFloor ? '館内階段の上下と' : '';
       const keyClause = hasComms && hasAmbassador ? '暗号通信室・大使執務室' : hasAmbassador ? '大使執務室' : hasComms ? '暗号通信室' : '各区画';
-      return `長時間籠城が続く${storyDesc}の大使館複合施設。${stairClause}${keyClause}の死角を警戒し、${multiEntry ? `${exteriorCount}つの突入ルートで連係して` : `${approachName}から`}制圧を完了せよ。`;
+      return `通報から約1時間、包囲が完了した${storyDesc}の大使館複合施設。${stairClause}${keyClause}の死角を警戒し、${multiEntry ? `${exteriorCount}つの突入ルートで連係して` : `${approachName}から`}制圧を完了せよ。`;
     }
     case 'japanese_house': {
       const hasEngawa = hasRoom(/縁側/);
@@ -259,11 +259,11 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
         hasRoom(/納戸/) && '納戸',
       ]);
       if (variant === 0) {
-        return `包囲開始から6時間が経過した${storyDesc}の和風民家。疲労の色が濃い立てこもり犯に対し、${entryFrom}突入し、${zones}を順に制圧せよ。`;
+        return `包囲開始から約1時間が経過した${storyDesc}の和風民家。立てこもり犯に対し、${entryFrom}突入し、${zones}を順に制圧せよ。`;
       }
       const stairClause = hasMultiFloor ? '木の階段の上下と' : '';
       const engawaClause = hasEngawa ? '縁側越しの視線と' : '';
-      return `長時間籠城が続く${storyDesc}の日本家屋。${stairClause}${engawaClause}漆喰壁の死角に警戒し、${multiEntry ? `${exteriorCount}箇所の出入口から` : `${approachName}から`}押し込め。`;
+      return `通報から約1時間、包囲が完了した${storyDesc}の日本家屋。${stairClause}${engawaClause}漆喰壁の死角に警戒し、${multiEntry ? `${exteriorCount}箇所の出入口から` : `${approachName}から`}押し込め。`;
     }
     case 'diner': {
       const hasCooler = hasRoom(/保冷庫/);
@@ -275,10 +275,10 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
         hasRoom(/テラス席/) && 'テラス席',
       ]);
       if (variant === 0) {
-        return `深夜営業のレストランで立てこもりが始まってから6時間が経過した（${storyDesc}）。包囲は完了し双方とも疲労が濃い。${entryVerb}、${zones}を順にクリアリングして従業員と客を確保せよ。`;
+        return `深夜営業のレストランで立てこもりが始まってから約1時間が経過した（${storyDesc}）。包囲は完了し、まもなく電話交渉に入る。${entryVerb}、${zones}を順にクリアリングして従業員と客を確保せよ。`;
       }
       const coolerClause = hasCooler ? '奥の保冷庫と' : '';
-      return `長時間の籠城が終盤を迎えたレストラン事案（${storyDesc}）。背の高いボックス席越しの視線と、${coolerClause}ステンレス調理台が並ぶ厨房の死角に警戒し、${entryFrom}制圧せよ。`;
+      return `通報から約1時間、包囲が完了したレストラン事案（${storyDesc}）。背の高いボックス席越しの視線と、${coolerClause}ステンレス調理台が並ぶ厨房の死角に警戒し、${entryFrom}制圧せよ。`;
     }
     case 'datacenter': {
       const hasUps = hasRoom(/電源室/);
@@ -291,10 +291,10 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
         hasUps && '電源室',
       ]);
       if (variant === 0) {
-        return `郊外のデータセンター占拠から6時間が経過した（${storyDesc}）。非常電源の下で容疑者らは消耗しつつも籠城を続けている。${entryFrom}進入し、${zones}のラック通路を一本ずつ制圧せよ。`;
+        return `郊外のデータセンター占拠から約1時間が経過した（${storyDesc}）。容疑者らは非常電源の下で立てこもっている。${entryFrom}進入し、${zones}のラック通路を一本ずつ制圧せよ。`;
       }
       const keyClause = hasNoc && hasUps ? '監視室・電源室' : hasNoc ? '監視室' : hasUps ? '電源室' : '各区画';
-      return `長時間の包囲で膠着したデータセンター事案（${storyDesc}）。背の高いサーバーラックの列端と${keyClause}の死角を警戒し、${multiEntry ? `${exteriorCount}方向から` : `${approachName}から`}区画ごとに制圧せよ。`;
+      return `通報から約1時間、包囲が完了したデータセンター事案（${storyDesc}）。背の高いサーバーラックの列端と${keyClause}の死角を警戒し、${multiEntry ? `${exteriorCount}方向から` : `${approachName}から`}区画ごとに制圧せよ。`;
     }
     case 'motel': {
       const guestRooms = rooms.filter((r) => /客室|ゲストルーム|ツインルーム|角部屋|シングルルーム/.test(r.name) && !/廊下|階段|バス/.test(r.name)).length;
@@ -306,9 +306,9 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
         hasRoom(/リネン室/) && 'リネン室',
       ]);
       if (variant === 0) {
-        return `幹線道路沿いのモーテルで籠城が始まってから6時間が経過した（${storyDesc}）。封鎖は完了し双方とも消耗している。${entryVerb}、${zones}を一室ずつクリアリングして宿泊客を確保せよ。`;
+        return `幹線道路沿いのモーテルで籠城が始まってから約1時間が経過した（${storyDesc}）。封鎖は完了し、まもなく電話交渉に入る。${entryVerb}、${zones}を一室ずつクリアリングして宿泊客を確保せよ。`;
       }
-      return `長時間の立てこもりが終盤を迎えたモーテル事案（${storyDesc}）。同じ造りの${roomClause}が続く廊下で、扉の向こうと角部屋からの飛び出しに警戒し、${entryFrom}一室ずつ制圧せよ。`;
+      return `通報から約1時間、包囲が完了したモーテル事案（${storyDesc}）。同じ造りの${roomClause}が続く廊下で、扉の向こうと角部屋からの飛び出しに警戒し、${entryFrom}一室ずつ制圧せよ。`;
     }
     case 'museum': {
       const hasVault = hasRoom(/収蔵庫/);
@@ -320,10 +320,10 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
         hasRoom(/修復室|学芸員室/) && '学芸区画',
       ]);
       if (variant === 0) {
-        return `閉館後の美術館で立てこもりが始まってから6時間が経過した（${storyDesc}）。${entryVerb}、展示ケースと仮設壁を遮蔽にしながら${zones}を順に制圧せよ。`;
+        return `閉館後の美術館で立てこもりが始まってから約1時間が経過した（${storyDesc}）。${entryVerb}、展示ケースと仮設壁を遮蔽にしながら${zones}を順に制圧せよ。`;
       }
       const vaultClause = hasVault ? '奥の収蔵庫の暗がりと' : '';
-      return `長時間の籠城が終盤を迎えた美術館事案（${storyDesc}）。見通しの良いギャラリーの遠い射線と、${vaultClause}仮設壁の裏に警戒し、${entryFrom}制圧せよ。`;
+      return `通報から約1時間、包囲が完了した美術館事案（${storyDesc}）。見通しの良いギャラリーの遠い射線と、${vaultClause}仮設壁の裏に警戒し、${entryFrom}制圧せよ。`;
     }
     case 'biolab': {
       const hasStore = hasRoom(/検体保管庫|低温保管庫/);
@@ -335,10 +335,10 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
         hasRoom(/機械室|滅菌室|排気設備室/) && '機械室',
       ]);
       if (variant === 0) {
-        return `民間の研究施設が占拠され、隔離包囲から6時間が経過した（${storyDesc}）。${entryVerb}、実験台とドラフトチャンバーが密集する${zones}を一室ずつクリアリングして研究員を救出せよ。`;
+        return `民間の研究施設が占拠され、隔離包囲から約1時間が経過した（${storyDesc}）。${entryVerb}、実験台とドラフトチャンバーが密集する${zones}を一室ずつクリアリングして研究員を救出せよ。`;
       }
       const storeClause = hasStore ? '検体保管庫の奥や' : '';
-      return `長時間の隔離包囲で膠着した研究所事案（${storyDesc}）。島型実験台が作る死角と${storeClause}排気装置の陰での近距離交戦に備え、${entryFrom}制圧せよ。`;
+      return `通報から約1時間、隔離包囲が完了した研究所事案（${storyDesc}）。島型実験台が作る死角と${storeClause}排気装置の陰での近距離交戦に備え、${entryFrom}制圧せよ。`;
     }
     case 'residence':
     default: {
@@ -350,10 +350,10 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
         hasRoom(/テラス|バルコニー/) && 'テラス',
       ]);
       if (variant === 0) {
-        return `住宅街の一角で籠城発生から6時間が経過した${storyDesc}の民家。周囲の封鎖は完了し、双方の疲労が蓄積している。${entryVerb}、${zones}を順にクリアリングせよ。`;
+        return `住宅街の一角で籠城発生から約1時間が経過した${storyDesc}の民家。周囲の封鎖は完了し、まもなく電話交渉に入る。${entryVerb}、${zones}を順にクリアリングせよ。`;
       }
       const stairClause = hasMultiFloor ? '階段の上下や' : '';
-      return `長時間の立てこもりが終盤を迎えた${storyDesc}の一般住宅。${stairClause}外窓と家具の死角に注意し、${entryFrom}各室を制圧せよ。`;
+      return `通報から約1時間、包囲が完了した${storyDesc}の一般住宅。${stairClause}外窓と家具の死角に注意し、${entryFrom}各室を制圧せよ。`;
     }
   }
 }

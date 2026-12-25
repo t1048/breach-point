@@ -123,6 +123,7 @@ export class BabylonRenderer implements Renderer {
       target: null,
       overlay: options.overlay ?? false,
       exposure: this.toneMappingExposure,
+      targetWidth: this.pixelSize.width,
       targetHeight: this.pixelSize.height,
       shadows: this.shadowsEnabled,
     });
@@ -134,6 +135,7 @@ export class BabylonRenderer implements Renderer {
       target,
       overlay: false,
       exposure: 1,
+      targetWidth: target.getRenderWidth(),
       targetHeight: target.getRenderHeight(),
       shadows: this.shadowsEnabled,
     });
@@ -205,6 +207,18 @@ export class BabylonRenderer implements Renderer {
   releaseScene(scene: Scene): void {
     this.views.get(scene)?.dispose();
     this.views.delete(scene);
+  }
+
+  /** 光源の仕分け（クラスタードライティング）。切るのは見比べ・調査用 */
+  get lightGridEnabled(): boolean {
+    return this.block.gridEnabled;
+  }
+  set lightGridEnabled(on: boolean) {
+    this.block.gridEnabled = on;
+  }
+  /** 直近に描いたシーンで点いていた光源の数と、そのうち仕分けた数 */
+  get lightStats(): { lights: number; gridded: number } {
+    return { lights: this.block.lightCount, gridded: this.block.griddedCount };
   }
 
   get stats(): { geometries: number; textures: number; programs: number } {

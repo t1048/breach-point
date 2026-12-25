@@ -1,11 +1,16 @@
+import { GRID_LIGHTS, GRID_LOG_SCALE, GRID_NEAR, GRID_X, GRID_Y, GRID_Z } from '../lightGrid';
+
 /**
  * 物体を描くシェーダ。
  *
  * Babylon.js 標準の PBRMaterial はライト 1 本ごとに uniform block を 1 つ使い、WebGL2 で保証される 12 個を
- * このゲームの同時点灯数（部屋 8 + フラッシュライト + パトライト等で 17 本前後）が超える。
+ * このゲームの同時点灯数（部屋・外の灯り・フラッシュライト等で 60 本前後）が超える。
  * そこで全ライトを 1 つの block（Frame）に並べ、ShaderMaterial の中でまとめて計算する。
+ * 光源が多いときは画面と奥行きのマスで仕分けた表（gfx/lightGrid.ts）を引き、そのマスに届く光源だけを計算する。
+ *
+ * 1 本 64 バイト。96 本で約 6 KB と、WebGL2 で保証される 1 block 16 KB に十分収まる（番号は 8 bit なので 254 本まで）。
  */
-export const MAX_LIGHTS = 32;
+export const MAX_LIGHTS = 96;
 /** 影付きの円錐光の上限（容疑者のライト 1 + プレイヤーのライト 1） */
 export const MAX_SPOT_SHADOWS = 2;
 
@@ -36,11 +41,14 @@ layout(std140) uniform Frame {
   vec4 cameraDir;       // w = 1 なら画面へ直接描く（トーンマップと sRGB をここで掛ける）
   vec4 fogColor;        // w = 0 霧なし / 1 線形 / 2 指数
   vec4 fogRange;        // x = near, y = far, z = 濃さ
-  vec4 counts;          // x = ライト数, y = 点の大きさの係数
+  vec4 counts;          // x = ライト数, y = 点の大きさの係数, z = 仕分けしない（どこにでも届く）本数, w = 1 なら表を引く
+  vec4 gridScale;       // xy = 画素 → タイルの倍率
+  vec4 shelterMin;      // 屋内の範囲。w = 1 なら有効
+  vec4 shelterMax;
   vec4 lightPos[${MAX_LIGHTS}];    // xyz = 位置（平行光は光源への向き）, w = 種類
   vec4 lightColor[${MAX_LIGHTS}];  // rgb = 色×強さ, w = 届く距離
   vec4 lightCone[${MAX_LIGHTS}];   // xyz = 円錐の向き（照らす先→光源）, w = 減衰の指数
-  vec4 lightParam[${MAX_LIGHTS}];  // x = 円錐の外側 cos, y = 内側 cos, z = 影の番号（-1 = なし）
+  vec4 lightParam[${MAX_LIGHTS}];  // x = 円錐の外側 cos, y = 内側 cos, z = 影の番号（-1 = なし）, w = 1 なら屋外の灯り
   mat4 sunMatrix;
   mat4 spotMatrix[${MAX_SPOT_SHADOWS}];
   vec4 sunShadow;       // x = bias, y = normalBias, z = 1 テクセル, w = 有効
@@ -129,6 +137,14 @@ vec3 toLinear(vec3 c) {
 }
 
 #ifdef LIT
+uniform highp sampler2D gridSampler;
+/* このピクセルのマスの、表の中での先頭の画素 */
+ivec2 gridCell() {
+  ivec2 t = min(ivec2(gl_FragCoord.xy * gridScale.xy), ivec2(${GRID_X - 1}, ${GRID_Y - 1}));
+  float depth = dot(vWorld - cameraPos.xyz, cameraDir.xyz);
+  int s = depth < ${GRID_NEAR.toFixed(4)} ? 0 : min(${GRID_Z - 1}, 1 + int(log(depth / ${GRID_NEAR.toFixed(4)}) * ${GRID_LOG_SCALE.toFixed(8)}));
+  return ivec2(t.x * ${GRID_LIGHTS / 4}, s * ${GRID_Y} + t.y);
+}
 vec3 ambientAt(vec3 n) {
   vec3 w = n * n;
   return w.x * (n.x >= 0.0 ? ambient[0].rgb : ambient[1].rgb)
@@ -260,11 +276,25 @@ void main(void) {
   room = shadowCube(gn);
   #endif
 
+  // 屋外の灯りは、屋内では窓から漏れる程度に弱める
+  bool indoors = shelterMin.w > 0.5 && all(greaterThan(vWorld, shelterMin.xyz)) && all(lessThan(vWorld, shelterMax.xyz));
+
   vec3 sumDiffuse = vec3(0.0);
   vec3 sumSpecular = vec3(0.0);
   int count = int(counts.x);
-  for (int i = 0; i < ${MAX_LIGHTS}; i++) {
-    if (i >= count) break;
+  // 先頭の wide 本はどこにでも届く光源。残りは表があれば、このマスに届くものだけを回す
+  int wide = counts.w > 0.5 ? int(counts.z) : count;
+  ivec2 cell = counts.w > 0.5 ? gridCell() : ivec2(0);
+  vec4 lightIds = vec4(0.0);
+  for (int k = 0; k < ${MAX_LIGHTS}; k++) {
+    int i = k;
+    if (k >= wide) {
+      int j = k - wide;
+      if (counts.w < 0.5 || j >= ${GRID_LIGHTS}) break;
+      if ((j & 3) == 0) lightIds = texelFetch(gridSampler, cell + ivec2(j >> 2, 0), 0);
+      i = int(lightIds[j & 3] * 255.0 + 0.5) - 1;
+      if (i < 0) break;
+    }
     vec3 l = lightPos[i].xyz;
     vec3 power = lightColor[i].rgb;
     float kind = lightPos[i].w;
@@ -284,6 +314,7 @@ void main(void) {
     }
     float nl = clamp(dot(n, l), 0.0, 1.0);
     if (nl <= 0.0) continue;
+    if (indoors && lightParam[i].w > 0.5) power *= 0.12;
     float slot = lightParam[i].z;
     if (slot > -0.5) power *= slot < 0.5 ? sun : slot < 1.5 ? room : slot < 2.5 ? beam0 : beam1;
     power *= nl;

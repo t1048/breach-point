@@ -61,8 +61,8 @@ describe('SupermarketGenerator', () => {
       // 看板の什器
       expect(map.covers.filter((c) => c.prop === 'gondola_shelf').length, `#${seed}`).toBeGreaterThanOrEqual(2);
       expect(map.covers.some((c) => c.prop === 'checkout_lane'), `#${seed}`).toBe(true);
-      // 籠城 6 時間目の前提
-      expect(map.briefing.summary, `#${seed}`).toMatch(/6時間|長時間/);
+      // ブリーフィングは通報から約 1 時間（交渉の直前）の前提
+      expect(map.briefing.summary, `#${seed}`).toMatch(/約1時間/);
       // 人物は屋内・什器の外
       const covers = map.covers.map((c) => boxToAABB(c));
       for (const e of map.entities) {

@@ -3,11 +3,13 @@
  * ゲーム本体（App）と DataLoader（マップ生成器を含む）は動的 import の別チャンクで、
  * タイトル表示と並行して裏で先読みする（低スペック端末での初回の JS 解析・評価を軽くする）。
  */
-import type { StageEntry } from './core/types';
+import type { MotifId, StageEntry } from './core/types';
+import { isTouchOnlyDevice } from './core/device';
 import type { App } from './App';
 import { acquireSharedAudio, acquireSharedRenderer, disposeSharedResources } from './core/sharedResources';
 import { normalizeSeed, randomSeed } from './core/seed';
-import { getAllowedMotifsForStage, isStageUnlocked, isSuspectModeUnlocked } from './rules/Progression';
+import { dailyChallenge, type DailyChallenge } from './rules/DailyChallenge';
+import { LV1_SMALL_MOTIFS, getAllowedMotifsForStage, isStageUnlocked, isSuspectModeUnlocked } from './rules/Progression';
 import { TitleScreen } from './ui/TitleScreen';
 import { parseGameMode, type GameMode } from './modes/gameMode';
 
@@ -43,7 +45,6 @@ let title: TitleScreen | null = null;
 let errorEl: HTMLElement | null = null;
 let startToken = 0;
 let currentMapId: string | null = null;
-let currentSeed: number | undefined;
 /** ブリーフィングで選んだ突入口（同じモード・ステージ・シードのあいだだけ有効） */
 let currentEntry: { key: string; id: string } | null = null;
 let currentMode: GameMode = 'swat';
@@ -75,6 +76,7 @@ function syncModeToUrl(mode: GameMode): void {
   const url = new URL(window.location.href);
   if (mode === 'suspect') url.searchParams.set('mode', 'suspect');
   else url.searchParams.delete('mode');
+  for (const k of ['daily', 'stage', 'seed', 'motif']) url.searchParams.delete(k); // 別のマップを始めたので共有 URL の指定は外す
   url.searchParams.delete('waves'); // 廃止した増援ウェーブのパラメータ
   window.history.replaceState(null, '', url);
 }
@@ -102,10 +104,11 @@ function showTitle(): void {
       syncModeToUrl(mode);
       start(stageId, randomSeed(), mode);
     },
-    onStartSeed: (mode, stageId, seed) => {
+    onStartSeed: (mode, stageId, seed, motif) => {
       syncModeToUrl(mode);
-      start(stageId, seed, mode);
+      start(stageId, seed, mode, motif);
     },
+    onStartDaily: startDaily,
   });
 }
 
@@ -114,13 +117,55 @@ function closeTitle(): void {
   title = null;
 }
 
-function start(mapId?: string, seed?: number, mode?: GameMode): void {
+/** 1 回のミッションを同じ内容で作り直すのに要るもの（リトライ・突入口の選び直しで使う） */
+interface RunSpec {
+  stageId: string;
+  seed: number;
+  mode: GameMode;
+  /** 解放前で建物の候補を絞ったときの候補。これが違うと同じシードでも別の建物になる */
+  motifs?: readonly MotifId[];
+  daily?: DailyChallenge;
+}
+
+let lastRun: RunSpec | null = null;
+
+/** 新しいマップで始める。seed 省略時は新しいシード */
+function start(stageId?: string, seed?: number, mode?: GameMode, motif?: string): void {
   if (mode !== undefined) currentMode = mode;
   // 通常起動（シード未指定）時は未解放モードを SWAT へ丸める
-  if (seed === undefined && currentMode === 'suspect' && !isSuspectModeUnlocked()) {
-    currentMode = 'swat';
-  }
+  if (seed === undefined && currentMode === 'suspect' && !isSuspectModeUnlocked()) currentMode = 'swat';
   const runMode = currentMode;
+  launch(async () => {
+    const stages = await ensureStages();
+    const firstStage = stages[0];
+    if (!firstStage) throw new Error('ステージ一覧が空です');
+    const requestedId = stageId ?? currentMapId ?? firstStage.id;
+    // 存在しない ID（廃止した固定ステージの URL など）は先頭ステージにフォールバック
+    let stage = stages.find((s) => s.id === requestedId) ?? firstStage;
+    if (seed === undefined && !isStageUnlocked(runMode, stage.id)) stage = firstStage;
+    if (stage.id !== requestedId) console.warn(`[data] ステージ "${requestedId}" は使えないため "${stage.id}" を使用します`);
+    if (seed === undefined) {
+      return { stageId: stage.id, seed: randomSeed(), mode: runMode, motifs: getAllowedMotifsForStage(runMode, stage.id) };
+    }
+    const useSeed = normalizeSeed(seed);
+    const { poolForMotif } = await loadDataLoader();
+    return { stageId: stage.id, seed: useSeed, mode: runMode, motifs: poolForMotif(stage, useSeed, motif, LV1_SMALL_MOTIFS) };
+  });
+}
+
+function startDaily(daily: DailyChallenge): void {
+  currentMode = daily.mode;
+  launch(async () => ({ stageId: daily.stage, seed: daily.seed, mode: daily.mode, daily }));
+}
+
+/** 直前のミッションを同じマップ・同じ条件で最初から */
+function restart(): void {
+  const run = lastRun;
+  if (run) launch(async () => run);
+  else start();
+}
+
+function launch(prepare: () => Promise<RunSpec>): void {
   app?.destroy();
   app = null;
   errorEl?.remove();
@@ -128,34 +173,18 @@ function start(mapId?: string, seed?: number, mode?: GameMode): void {
   const token = ++startToken;
   void (async () => {
     try {
-      const loadedStages = await ensureStages();
-      if (token !== startToken) return; // 再 start された場合は破棄
-      const firstStage = loadedStages[0];
-      if (!firstStage) throw new Error('ステージ一覧が空です');
-      const requestedId = mapId !== undefined ? mapId : (currentMapId ?? firstStage.id);
-      // 存在しない ID（廃止した固定ステージの URL など）は先頭ステージにフォールバック
-      let stage = loadedStages.find((s) => s.id === requestedId) ?? firstStage;
-      if (seed === undefined && !isStageUnlocked(runMode, stage.id)) {
-        stage = firstStage;
-      }
-      const targetId = stage.id;
-      if (targetId !== requestedId) console.warn(`[data] ステージ "${requestedId}" は存在しないため "${stage.id}" を使用します`);
-      // シード: 明示シード > リトライ（同ステージ・mapId 省略）は前回シード > 新規シード
-      const useSeed =
-        seed !== undefined
-          ? normalizeSeed(seed)
-          : mapId === undefined && targetId === currentMapId && currentSeed !== undefined
-            ? currentSeed
-            : randomSeed();
-      const allowedMotifs = seed !== undefined ? undefined : getAllowedMotifsForStage(runMode, targetId);
+      const run = await prepare();
+      const stages = await ensureStages();
+      const stage = stages.find((s) => s.id === run.stageId);
+      if (!stage) throw new Error(`ステージ "${run.stageId}" がありません`);
       const [{ DataLoader }, { App: AppClass }] = await Promise.all([loadDataLoader(), loadAppModule()]);
       if (token !== startToken) return; // 再 start された場合は破棄
-      const data = await DataLoader.loadAll(stage, useSeed, allowedMotifs);
+      const data = await DataLoader.loadAll(stage, run.seed, run.motifs);
       if (token !== startToken) return; // 再 start された場合は破棄
-      currentMapId = targetId;
-      currentSeed = useSeed;
-      const entryKey = `${runMode}:${targetId}:${useSeed}`;
-      console.info('[data] loaded', data.map.id, `seed=${useSeed}`, `weapons=${data.weapons.length}`, `profiles=${data.aiProfiles.length}`, `allies=${data.map.allies.length}`, `stairs=${data.map.stairs.length}`, `floors=${data.map.floors.length}`);
+      lastRun = run;
+      currentMapId = stage.id;
+      const entryKey = `${run.mode}:${stage.id}:${run.seed}`;
+      console.info('[data] loaded', data.map.id, `seed=${run.seed}`, `weapons=${data.weapons.length}`, `profiles=${data.aiProfiles.length}`, `allies=${data.map.allies.length}`, `stairs=${data.map.stairs.length}`, `floors=${data.map.floors.length}`);
       closeTitle(); // 共有レンダラをゲームへ明け渡す
       app = new AppClass(
         document.body,
@@ -166,24 +195,25 @@ function start(mapId?: string, seed?: number, mode?: GameMode): void {
         data.aiProfiles,
         data.roe,
         data.perception,
-        loadedStages,
+        stages,
         data.squad,
         data.suspectAlert,
         data.swatAimSettle,
         data.siege,
-        (nextStageId) => start(nextStageId),
-        () => start(),
-        (nextSeed) => start(targetId, nextSeed ?? randomSeed()),
-        runMode,
+        (nextStageId) => start(nextStageId, undefined, run.mode),
+        restart,
+        (nextSeed) => start(stage.id, nextSeed ?? randomSeed(), run.mode),
+        run.mode,
         () => showTitle(),
         {
           id: currentEntry?.key === entryKey ? currentEntry.id : null,
-          // 突入口を選び直したら同じマップ・同じシードでミッションを作り直す（隊員の配置を確実に入れ替える）
+          // 突入口を選び直したら同じマップでミッションを作り直す（隊員の配置を確実に入れ替える）
           onSelect: (id) => {
             currentEntry = { key: entryKey, id };
-            start(targetId, useSeed, runMode);
+            restart();
           },
         },
+        { daily: run.daily, limitedPool: run.motifs !== undefined },
       );
     } catch (err: unknown) {
       console.error(err);
@@ -195,7 +225,8 @@ function start(mapId?: string, seed?: number, mode?: GameMode): void {
   })();
 }
 
-// 共有 URL（?stage=random_house&seed=12345&mode=suspect）はタイトルを飛ばしてそのマップを直接生成する。
+// 共有 URL（?stage=random_house&seed=12345&mode=suspect、日替わり事件は ?daily=3）はタイトルを飛ばしてそのマップを直接生成する。
+// タッチだけの端末では遊べないので、タイトルで案内を出す。
 // それ以外はタイトル画面から始め、モードと広さが決まるまでマップは生成しない。
 {
   const params = new URLSearchParams(window.location.search);
@@ -204,7 +235,10 @@ function start(mapId?: string, seed?: number, mode?: GameMode): void {
   const qSeed = qSeedRaw !== null && /^\d+$/.test(qSeedRaw) ? Number(qSeedRaw) : undefined;
   currentMode = parseGameMode(params.get('mode'));
   if (qStage !== undefined) currentMapId = qStage;
-  if (qSeed !== undefined) start(qStage, qSeed, currentMode);
+  const qDaily = Number(params.get('daily') ?? NaN);
+  const touchOnly = isTouchOnlyDevice();
+  if (!touchOnly && Number.isInteger(qDaily) && qDaily > 0) startDaily(dailyChallenge(qDaily));
+  else if (!touchOnly && qSeed !== undefined) start(qStage, qSeed, currentMode, params.get('motif') ?? undefined);
   else {
     showTitle();
     // タイトルを操作している間にゲーム本体を裏で読み込んでおく（出動時の待ちを無くす）
@@ -221,7 +255,8 @@ function start(mapId?: string, seed?: number, mode?: GameMode): void {
   mode?: GameMode,
 ) => {
   closeTitle();
-  start(mapId, seed, mode);
+  if (mapId === undefined && seed === undefined && mode === undefined) restart();
+  else start(mapId, seed, mode);
 };
 (window as unknown as { __cqbTitle: () => void }).__cqbTitle = () => showTitle();
 

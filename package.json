@@ -10,9 +10,11 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "vitest run -c vitest.e2e.config.ts",
-    "map:export": "node tools/map-review/export.ts"
+    "map:export": "node tools/map-review/export.ts",
+    "test:browser": "playwright test --trace off"
   },
   "devDependencies": {
+    "@playwright/test": "^1.63.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",
     "vitest": "^5.1.1"

@@ -115,7 +115,7 @@ describe('DowntownGenerator', () => {
       }
       const suspectFloors = new Set(map.entities.filter((e) => e.type === 'suspect').map((e) => e.y ?? 0));
       expect(suspectFloors.size, label).toBe(3);
-      expect(map.briefing.summary, label).toMatch(/6時間|長時間|膠着/);
+      expect(map.briefing.summary, label).toMatch(/約1時間/);
       expect(map.briefing.summary, label).toMatch(/地上3階建て/);
     }
   });

@@ -73,7 +73,7 @@ describe('CargoShipGenerator', () => {
       expect(map.covers.some((c) => c.prop === 'helm_console' && (c.y ?? 0) === 9), label).toBe(true);
       expect(map.covers.some((c) => c.prop === 'container' && (c.y ?? 0) === 3), label).toBe(true);
       expect(map.covers.some((c) => c.prop === 'life_raft_box'), label).toBe(true);
-      expect(map.briefing.summary, label).toMatch(/6時間|長時間/);
+      expect(map.briefing.summary, label).toMatch(/約1時間/);
       // 人物は屋内・什器の外、各デッキに容疑者
       const covers = map.covers.map((c) => boxToAABB(c));
       for (const e of map.entities) {

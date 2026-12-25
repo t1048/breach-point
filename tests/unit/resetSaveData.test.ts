@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { _resetProgressionCacheForTest, getProgression, PROGRESSION_STORAGE_KEY, recordMissionResult } from '../../src/rules/Progression';
 import { _resetFavoritesCacheForTest, addFavorite, FAVORITES_STORAGE_KEY, getFavorites, recordFirstClear, subscribeFavorites } from '../../src/rules/SeedFavorites';
+import { dailyRecord, recordDailyStart } from '../../src/rules/DailyChallenge';
 import { isFirstRun, markSeen } from '../../src/ui/firstRun';
 import { resetSaveData } from '../../src/rules/resetSaveData';
 
@@ -43,6 +44,8 @@ describe('resetSaveData', () => {
     recordMissionResult({ mode: 'swat', cleared: true, rank: 'S', score: 999, stageId: 'random_small' });
     addFavorite({ stage: 'random_small', seed: 1, mode: 'swat' });
     recordFirstClear({ stage: 'random_small', seed: 1, mode: 'swat' }, { rank: 'S', score: 999 });
+    recordDailyStart(1);
+    expect(store.has('cqb.daily.v1')).toBe(true);
     markSeen('negotiation');
     markSeen('squad');
     expect(getProgression().swat.level).toBeGreaterThan(1);
@@ -55,6 +58,7 @@ describe('resetSaveData', () => {
     resetSaveData();
 
     expect([...store.keys()].sort()).toEqual(['cqb.settings.v1', 'other.key']);
+    expect(dailyRecord(1).attempts).toBe(0);
     expect(getProgression().swat.level).toBe(1);
     expect(getProgression().swat.clears).toBe(0);
     expect(getFavorites().favorites).toEqual([]);

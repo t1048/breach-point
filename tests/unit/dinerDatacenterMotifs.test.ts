@@ -92,7 +92,7 @@ describe('diner / datacenter motifs', () => {
           expect(map.name.startsWith(motifById(motif).label), label).toBe(true);
           const sig = motif === 'diner' ? 'booth_seat' : 'server_rack';
           expect(map.covers.some((c) => c.prop === sig), label).toBe(true);
-          expect(map.briefing.summary, label).toMatch(/6時間|長時間/);
+          expect(map.briefing.summary, label).toMatch(/約1時間/);
           for (const c of map.covers) {
             const near = Math.hypot(c.x - map.playerSpawn.x, c.z - map.playerSpawn.z) < 1.4;
             if (near && Math.abs((c.y ?? 0) - map.playerSpawn.y) < 0.8) throw new Error(`${label}: ${c.prop} covers the spawn`);

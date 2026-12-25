@@ -502,7 +502,7 @@ export function buildSuspectNegotiation(ctx: SuspectNegotiationContext): Suspect
       opening: () => [
         {
           text: keepGateMet()
-            ? t('あなた「電気だけは止めるな。人質はもう何時間もこの暑さで限界だ。止めたら倒れるぞ」', 'You: "Do NOT cut the power. The hostages have been in this heat for hours. Kill the AC and they drop."')
+            ? t('あなた「電気だけは止めるな。人質はこの暑さで限界だ。止めたら倒れるぞ」', 'You: "Do NOT cut the power. The hostages can barely take this heat. Kill the AC and they drop."')
             : t('あなた「電気を止めるなよ。いいな」', 'You: "Don\'t you dare cut the power. Got it?"'),
           tone: 'me',
         },

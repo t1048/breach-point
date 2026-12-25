@@ -4,7 +4,7 @@
  *
  * ライト本数・シャドウマップ解像度・MSAA はシェーダ再コンパイルやバッファ再確保を伴うため、
  * ミッション開始（App 生成）とタイトル表示（共有レンダラ取得）の時点のプリセットで固定する。
- * 「高」は従来の値そのもの。
+ * 光源は画面のマスごとに仕分けて計算するので（gfx/lightGrid.ts）、中・高では部屋の照明や外の灯りを多めに点ける。
  */
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 
@@ -24,6 +24,10 @@ export interface QualityProfile {
   roomLightSlots: number;
   /** 容疑者 NPC のフラッシュライトに割り当てる SpotLight の本数 */
   flashlightPool: number;
+  /** 外の灯り: 0 = 赤青の照り返し 1 灯だけ、1 = 警察車両ごとの回転灯、2 = さらに街灯と前照灯 */
+  siegeLights: 0 | 1 | 2;
+  /** 発砲炎で周りを照らす光の本数 */
+  muzzleLights: number;
   /** 太陽（指向性ライト）のシャドウマップ解像度 */
   sunShadowMap: number;
   /** フラッシュライト・部屋照明のシャドウマップ解像度 */
@@ -45,6 +49,8 @@ export const QUALITY_PROFILES: Readonly<Record<GraphicsQuality, Readonly<Quality
     maxPixels: 1280 * 720,
     roomLightSlots: 4,
     flashlightPool: 2,
+    siegeLights: 0,
+    muzzleLights: 2,
     sunShadowMap: 1024,
     localShadowMap: 256,
     detailedMaterials: false,
@@ -58,8 +64,10 @@ export const QUALITY_PROFILES: Readonly<Record<GraphicsQuality, Readonly<Quality
     maxPixelRatio: 1.25,
     minPixelRatio: 0.6,
     maxPixels: 1920 * 1080,
-    roomLightSlots: 6,
+    roomLightSlots: 12,
     flashlightPool: 3,
+    siegeLights: 1,
+    muzzleLights: 4,
     sunShadowMap: 1024,
     localShadowMap: 512,
     detailedMaterials: false,
@@ -73,8 +81,10 @@ export const QUALITY_PROFILES: Readonly<Record<GraphicsQuality, Readonly<Quality
     maxPixelRatio: 1.5,
     minPixelRatio: 0.6,
     maxPixels: 2560 * 1440,
-    roomLightSlots: 8,
+    roomLightSlots: 24,
     flashlightPool: 4,
+    siegeLights: 2,
+    muzzleLights: 6,
     sunShadowMap: 2048,
     localShadowMap: 512,
     detailedMaterials: true,
