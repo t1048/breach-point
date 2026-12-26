@@ -11,6 +11,7 @@ export type Locale = 'ja' | 'en';
 export const DEFAULT_FOV = 85;
 export const MIN_FOV = 65;
 export const MAX_FOV = 105;
+export const DEFAULT_MASTER_VOLUME = 0.6;
 
 export interface GameSettings {
   /** マウス感度倍率 (0.25 - 3.00, 既定 1.0) */
@@ -19,7 +20,7 @@ export interface GameSettings {
   invertY: boolean;
   /** 垂直視野角 (65 - 105 度, 既定 85) */
   fov: number;
-  /** マスター音量 (0.0 - 1.0, 既定 1.0) */
+  /** マスター音量 (0.0 - 1.0, 既定 0.6) */
   masterVolume: number;
   /** ミュート */
   muted: boolean;
@@ -56,7 +57,7 @@ export function createDefaultSettings(): GameSettings {
     mouseSensitivity: 1.0,
     invertY: false,
     fov: DEFAULT_FOV,
-    masterVolume: 1.0,
+    masterVolume: DEFAULT_MASTER_VOLUME,
     muted: false,
     aoEnabled: profile.ao,
     shadowsEnabled: profile.shadows,

@@ -1,4 +1,5 @@
 import type { Vec3 } from './types';
+import { DEFAULT_MASTER_VOLUME } from './Settings';
 
 type AudioContextCtor = typeof AudioContext;
 
@@ -148,7 +149,7 @@ export class AudioEngine {
   private masterGain: GainNode | null = null;
   private userGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
-  private userVolume = 1.0;
+  private userVolume = DEFAULT_MASTER_VOLUME;
   private userMuted = false;
 
   private unlocked = false;
@@ -196,7 +197,7 @@ export class AudioEngine {
 
   /** Sets master output volume (0.0 - 1.0). */
   public setMasterVolume(volume: number): void {
-    this.userVolume = clamp(Number.isFinite(volume) ? volume : 1, 0, 1);
+    this.userVolume = clamp(Number.isFinite(volume) ? volume : DEFAULT_MASTER_VOLUME, 0, 1);
     this.applyUserGain();
   }
 

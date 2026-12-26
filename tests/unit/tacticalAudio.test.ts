@@ -3,6 +3,8 @@ import * as GFX from '../../src/gfx';
 import { createGameEventBus } from '../../src/core/events';
 import { AudioEngine, pickEnglishVoice, radioVoiceProfile } from '../../src/core/Audio';
 import { AudioBridge, type AudioBridgeSink } from '../../src/core/AudioBridge';
+import { _resetSettingsCacheForTest, resetSettings, updateSettings } from '../../src/core/Settings';
+import { TitleAudio } from '../../src/ui/TitleAudio';
 import {
   SwatTeam,
   RADIO_STAGGER_SEC,
@@ -326,6 +328,166 @@ describe('F12 — Tactical Radio Chatter & Stack/C2/Gas Audio', () => {
       vi.useRealTimers();
       g.window = prevWin;
       g.SpeechSynthesisUtterance = prevUtter;
+    }
+  });
+
+  it('AudioEngine defaults master volume to 60%, preserves 0.0-1.0 headroom on userGain, and handles mute', () => {
+    const g = globalThis as Record<string, unknown>;
+    const prevWin = g.window;
+    const createdGains: { gain: { value: number } }[] = [];
+    const noopNode = () => ({
+      type: '',
+      frequency: { value: 0, setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn() },
+      Q: { value: 0 },
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    });
+    class FakeAudioCtx {
+      state = 'running';
+      currentTime = 0;
+      sampleRate = 44100;
+      destination = {};
+      listener = {
+        positionX: { value: 0 }, positionY: { value: 0 }, positionZ: { value: 0 },
+        forwardX: { value: 0 }, forwardY: { value: 0 }, forwardZ: { value: -1 },
+        upX: { value: 0 }, upY: { value: 1 }, upZ: { value: 0 },
+      };
+      createBiquadFilter = noopNode;
+      createGain = () => {
+        const node = { gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() };
+        createdGains.push(node);
+        return node;
+      };
+      createBuffer = () => ({ getChannelData: () => new Float32Array(44100 * 2) });
+      close = vi.fn().mockResolvedValue(undefined);
+    }
+    g.window = {
+      AudioContext: FakeAudioCtx,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    };
+
+    try {
+      const engine = new AudioEngine();
+      expect(engine.effectiveVolume).toBe(0.6);
+
+      engine.unlock();
+      // createdGains[0] = masterGain (NOMINAL_MASTER_GAIN = 1.0), createdGains[1] = userGain (0.6)
+      expect(createdGains.length).toBe(2);
+      expect(createdGains[0]!.gain.value).toBe(1.0);
+      expect(createdGains[1]!.gain.value).toBe(0.6);
+
+      // 100% まで上げられる余地がある
+      engine.setMasterVolume(1.0);
+      expect(engine.effectiveVolume).toBe(1.0);
+      expect(createdGains[1]!.gain.value).toBe(1.0);
+
+      // 範囲外・非有限値のクランプ / フォールバック
+      engine.setMasterVolume(1.5);
+      expect(engine.effectiveVolume).toBe(1.0);
+      engine.setMasterVolume(-0.2);
+      expect(engine.effectiveVolume).toBe(0);
+      engine.setMasterVolume(Number.NaN);
+      expect(engine.effectiveVolume).toBe(0.6);
+
+      // ミュート切替で 0 になり、解除で元の音量に戻る
+      engine.setMasterVolume(0.8);
+      engine.setMuted(true);
+      expect(engine.effectiveVolume).toBe(0);
+      expect(createdGains[1]!.gain.value).toBe(0);
+      engine.setMuted(false);
+      expect(engine.effectiveVolume).toBe(0.8);
+      expect(createdGains[1]!.gain.value).toBe(0.8);
+
+      engine.dispose();
+    } finally {
+      g.window = prevWin;
+    }
+  });
+
+  it('TitleAudio tracks default 60% volume, 0-100% updates, mute, and resetSettings', () => {
+    vi.useFakeTimers();
+    const g = globalThis as Record<string, unknown>;
+    const prevWin = g.window;
+    const store = new Map<string, string>();
+    const masterGainTargets: number[] = [];
+    let gainIndex = 0;
+
+    const makeParam = (track = false) => ({
+      value: 0,
+      setValueAtTime: vi.fn(),
+      exponentialRampToValueAtTime: vi.fn(),
+      linearRampToValueAtTime: vi.fn(),
+      setTargetAtTime: vi.fn((v: number) => {
+        if (track) masterGainTargets.push(v);
+      }),
+      cancelScheduledValues: vi.fn(),
+    });
+    const makeConnectable = (extra: Record<string, unknown> = {}) => {
+      const node: Record<string, unknown> = {
+        connect: vi.fn((dest: unknown) => dest),
+        disconnect: vi.fn(),
+        ...extra,
+      };
+      return node;
+    };
+
+    class FakeTitleAudioCtx {
+      state = 'running';
+      currentTime = 0;
+      sampleRate = 44100;
+      destination = {};
+      resume = vi.fn().mockResolvedValue(undefined);
+      close = vi.fn().mockResolvedValue(undefined);
+      createDynamicsCompressor = () => makeConnectable({ threshold: { value: 0 }, ratio: { value: 1 } });
+      createGain = () => {
+        const isMaster = gainIndex++ === 0;
+        return makeConnectable({ gain: makeParam(isMaster) });
+      };
+      createBuffer = () => ({ getChannelData: () => new Float32Array(44100 * 2) });
+      createBufferSource = () => makeConnectable({ buffer: null, loop: false, loopStart: 0, start: vi.fn(), stop: vi.fn() });
+      createBiquadFilter = () => makeConnectable({ type: '', frequency: makeParam(), Q: makeParam() });
+      createOscillator = () => makeConnectable({ type: '', frequency: makeParam(), detune: makeParam(), start: vi.fn(), stop: vi.fn() });
+      createConstantSource = () => makeConnectable({ offset: makeParam(), start: vi.fn(), stop: vi.fn() });
+      createStereoPanner = () => makeConnectable({ pan: makeParam() });
+    }
+
+    g.window = {
+      AudioContext: FakeTitleAudioCtx,
+      localStorage: {
+        getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+        setItem: (k: string, v: string) => void store.set(k, String(v)),
+        removeItem: (k: string) => void store.delete(k),
+      },
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    };
+
+    _resetSettingsCacheForTest();
+    try {
+      const titleAudio = new TitleAudio();
+      titleAudio.start();
+      // 既定 60%: 0.75 * 0.6 = 0.45
+      expect(masterGainTargets.at(-1)).toBeCloseTo(0.45, 5);
+
+      // 100% へ変更: 0.75 * 1.0 = 0.75
+      updateSettings({ masterVolume: 1.0 });
+      expect(masterGainTargets.at(-1)).toBeCloseTo(0.75, 5);
+
+      // ミュート: 0
+      updateSettings({ muted: true });
+      expect(masterGainTargets.at(-1)).toBe(0);
+
+      // リセット: 60% (0.45) へ戻る
+      resetSettings();
+      expect(masterGainTargets.at(-1)).toBeCloseTo(0.45, 5);
+
+      titleAudio.dispose();
+      vi.advanceTimersByTime(800);
+    } finally {
+      _resetSettingsCacheForTest();
+      vi.useRealTimers();
+      g.window = prevWin;
     }
   });
 });
