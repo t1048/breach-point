@@ -124,10 +124,15 @@ const ENTITY_CLEAR = 0.45;
 const ALLY_CLEAR = 0.65;
 const SPAWN_CLEAR = 1.4;
 
-function distPointToRect(px: number, pz: number, r: Rect): number {
+export function distPointToRect(px: number, pz: number, r: Rect): number {
   const dx = px < r.x0 ? r.x0 - px : px > r.x1 ? px - r.x1 : 0;
   const dz = pz < r.z0 ? r.z0 - pz : pz > r.z1 ? pz - r.z1 : 0;
   return Math.hypot(dx, dz);
+}
+
+/** 人物が箱の矩形に近すぎるか（同じ階だけ） */
+export function crowdsPerson(p: { x: number; z: number; y?: number }, r: Rect, y: number): boolean {
+  return sameFloor(p.y ?? 0, y) && distPointToRect(p.x, p.z, r) < ENTITY_CLEAR;
 }
 
 export function blocked(covers: readonly BoxDef[], box: BoxDef, map: ClearanceMap, gap: number, stageRects: readonly FloorRect[] = []): boolean {
@@ -163,7 +168,7 @@ export function blocked(covers: readonly BoxDef[], box: BoxDef, map: ClearanceMa
     if (sameFloor(a.y ?? 0, y) && distPointToRect(a.x, a.z, r) < ALLY_CLEAR) return true;
   }
   for (const e of map.entities) {
-    if (sameFloor(e.y ?? 0, y) && distPointToRect(e.x, e.z, r) < ENTITY_CLEAR) return true;
+    if (crowdsPerson(e, r, y)) return true;
   }
   return false;
 }
@@ -249,25 +254,49 @@ export function roomOpenings(map: ClearanceMap, rect: Rect, y: number): DoorDef[
 /** これ未満の孤立した自由域（格子セル数）は「人が立てる袋小路」とみなさない（格子の端数） */
 const POCKET_MIN_CELLS = 3;
 
+/** 昇順の列 v で、limit より大きい最初の番号 */
+function firstAbove(v: Float64Array, limit: number): number {
+  let lo = 0;
+  let hi = v.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (v[mid]! > limit) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+}
+
 /**
  * 部屋 room の中で、blockers（吹き抜け・家具）を体の半径 + 余裕（WALK_CLEAR）だけ太らせて避けたときの動線。
  * - connected: 扉の内側どうしが格子上で繋がっているか（扉が 1 枚以下なら true）
+ * - labels: 扉ごとの、内側の自由域の番号（同じ番号なら歩いて行き来できる。1m 以内に立てる点が無ければ -1）
  * - unreached: 扉から（扉が無ければ最大の連結域から）歩いて行けない自由域のセル数（袋小路・閉じ込め）
  */
-export function roomReach(room: Rect, blockers: readonly Rect[], doors: readonly DoorDef[]): { connected: boolean; unreached: number } {
+export function roomReach(room: Rect, blockers: readonly Rect[], doors: readonly DoorDef[]): { connected: boolean; unreached: number; labels: number[] } {
   const nx = Math.max(1, Math.floor((room.x1 - room.x0) / WALK_GRID));
   const nz = Math.max(1, Math.floor((room.z1 - room.z0) / WALK_GRID));
   const cx = (i: number): number => room.x0 + (i + 0.5) * ((room.x1 - room.x0) / nx);
   const cz = (j: number): number => room.z0 + (j + 0.5) * ((room.z1 - room.z0) / nz);
   const free = new Uint8Array(nx * nz);
-  const near = blockers.filter((b) => b.x1 > room.x0 - WALK_CLEAR && b.x0 < room.x1 + WALK_CLEAR && b.z1 > room.z0 - WALK_CLEAR && b.z0 < room.z1 + WALK_CLEAR);
+  const xs = Float64Array.from({ length: nx }, (_, i) => cx(i));
+  const zs = Float64Array.from({ length: nz }, (_, j) => cz(j));
   for (let i = 0; i < nx; i++) {
+    const x = xs[i]!;
+    if (x < room.x0 + WALK_CLEAR - 0.1 || x > room.x1 - WALK_CLEAR + 0.1) continue;
     for (let j = 0; j < nz; j++) {
-      const x = cx(i);
-      const z = cz(j);
-      if (x < room.x0 + WALK_CLEAR - 0.1 || x > room.x1 - WALK_CLEAR + 0.1 || z < room.z0 + WALK_CLEAR - 0.1 || z > room.z1 - WALK_CLEAR + 0.1) continue;
-      const hit = near.some((b) => x > b.x0 - WALK_CLEAR && x < b.x1 + WALK_CLEAR && z > b.z0 - WALK_CLEAR && z < b.z1 + WALK_CLEAR);
-      if (!hit) free[i * nz + j] = 1;
+      const z = zs[j]!;
+      if (z >= room.z0 + WALK_CLEAR - 0.1 && z <= room.z1 - WALK_CLEAR + 0.1) free[i * nz + j] = 1;
+    }
+  }
+  // 障害物ごとに、太らせた矩形の中のマスだけを塗りつぶす（全マス × 全障害物の総当たりは広い部屋で遅い）
+  for (const b of blockers) {
+    const bx0 = b.x0 - WALK_CLEAR;
+    const bx1 = b.x1 + WALK_CLEAR;
+    const bz0 = b.z0 - WALK_CLEAR;
+    const bz1 = b.z1 + WALK_CLEAR;
+    if (bx1 <= xs[0]! || bx0 >= xs[nx - 1]! || bz1 <= zs[0]! || bz0 >= zs[nz - 1]!) continue;
+    for (let i = firstAbove(xs, bx0); i < nx && xs[i]! < bx1; i++) {
+      for (let j = firstAbove(zs, bz0); j < nz && zs[j]! < bz1; j++) free[i * nz + j] = 0;
     }
   }
   // 連結成分ラベリング（4 近傍）
@@ -298,10 +327,10 @@ export function roomReach(room: Rect, blockers: readonly Rect[], doors: readonly
   const seedOf = (d: DoorDef): number => {
     let best = -1;
     let bestD = 1.0;
-    for (let i = 0; i < nx; i++) {
-      for (let j = 0; j < nz; j++) {
+    for (let i = firstAbove(xs, d.x - 1); i < nx && xs[i]! < d.x + 1; i++) {
+      for (let j = firstAbove(zs, d.z - 1); j < nz && zs[j]! < d.z + 1; j++) {
         if (!free[i * nz + j]) continue;
-        const dd = Math.hypot(cx(i) - d.x, cz(j) - d.z);
+        const dd = Math.hypot(xs[i]! - d.x, zs[j]! - d.z);
         if (dd < bestD) {
           bestD = dd;
           best = i * nz + j;
@@ -325,7 +354,7 @@ export function roomReach(room: Rect, blockers: readonly Rect[], doors: readonly
   for (let i = 0; i < sizes.length; i++) {
     if (!reached.has(i) && sizes[i]! >= POCKET_MIN_CELLS) unreached += sizes[i]!;
   }
-  return { connected, unreached };
+  return { connected, unreached, labels: seedLabels };
 }
 
 /**

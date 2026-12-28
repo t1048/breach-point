@@ -294,14 +294,14 @@ export class SuspectMission {
         },
         onRelease: (d, sec) => {
           if (!this.lockDone && !this.trapping && sec < TAP_SEC && !d.locked) {
-            d.toggle(true, this.player.position.x, this.player.position.z);
+            d.toggle(true, this.player.position.x, this.player.position.z, 'player');
           }
           this.lockDone = false;
           this.trapping = false;
         },
         onWheel: (d, steps) => {
           const n = Math.min(Math.abs(steps), 2);
-          for (let i = 0; i < n; i++) d.stepStage(steps < 0 ? 1 : -1, true, this.player.position.x, this.player.position.z);
+          for (let i = 0; i < n; i++) d.stepStage(steps < 0 ? 1 : -1, true, this.player.position.x, this.player.position.z, 'player');
         },
       }),
     );

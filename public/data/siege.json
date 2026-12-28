@@ -55,5 +55,17 @@
     "vehicleGap": { "min": 1.4, "max": 2.4 },
     "truckYawJitter": 14,
     "carYawJitter": 40
+  },
+  "dressing": {
+    "enabled": true,
+    "formations": {
+      "small": { "min": 2, "max": 3 },
+      "medium": { "min": 3, "max": 5 },
+      "large": { "min": 5, "max": 8 }
+    },
+    "maxStagger": { "small": 0, "medium": 1, "large": 2 },
+    "mattressChance": 0.6,
+    "postShare": 0.6,
+    "postHoldSec": 120
   }
 }

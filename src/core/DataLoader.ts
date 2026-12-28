@@ -18,7 +18,9 @@ import type {
   SiegePlayerFatigue,
   SiegeNegotiationConfig,
   SiegeStandoffConfig,
+  SiegeDressingConfig,
   SiegeEntryConfig,
+  SiegeScale,
   AmbushParams,
   MirrorConfig,
   OptiwandConfig,
@@ -97,6 +99,7 @@ import type {
 import { DEDICATED_MOTIF_IDS, DEFAULT_SWAT_HEARING, DEFAULT_SWAT_INTEL, MOTIF_IDS } from './types';
 import { generateMap, pickStageVariant, verifyFallbackFeasibility } from '../world/generator';
 import { applyEntryStaging } from '../world/EntryStaging';
+import { applySiegeDressing } from '../world/SiegeDressing';
 
 import { DataError } from './DataError';
 import { STEP_HEIGHT } from '../world/Walk';
@@ -2019,7 +2022,48 @@ export const DEFAULT_SIEGE: SiegeConfig = {
     truckYawJitter: 14,
     carYawJitter: 40,
   },
+  dressing: {
+    enabled: true,
+    formations: { small: { min: 2, max: 3 }, medium: { min: 3, max: 5 }, large: { min: 5, max: 8 } },
+    maxStagger: { small: 0, medium: 1, large: 2 },
+    mattressChance: 0.6,
+    postShare: 0.6,
+    postHoldSec: 120,
+  },
 };
+
+const SIEGE_SCALES = ['small', 'medium', 'large'] as const satisfies readonly SiegeScale[];
+
+function readDressing(r: Reader, siege: Record<string, unknown>): SiegeDressingConfig {
+  const d = DEFAULT_SIEGE.dressing;
+  const dressing = siege.dressing === undefined ? {} : r.obj(siege.dressing, 'dressing');
+  const formationsRaw = dressing.formations === undefined ? {} : r.obj(dressing.formations, 'dressing.formations');
+  const staggerRaw = dressing.maxStagger === undefined ? {} : r.obj(dressing.maxStagger, 'dressing.maxStagger');
+  const int = (o: Record<string, unknown>, key: string, path: string, fallback: number, max: number): number => {
+    const v = r.numOr(o, key, path, fallback, 0, max);
+    if (!Number.isInteger(v)) r.fail(`${path}.${key}`, '整数が必要です');
+    return v;
+  };
+  const formations = { ...d.formations };
+  const maxStagger = { ...d.maxStagger };
+  for (const scale of SIEGE_SCALES) {
+    const path = `dressing.formations.${scale}`;
+    const range = formationsRaw[scale] === undefined ? {} : r.obj(formationsRaw[scale], path);
+    const min = int(range, 'min', path, d.formations[scale].min, 12);
+    const max = int(range, 'max', path, d.formations[scale].max, 12);
+    if (min > max) r.fail(path, 'min は max 以下である必要があります');
+    formations[scale] = { min, max };
+    maxStagger[scale] = int(staggerRaw, scale, 'dressing.maxStagger', d.maxStagger[scale], 6);
+  }
+  return {
+    enabled: dressing.enabled === undefined ? d.enabled : r.bool(dressing, 'enabled', 'dressing'),
+    formations,
+    maxStagger,
+    mattressChance: r.numOr(dressing, 'mattressChance', 'dressing', d.mattressChance, 0, 1),
+    postShare: r.numOr(dressing, 'postShare', 'dressing', d.postShare, 0, 1),
+    postHoldSec: r.numOr(dressing, 'postHoldSec', 'dressing', d.postHoldSec, 0, 600),
+  };
+}
 
 /** siege.json（必須ファイル。キーの欠落だけ DEFAULT_SIEGE で補う）。 */
 export function validateSiege(raw: unknown, source = 'siege'): SiegeConfig {
@@ -2139,7 +2183,7 @@ export function validateSiege(raw: unknown, source = 'siege'): SiegeConfig {
     carYawJitter: r.numOr(eo, 'carYawJitter', 'entry', de.carYawJitter, 0, 60),
   };
   entry.vehicleGap.max = r.numOr(vgo, 'max', 'entry.vehicleGap', de.vehicleGap.max, entry.vehicleGap.min, 8);
-  return { startFatigue, supplyFatigue, startHour, negotiationStartHour, powerPreCutChance, powerCutFatigue, player, ai, negotiation, standoff, entry };
+  return { startFatigue, supplyFatigue, startHour, negotiationStartHour, powerPreCutChance, powerCutFatigue, player, ai, negotiation, standoff, entry, dressing: readDressing(r, o) };
 }
 
 function readCombat(r: Reader, e: Record<string, unknown>, p: string, required: boolean): CombatParams | undefined {
@@ -3311,8 +3355,9 @@ export const DataLoader = {
     const picked = pickStageVariant(effectiveStage, seed);
     const [tpl, siege] = await Promise.all([DataLoader.loadGeneratorTemplate(picked.generator), DataLoader.loadSiege()]);
     validateGeneratorReferences(tpl, profiles);
-    // 敷地外周の待機エリア（警察・SWAT 車両の裏）と突入口の候補（玄関・裏口・ときどき屋上）を足す
-    const stage2 = (map: MapData): MapData => applyEntryStaging(map, siege.entry);
+    // 敷地外周の待機エリア（警察・SWAT 車両の裏）と突入口の候補（玄関・裏口・ときどき屋上）を足し、
+    // 屋内に立てこもりの盾を置く（突入口が決まってから、そちらへ向けて置く）
+    const stage2 = (map: MapData): MapData => applySiegeDressing(applyEntryStaging(map, siege.entry), siege.dressing);
     if (tpl.type === 'modular') {
       // 扉リーフ高は doors.json の height を一元契約として生成器へ渡す（§2.2）。
       const doorLeafHeight = modularDoorLeafHeight(doorConfig);
