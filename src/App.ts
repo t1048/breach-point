@@ -63,6 +63,7 @@ import { SquadSystem, scaleInventory, type Cell } from './modes/swat_mode/Squad'
 import { listExteriorEntries } from './modes/swat_mode/SwatSquadTactics';
 import { SwatTeam } from './modes/suspect_mode/SwatTeam';
 import { applyMissionRoster, indoorFloorArea } from './rules/MissionRoster';
+import { assignSiegePosts } from './world/SiegeDressing';
 import {
   getEffectiveSuspectLoadout,
   getEffectiveSwatLoadout,
@@ -305,7 +306,7 @@ export class App {
     const suspectUnlocks = getSuspectUnlocks();
     const swatLoadout = getEffectiveSwatLoadout();
     const suspectLoadoutCfg = getEffectiveSuspectLoadout();
-    map = applyMissionRoster(map);
+    map = assignSiegePosts(applyMissionRoster(map), siegeCfg.dressing);
     // 突入口: SWAT モードはプレイヤーの選択、容疑者モードは敵 SWAT がシードと無関係にその場で選ぶ
     const entryId = suspect ? pickSuspectModeEntry(map, siegeCfg.entry.suspectModeWeights, Math.random) : (entry.id ?? null);
     map = applyEntryPoint(map, entryId);

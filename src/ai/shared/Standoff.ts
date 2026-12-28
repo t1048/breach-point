@@ -11,6 +11,8 @@ import { stepToward, type XZ } from './SquadRoute';
 export interface StandoffView {
   /** true = 膠着中で、a と b が屋内と屋外に分かれている（この 2 点の間では交戦を始めない） */
   holdsFire(a: Vec3, b: Vec3): boolean;
+  /** 膠着が続いているか */
+  readonly holding?: boolean;
   /** 窓越しに相手を見た容疑者が身を引く距離(m)と、警戒を続ける秒数 */
   readonly shyRetreatM: number;
   readonly shyHoldSec: number;

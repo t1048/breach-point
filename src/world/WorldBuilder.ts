@@ -15,6 +15,7 @@ import { atmosphereOf, isNightRaid } from './NightRaid';
 import { RoomLightPool, type LightSpot } from './RoomLightPool';
 import { vehicleBoxes } from './EntryStaging';
 import { batchStaticMeshes } from './StaticBatcher';
+import { SIEGE_SHIELD_PROPS } from './SiegeDressing';
 import { SiegePerimeter } from './SiegePerimeter';
 
 /** 太陽の影を描く範囲（カメラ中心の半径 m） */
@@ -46,6 +47,8 @@ export interface Collider {
   sweep?: { minX: number; minZ: number; maxX: number; maxZ: number };
   /** true の間、投擲物（フラッシュバン・CS ガス）の衝突と投擲計画の射線から外す（開き動作中のドア板） */
   throwPass?: boolean;
+  /** 立てこもりの盾。裏に張り付いて撃つので、AI は自分の盾の縁に当てないよう横へ出て撃つ */
+  siegeShield?: boolean;
 }
 
 const DEG2RAD = Math.PI / 180;
@@ -298,7 +301,7 @@ export class WorldBuilder {
       this.colliders.push(
         def.prop === 'rail'
           ? { kind: 'rail', aabb: boxToAABB(def), throwPass: true }
-          : { kind: 'cover', aabb: boxToAABB(def) },
+          : { kind: 'cover', aabb: boxToAABB(def), ...(SIEGE_SHIELD_PROPS.has(def.prop ?? '') ? { siegeShield: true } : {}) },
       );
     }
     this.buildBoxes(plain, 'cover', 'wood', 0x8b5a2b);
