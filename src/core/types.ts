@@ -122,6 +122,18 @@ export interface EntityDef {
   y?: number;
   /** 度数。省略時 0 */
   yaw?: number;
+  /** 立てこもりの盾の裏の持ち場（world/SiegeDressing.ts の assignSiegePosts が足す） */
+  post?: SiegePostDef;
+}
+
+/** 盾の裏の持ち場。nx・nz は敵側の単位ベクトル（軸平行） */
+export interface SiegePostDef {
+  /** しゃがんで盾越しに撃つか（false = 背の高い盾の裏に立つ） */
+  crouch: boolean;
+  nx: number;
+  nz: number;
+  /** 突入が始まってから持ち場を守る最長の秒数 */
+  holdSec: number;
 }
 
 export interface RoomDef {
@@ -2024,7 +2036,7 @@ export interface SiegeDressingConfig {
   mattressChance: number;
   /** 盾の裏で構える容疑者の割合の上限（0〜1） */
   postShare: number;
-  /** 盾の裏を守る最長の秒数 */
+  /** 突入が始まってから盾の裏を守る最長の秒数 */
   postHoldSec: number;
 }
 

@@ -30,6 +30,8 @@ export interface MapReviewStats {
   siegeFormationCount?: number;
   siegeTarget?: number;
   siegePropCount?: number;
+  /** 盾の裏へ移した容疑者の数 */
+  siegePostCount?: number;
 }
 
 export interface MapReviewBreaker {

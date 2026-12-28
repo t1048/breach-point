@@ -28,7 +28,7 @@ export interface SiegeDressingInfo {
   target: number;                 // 目標の陣形の数
   entryRoomId: string | null;     // 正面側の 1 か所を置いた部屋。置けなければ null
 }
-// n = 敵側の単位ベクトル（軸平行）。holdSec = 持ち場を守る最長の秒数
+// n = 敵側の単位ベクトル（軸平行）。holdSec = 突入が始まってから持ち場を守る最長の秒数
 export interface SiegePostDef { crouch: boolean; nx: number; nz: number; holdSec: number }
 
 // 追加（どちらも省略可）
@@ -186,13 +186,14 @@ export function doorsStayConnected(room: Rect, blockers: readonly Rect[], doors:
 ```ts
 export class SiegePost {
   constructor(at: { x: number; z: number }, def: SiegePostDef);
+  readonly at: { x: number; z: number };
   readonly crouch: boolean;
   get holding(): boolean;
-  /** 持ち場にいる間だけ時間を進める。0.6m より離れたか、holdSec を過ぎたら release する */
+  /** 時間を進める（膠着中は呼ぶ側が dt = 0 を渡す）。0.6m より離れたか、holdSec を過ぎたら release する */
   tick(body: HumanoidBody, dt: number): void;
   /** 点が盾の正面側か（持ち場から見て n から左右 60 度以内） */
   inFront(x: number, z: number): boolean;
-  face(body: HumanoidBody): void;
+  face(body: HumanoidBody): void;        // 瞬時には向かない（HumanoidBody の旋回の上限 turnBudget に従う）
   release(): void;                       // 1 度外れたら戻らない
 }
 ```
@@ -272,7 +273,7 @@ export class SiegePost {
 2. `makesTightWallSlot(inner, r)` が false、かつ 4 辺の隙間がどれも 0.5 より大きく 0.9 未満でない。**既存の関数は長さ 0.8 未満の家具を見逃す**（`SLOT_MIN_RUN`。`Placement.ts:14-25`）ので、後半の条件が要る。試作では、これが無いと幅 3m 以下の通路の中央の箱で扉の分断が 300 マップ中 9 組起き、足すと 600 マップで 0 になった。
 3. 部屋の中の手すり・腰壁（B12）から 0.9 以上。
 4. `blocked(cov, box, map, PROP_PASS_GAP)` が false（家具・ドア・連絡口・階段・開始位置）。
-5. `people` の全員から、箱の**矩形**までの距離が 0.45 以上、中心までが 0.7 以上（`blocked` は中心間の距離しか見ず、幅 1.8 の盾では足りない。§13 の K1 と同じ穴）。
+5. `people` の全員から、箱の**矩形**までの距離が 0.45 以上（`PropClearance.ts` の `crowdsPerson`。`blocked` と同じ関数で、こちらは編成後の人物も見る）。
 6. `items` から 0.3 以上。
 7. 持ち場の点 `中心 − n × (depth/2 + 0.45)` が `inner` の内側 0.3 にあり、`cov`・自分・部屋の中の壁から 0.32 以上（マットレスは除く）。
 8. `roomReach` を、障害物 = 同じ階の `cov` + 部屋の中の壁 + 階段の足元、で呼ぶ。元は行き来できた開口の組（`labels` が同じ）が切れず、`unreached` が**何も取り除く前**の値より増えない。各開口の内側 1m 以内に立てる点が残る。階段口は、足元の点を `x` `z` に入れた仮の `DoorDef` として開口に加える（`roomReach` は `x` `z` だけを使う）。持ち場の点も届く側にある。
@@ -315,7 +316,7 @@ o = `via` の位置、v = 内向き、n = −v、t = v に直交する軸（v �
 | `gate`（種類は `row`、2 個） | 列の幅が取れない玄関用。左右の内壁へ隙間 0.02 で寄せ、幅は 1.2 以下。間の通り道が 0.9〜2.6 の部屋だけ。向き n | d は `row` と同じ、続けて 2.5・2 | 2 個 |
 | `semicircle`（半円、4 個） | 中心 A = v 方向に部屋の奥行の f、t 方向に部屋の中心 + u。前 2 個: `A + n·R ± t·1.3`（向き n）。脇 2 個: `A ± t·(R+0.6)`（向き ±t） | R は 2.4・2（1.6 は前と脇の隙間が 0.9 に届かず必ず失敗する）、f は 0.7・0.6・0.8・0.5、u は 0・±0.8・±1.6 | 3 個以上 |
 | `stagger`（廊下、2〜3 個） | 長い軸に 2.4 間隔。左右の内壁へ交互に、隙間 0.02 で寄せる。幅 = min(1.2, 短辺 − 1.24)。`stacked_boxes` か、同じ部屋の元の家具。向きは長い軸で `via` の側 | 始点 1.8〜3.8 を 0.4 刻み、左右の始まり 2 通り | 2 個以上 |
-| `single` | 部屋を 0.4 格子（端から 0.5）で調べ、o から 2.2 以上（狭い部屋用は 1.5 以上）。`\|距離 − 4\| + 0〜0.3 の乱数` の小さい順に 160 点まで。**向き:** 入口が奥行方向より横方向に離れているときは、入口のある横側を向く（ほかは n）。箱・椅子の山になったら、隣（±2.15）に別の種類をもう 1 つ並べ、置けたら `row` の 2 個と数える。全滅したら、同じ順で左右の壁へ寄せ、幅を min(1.2, 内寸 − 0.92) に縮めて試す | 同左 | 1 個 |
+| `single` | 部屋を 0.4 格子（端から 0.5）で調べ、o から 2.2 以上（狭い部屋用は 1.5 以上）。`\|距離 − 4\| + 0〜0.3 の乱数` の小さい順に 160 点まで。**向き:** 入口が奥行方向より横方向に離れているときは、入口のある横側を向く（ほかは n）。箱・椅子の山になったら、隣（±2.15）に別の種類をもう 1 つ並べ、置けたら `row` の 2 個と数える。家具の無い広い部屋（40㎡以上）では、足す山より先に倒した棚・机・低いテーブルの形を使い、2 つ目は横 1.2〜4・前後 −2.4〜3.2 のずれまで探す（横のずれが大きい順）。正面の 1 か所が広い部屋に 1 個だけのときも、同じように 2 つ目を足す。全滅したら、同じ順で左右の壁へ寄せ、幅を min(1.2, 内寸 − 0.92) に縮めて試す | 同左 | 1 個 |
 
 `stagger` は短辺 2.4〜4.0、長辺 6 以上の部屋だけ。
 
@@ -325,7 +326,8 @@ o = `via` の位置、v = 内向き、n = −v、t = v に直交する軸（v �
 2. 上限 = `ceil(容疑者の人数 × postShare)`。
 3. 部屋と階が同じ（容疑者, 持ち場）の組を全部作り、距離の短い順に並べる。同点は容疑者の id、盾の並び順。
 4. 上から、どちらも未使用で、持ち場の 0.7 以内にほかの人（移した人は移した後の位置）がいない組を採る。上限で終わる。
-5. 採った容疑者: `x` `z` = 持ち場、`yaw` = n を向く角度、`post = { crouch: 盾の高さ < 1.0, nx, nz, holdSec: cfg.postHoldSec }`。高さ 1.2 の盾では立って構える。
+5. 誰かがすでに `post` を持つマップには何もしない（2 度かけても同じ結果）。
+6. 採った容疑者: `x` `z` = 持ち場、`yaw` = n を向く角度、`post = { crouch: 盾の高さ < 1.0, nx, nz, holdSec: cfg.postHoldSec }`。高さ 1.2 の盾では立って構える。
 
 ### 6.6 時間
 
@@ -354,7 +356,8 @@ o = `via` の位置、v = 内向き、n = −v、t = v に直交する軸（v �
 
 | 指標 | 小 | 中 | 大 |
 |---|---|---|---|
-| `SIEGE_*` の error・warning | 0 | 0 | 0 |
+| `SIEGE_*` の error | 0 | 0 | 0 |
+| 持ち場に誰もいない（`SIEGE_NO_POST`。段 2） | 2/200 | 0/200 | 0/200 |
 | 陣形の数（最小・中央・最大） | 2・2・3 | 3・4・5 | 5・6・8 |
 | 目安の下限に届かない | 0/200 | 0/200 | 0/200 |
 | 容疑者のいる部屋に盾が 1 つも無い | 0/200 | 0/200 | 0/200 |
@@ -422,13 +425,18 @@ o = `via` の位置、v = 内向き、n = −v、t = v に直交する軸（v �
 
 `SiegePost` は `def.post` があるときだけ作る。`StateMachine` は**コンストラクタの中で最初の `enter` を呼ぶ**ので、`fsm` を作る前に代入する。秒数は `def.post.holdSec` で届くので、`CombatContext` は変えない。
 
+**突入前（膠着中）は持ち場を離れない（2026-12-28 PL の決定と、段 2 の実装）**
+- 窓越しに SWAT を見ても、呼びかけられても、離れない。`StandoffShy` の後退（最大 2.5m）はせず、その場でしゃがんで相手を向く（`shyHoldSec` の間）。
+- 屋外の敵の物音では、横や後ろからでも離れない（`ALERT` にはなる）。扉を開ける音・破る音は扉の位置が屋内と判定されるので、横や後ろの扉から入られるときは離れる。
+- `holdSec` は膠着が破れてから数える。突入まで何分かかっても持ち場は空かない。
+
 **持ち場にいる間（`holding`）の動き**
 
 | 場所 | 変更 |
 |---|---|
 | `BARRICADED` の `enter`（両方） | `crouch` なら `setPose('crouch')`。ほかは今のまま |
 | `updateBarricaded`（`EnemySuspect.ts:887`、`Accomplice.ts:635`） | 窓越しに身を引く処理の後（SWAT モードは `tryAlertShield` の後）に、`tick`・`face` して戻る。巡回と `updateAlertHide` はしない |
-| `tryBeginAmbush`（`EnemySuspect.ts:969`） | 確率の抽選（993）と入口の決定（1022-1023）は今のまま。入口が `inFront()` なら、`findAmbushSpot` の代わりに持ち場を使う（`x` `z` は持ち場、`crouch` は `post.crouch`、`aim` は入口の高さ 1.1、`doorwayId`、`score: 0`）。入口が正面でなければ `release()` して今の処理へ |
+| `tryBeginAmbush`（`EnemySuspect.ts:969`） | 確率の抽選（993）と入口の決定（1022-1023）は今のまま。入口が `inFront()` なら、`findAmbushSpot` の代わりに持ち場を使う（`x` `z` は持ち場、`crouch` は `post.crouch`、`aim` は入口の高さ 1.1、`doorwayId`、`score: 0`）。入口が正面でなければ `release()` して今の処理へ（膠着中の屋外の物音なら、離れずに `ALERT` だけ） |
 | `onHeardNoise`（`EnemySuspect.ts:1357`、`Accomplice.ts:809`） | 下の「音」のとおり。留まるときは、調査・増援の移動と `findAlertCover` を始めず `ALERT` にする |
 | `updateAlert`（`EnemySuspect.ts:1073`、`Accomplice.ts:671`） | `tick` で時間を進める。`heardAt` が `inFront()` のときだけそちらを見る。違えば `face` |
 
@@ -444,8 +452,8 @@ o = `via` の位置、v = 内向き、n = −v、t = v に直交する軸（v �
 
 | 条件 | 呼ぶ場所 |
 |---|---|
-| 敵を見た | `onSpotted`（`EnemySuspect.ts:1430`、`Accomplice.ts:867`）で、`canPerceive` と `blindLeft` の確認の直後。膠着中の窓越しも含む |
-| 撃たれた（非致死を含む） | `takeHit`（1493／950）、`takeNonlethalHit`（1520／977）の先頭 |
+| 敵を見た | `onSpotted`（`EnemySuspect.ts:1430`、`Accomplice.ts:867`）で、膠着中の窓越しの判定の後。膠着中の窓越しは含まない |
+| 撃たれた（非致死を含む） | `takeHit`（1493／950）、`takeNonlethalHit`（1520／977）の先頭。`Accomplice` では、プレイヤーの流れ弾は非致死も含めて敵の攻撃とみなさず、反応も持ち場の解除もしない |
 | 閃光弾 | `onFlashed`（599／473）の先頭 |
 | ガス | `update`（325／238）で `density > 0` になったとき |
 | 横か後ろから敵が来た | 上の「音」。見えたときは「敵を見た」 |
@@ -453,8 +461,7 @@ o = `via` の位置、v = 内向き、n = −v、t = v に直交する軸（v �
 | 時間切れ・持ち場から 0.6 より離れた | `SiegePost.tick` |
 
 - `release()` は `BARRICADED` か `ALERT` で、待ち伏せ中でなく、目がくらんでいなければ `setPose('stand')` に戻す。姿勢を戻すのは呼ぶ側（`SiegePost` は旗だけを持つ）。
-- **待ち伏せの優先:** 持ち場で待ち伏せが成立しているときに敵を見たら、`release()` の後も今の `onSpotted` のまま即交戦に移る。`ambushSpot` は消さない。
-- **膠着中の窓越し:** 窓から SWAT を見た容疑者は、突入前でも持ち場を失い、身を引いて巡回に戻る。条件どおりだが、窓の多い部屋では盾の裏が早く空く。プレイで気になれば、`standoffAgainst` に当たる間だけ離れない形に変える。
+- **待ち伏せの優先:** 持ち場で待ち伏せが成立しているときに敵を見たら、`release()` の後も今の `onSpotted` のまま即交戦に移る。`ambushSpot` を残すのはこのときだけで、ほかの理由（音・被弾・閃光弾・ガス・時間切れ）で離れるときは待ち伏せも消す。
 
 `ai_profiles.json` の数値と `findAmbushSpot`・`findCover` は変えない。秒数は `siege.json` の `dressing.postHoldSec`。
 
@@ -570,6 +577,8 @@ C3 の手順: 切り出しの前のコミットで `npm run map:export -- --rand
 未決事項: なし。
 
 ## 13. 別の依頼で直す既存の不具合
+
+K1・K2 とも `173cdbb` で修正済み（2026-12-28 にこのブランチへ取り込み）。
 
 どちらも今回の盾とは無関係に、`2a4dfd2` で起きる。
 

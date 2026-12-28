@@ -37,6 +37,7 @@ type Rect = { x0: number; z0: number; x1: number; z1: number };
 /** 盾の検査に使うゲーム側の関数（ssrLoadModule で読む） */
 interface SiegeDeps {
   applySiegeDressing: (map: MapData, cfg: SiegeConfig['dressing']) => MapData;
+  assignSiegePosts: (map: MapData, cfg: SiegeConfig['dressing']) => MapData;
   SIEGE_SHIELD_PROPS: ReadonlySet<string>;
   applyMissionRoster: (map: MapData) => MapData;
   motifById: (id: MotifId) => { props: { counter: string; tall: string; misc: string } };
@@ -200,6 +201,48 @@ function checkSiegeDressing(staged: MapData, map: MapData, cfg: SiegeConfig['dre
   const isBanquet = (prop: string): boolean => prop === 'banquet_table';
   if (countProps(staged.covers, isBanquet).size > countProps(map.covers, isBanquet).size) add('error', 'SIEGE_FIXED_REMOVED', 'The last banquet table was removed.');
   return issues;
+}
+
+/** C8: ミッション開始時の編成のあと、容疑者を盾の裏へ移した結果を調べる。count = 移した人数 */
+function checkSiegePosts(map: MapData, cfg: SiegeConfig['dressing'], deps: SiegeDeps): { count: number; issues: MapReviewIssue[] } {
+  const issues: MapReviewIssue[] = [];
+  const bad = (message: string): void => void issues.push({ severity: 'error', code: 'SIEGE_POST_INVALID', message });
+  const before = deps.applyMissionRoster(map);
+  const after = deps.assignSiegePosts(before, cfg);
+  if (JSON.stringify(deps.assignSiegePosts(after, cfg)) !== JSON.stringify(after)) bad('Assigning posts twice changed the map.');
+  if (before.covers !== after.covers || before.entities.length !== after.entities.length) bad('Covers or the number of people changed.');
+  const roomIdAt = (p: { x: number; z: number; y?: number }): string | undefined =>
+    map.rooms
+      .filter((r) => deps.sameFloor(r.floorY ?? 0, p.y ?? 0) && rectDist(deps.rectOf(r), p.x, p.z) === 0)
+      .sort((a, b) => a.width * a.depth - b.width * b.depth)[0]?.id;
+  let count = 0;
+  after.entities.forEach((e, i) => {
+    const old = before.entities[i]!;
+    if (!e.post) {
+      if (e !== old) bad(`${e.id} changed without a post.`);
+      return;
+    }
+    count++;
+    if (e.type !== 'suspect' || e.id !== old.id || e.profile !== old.profile || e.hp !== old.hp || e.y !== old.y || roomIdAt(e) !== roomIdAt(old)) {
+      bad(`${e.id} is not the same suspect in the same room.`);
+    }
+    // 盾が敵側（正面）にあり、向きも合っている
+    const { nx, nz, crouch } = e.post;
+    const yaw = ((e.yaw ?? 0) * Math.PI) / 180;
+    const solid = map.covers.filter((c) => deps.sameFloor(c.y ?? 0, e.y ?? 0));
+    const shield = solid.some(
+      (c) => deps.SIEGE_SHIELD_PROPS.has(c.prop ?? '') && c.height < 1 === crouch && rectDist(deps.xzOf(c), e.x + nx * 0.6, e.z + nz * 0.6) === 0,
+    );
+    if (!shield || -Math.sin(yaw) * nx - Math.cos(yaw) * nz < 0.99) bad(`${e.id} is not facing the enemy behind a shield.`);
+    for (const c of solid) if (rectDist(deps.xzOf(c), e.x, e.z) < 0.28) bad(`${e.id} stands inside ${String(c.prop)}.`);
+    after.entities.forEach((o, j) => {
+      if (j !== i && deps.sameFloor(o.y ?? 0, e.y ?? 0) && Math.hypot(o.x - e.x, o.z - e.z) < 0.7 - 1e-6) bad(`${e.id} is too close to ${o.id}.`);
+    });
+  });
+  const suspects = after.entities.filter((e) => e.type === 'suspect').length;
+  if (count > Math.ceil(suspects * cfg.postShare)) bad(`${count} of ${suspects} suspects have posts.`);
+  if (count === 0) issues.push({ severity: 'warning', code: 'SIEGE_NO_POST', message: 'No suspect holds a post behind a shield.' });
+  return { count, issues };
 }
 
 interface GenerationJob {
@@ -653,6 +696,9 @@ async function main(): Promise<void> {
 
         const { stats, issues } = analyzerMod.analyzeGeneratedMap(map);
         issues.push(...checkSiegeDressing(staged, map, siege.dressing, siegeDeps));
+        const posts = checkSiegePosts(map, siege.dressing, siegeDeps);
+        issues.push(...posts.issues);
+        stats.siegePostCount = posts.count;
         stats.siegeFormationCount = map.dressing?.formations.length ?? 0;
         stats.siegeTarget = map.dressing?.target ?? 0;
         stats.siegePropCount = map.covers.filter((c) => siegeDeps.SIEGE_SHIELD_PROPS.has(c.prop ?? '')).length;
@@ -765,9 +811,9 @@ async function main(): Promise<void> {
   const counts = bundle.records.flatMap((r) => r.stats?.siegeFormationCount ?? []).sort((a, b) => a - b);
   const siegeIssues = new Map<string, number>();
   for (const r of bundle.records) for (const x of r.issues) if (x.code.startsWith('SIEGE_')) siegeIssues.set(x.code, (siegeIssues.get(x.code) ?? 0) + 1);
-  const props = bundle.records.reduce((n, r) => n + (r.stats?.siegePropCount ?? 0), 0);
+  const sum = (key: 'siegePropCount' | 'siegePostCount'): number => bundle.records.reduce((n, r) => n + (r.stats?.[key] ?? 0), 0);
   console.log(
-    `[map-review] siege formations min/median/max: ${counts[0] ?? 0}/${counts[Math.floor(counts.length / 2)] ?? 0}/${counts[counts.length - 1] ?? 0}, shields: ${props}, issues: ${[...siegeIssues].map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}`,
+    `[map-review] siege formations min/median/max: ${counts[0] ?? 0}/${counts[Math.floor(counts.length / 2)] ?? 0}/${counts[counts.length - 1] ?? 0}, shields: ${sum('siegePropCount')}, suspects at posts: ${sum('siegePostCount')}, issues: ${[...siegeIssues].map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}`,
   );
   console.log(`[map-review] JSON: ${jsonOutPath}`);
   console.log(`[map-review] HTML: ${htmlOutPath}`);

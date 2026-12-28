@@ -16,7 +16,7 @@ import { inset, rectContainsPoint, rectsOverlap, round3, type Rect } from './gen
 import { makesTightWallSlot, PROP_CLOSED_GAP, PROP_PASS_GAP } from './generator/Placement';
 import { normalizeSeed, Rng } from './generator/Rng';
 import { motifById } from './Motif';
-import { blocked, buildOpeningKeepOuts, isToiletId, onRectBoundary, rectOf, roomOpenings, roomReach, sameFloor, xzOf } from './PropClearance';
+import { blocked, buildOpeningKeepOuts, crowdsPerson, distPointToRect, isToiletId, onRectBoundary, rectOf, roomOpenings, roomReach, sameFloor, xzOf } from './PropClearance';
 
 /**
  * 立てこもりの家具配置。家具を倒して・積んで作った盾を、突入口から見える部屋と容疑者のいる部屋に置く。
@@ -96,8 +96,8 @@ const SHIELD_GAP = PROP_PASS_GAP;
 const POST_BEHIND = 0.45;
 const POST_RADIUS = 0.32;
 const POST_WALL_CLEAR = 0.3;
-const PERSON_RECT_CLEAR = 0.45;
-const PERSON_CENTER_CLEAR = 0.7;
+/** 持ち場どうし・ほかの人との最小の間隔 */
+const POST_SEPARATION = 0.7;
 const ITEM_CLEAR = 0.3;
 const WALL_HUG = 0.02;
 const MIN_ROOM_SIDE = 1.9;
@@ -106,6 +106,10 @@ const SINGLE_MAX_POINTS = 160;
 const ROW_PITCH = 2.65;
 /** 足した箱・椅子の山を 2 つ並べるときの間隔（幅 1.2 + 人が通れる 0.9 + 丸めの余裕） */
 const PILE_PITCH = 2.15;
+/** 家具の無い広い部屋（㎡）。倒した棚・机の形も足し、2 つ目を前後にずらした所まで探す */
+const WIDE_ROOM_AREA = 40;
+const PAIR_SIDES: readonly number[] = [PILE_PITCH, -PILE_PITCH, 2.6, -2.6, 3.2, -3.2, 4, -4, 1.6, -1.6, 1.2, -1.2];
+const PAIR_DEPTHS: readonly number[] = [0, 0.8, 1.6, 2.4, 3.2, -1.6, -2.4];
 const GATE_WIDTH = 1.2;
 /** 体（幅 0.56）が隠れる最小の幅 */
 const MIN_SHIELD_WIDTH = 0.9;
@@ -164,6 +168,8 @@ interface Placed {
   box: BoxDef;
   info: RoomInfo;
   post: Point | null;
+  /** 敵側 */
+  n: Dir;
   /** false = 部屋に家具が無く、足した箱・椅子の山 */
   fromFurniture: boolean;
 }
@@ -181,10 +187,6 @@ const opposite = (d: Dir): Dir => ({ x: -d.x, z: -d.z });
 function yawOf(n: Dir): number {
   if (Math.abs(n.z) > Math.abs(n.x)) return n.z > 0 ? 0 : 180;
   return n.x > 0 ? 90 : 270;
-}
-
-function distToRect(r: Rect, x: number, z: number): number {
-  return Math.hypot(Math.max(r.x0 - x, 0, x - r.x1), Math.max(r.z0 - z, 0, z - r.z1));
 }
 
 const snap = (v: number): number => round3(Math.round(v * 20) / 20);
@@ -291,7 +293,7 @@ function findFrontPassage(map: MapData, passages: readonly Passage[]): Passage |
   }
   const sp = map.playerSpawn;
   const outdoor = map.rooms.filter((r) => r.outdoor && sameFloor(r.floorY ?? 0, sp.y));
-  outdoor.sort((a, b) => distToRect(rectOf(a), sp.x, sp.z) - distToRect(rectOf(b), sp.x, sp.z));
+  outdoor.sort((a, b) => distPointToRect(sp.x, sp.z, rectOf(a)) - distPointToRect(sp.x, sp.z, rectOf(b)));
   const steps = new Map<RoomDef, number>();
   const queue: RoomDef[] = [];
   if (outdoor[0]) {
@@ -505,6 +507,8 @@ class Dresser {
       // 1 個しか入らないなら、箱の山より先に、倒した机や棚で置ける所を探す
       const one = (filler: Filler): boolean => this.row(info, 1, ROW_DISTS, filler) || this.row(info, 1, [2.5, 2], filler) || this.single(info, false, filler);
       const ok = this.row(info, 3) || this.row(info, 2) || this.gate(info) || one(null) || one(this.pickFiller()) || (info.suspects > 0 && this.single(info, true));
+      // 広い部屋の正面に 1 個だけだと、立てこもりに見えない
+      if (ok && info.area >= WIDE_ROOM_AREA && this.formations[this.formations.length - 1]!.props === 1) this.addSecond(info);
       this.carryInto = null;
       if (!ok) continue;
       this.entryRoomId = info.room.id;
@@ -642,7 +646,7 @@ class Dresser {
     for (const p of pts.slice(0, SINGLE_MAX_POINTS)) {
       const n = this.towardEntry(info, p, v);
       if (!this.group(info, 'single', [{ ...p, n }], 1, filler, narrow ? 1 : undefined)) continue;
-      if (!narrow) this.pairPile(info, p, n);
+      if (!narrow && !this.placed[this.placed.length - 1]!.fromFurniture) this.addSecond(info);
       return true;
     }
     return this.besideWall(info, pts, minDist, filler);
@@ -680,17 +684,23 @@ class Dresser {
     return v.x !== 0 ? { x: 0, z: Math.sign(dz) } : { x: Math.sign(dx), z: 0 };
   }
 
-  /** 箱や椅子の山は 1 つだけだと置き忘れに見えるので、隣にもう 1 つ並べる（置けなければ 1 つのまま） */
-  private pairPile(info: RoomInfo, p: Point, n: Dir): void {
-    const last = this.placed[this.placed.length - 1]!;
-    if (last.fromFurniture) return;
+  /** 直前に置いた盾の隣にもう 1 つ並べて列にする（置けなければ 1 つのまま）。箱や椅子の山は 1 つだけだと置き忘れに見える。 */
+  private addSecond(info: RoomInfo): void {
+    const { box: p, n } = this.placed[this.placed.length - 1]!;
     const t = { x: Math.abs(n.z), z: Math.abs(n.x) };
-    for (const s of [PILE_PITCH, -PILE_PITCH]) {
-      if (!this.shield(info, { x: round3(p.x + t.x * s), z: round3(p.z + t.z * s) }, n, otherFiller(last.box.prop as Filler))) continue;
-      const f = this.formations[this.formations.length - 1]!;
-      f.kind = 'row';
-      f.props = 2;
-      return;
+    const filler = p.prop === 'stacked_boxes' ? 'stacked_chairs' : 'stacked_boxes';
+    // 広い部屋では、棚や通路に挟まれて真横が空かないことが多いので、前後にずらした所も探す
+    const depths = info.area >= WIDE_ROOM_AREA ? PAIR_DEPTHS : [0];
+    // 入口から見て 1 つ目に隠れないよう、横のずれが大きい所から探す
+    for (const s of info.area >= WIDE_ROOM_AREA ? PAIR_SIDES : [PILE_PITCH, -PILE_PITCH]) {
+      for (const back of depths) {
+        const at = { x: round3(p.x + t.x * s - n.x * back), z: round3(p.z + t.z * s - n.z * back) };
+        if (!this.shield(info, at, n, filler)) continue;
+        const f = this.formations[this.formations.length - 1]!;
+        f.kind = 'row';
+        f.props = 2;
+        return;
+      }
     }
   }
 
@@ -714,7 +724,7 @@ class Dresser {
         const box = this.makeBox(info, 'propped_mattress', spot, opposite(v), bed);
         if (!this.fits(info, box, null, this.covers)) continue;
         this.covers = [...this.covers, box];
-        this.placed.push({ box, info, post: null, fromFurniture: true });
+        this.placed.push({ box, info, post: null, n: opposite(v), fromFurniture: true });
         return;
       }
     }
@@ -767,7 +777,7 @@ class Dresser {
       const post = { x: at.x - n.x * behind, z: at.z - n.z * behind };
       if (!this.fits(info, box, post, cov)) continue;
       this.covers = [...cov, box];
-      this.placed.push({ box, info, post, fromFurniture: c.source !== null });
+      this.placed.push({ box, info, post, n, fromFurniture: c.source !== null });
       return true;
     }
     return false;
@@ -780,9 +790,16 @@ class Dresser {
         .map((source, i) => ({ source, i, d: Math.hypot(source.box.x - at.x, source.box.z - at.z) }))
         .sort((a, b) => a.d - b.d || a.i - b.i)
         .map(({ source }) => ({ prop: source.shield, source }));
-    const out = byDistance(this.sourcesIn(info.room, true));
+    const own = this.sourcesIn(info.room, true);
+    const out = byDistance(own);
     out.push(...byDistance(this.carriedInto(info)));
-    if (filler) out.push({ prop: filler, source: null });
+    if (filler) {
+      // 家具の無い広い部屋: どこかから運び込んだことにした棚・机を、箱や椅子より先に使う
+      if (own.length === 0 && info.area >= WIDE_ROOM_AREA) {
+        out.push({ prop: filler === 'stacked_boxes' ? 'toppled_shelf' : 'tipped_desk', source: null }, { prop: 'tipped_low_table', source: null });
+      }
+      out.push({ prop: filler, source: null });
+    }
     return out;
   }
 
@@ -855,18 +872,15 @@ class Dresser {
     if (makesTightWallSlot(inner, r)) return false;
     if (info.innerWalls.some((w) => rectsOverlap(inset(r, -SHIELD_GAP), w))) return false;
     if (blocked(cov, box, this.map, SHIELD_GAP)) return false;
-    for (const p of this.people) {
-      if (!sameFloor(p.y ?? 0, y)) continue;
-      if (distToRect(r, p.x, p.z) < PERSON_RECT_CLEAR || Math.hypot(p.x - box.x, p.z - box.z) < PERSON_CENTER_CLEAR) return false;
-    }
-    if (this.map.items.some((i) => Math.abs((i.y ?? 0) - y) < 1.5 && distToRect(r, i.x, i.z) < ITEM_CLEAR)) return false;
+    if (this.people.some((p) => crowdsPerson(p, r, y))) return false;
+    if (this.map.items.some((i) => Math.abs((i.y ?? 0) - y) < 1.5 && distPointToRect(i.x, i.z, r) < ITEM_CLEAR)) return false;
     const same = cov.filter((c) => sameFloor(c.y ?? 0, y)).map(xzOf);
     if (post) {
       if (!rectContainsPoint(inset(inner, POST_WALL_CLEAR), post.x, post.z)) return false;
-      if ([...same, ...info.innerWalls].some((b) => distToRect(b, post.x, post.z) < POST_RADIUS)) return false;
+      if ([...same, ...info.innerWalls].some((b) => distPointToRect(post.x, post.z, b) < POST_RADIUS)) return false;
     }
     const posts = this.placed.flatMap((p) => (p.info === info && p.post ? [p.post] : []));
-    if (posts.some((p) => distToRect(r, p.x, p.z) < POST_RADIUS)) return false;
+    if (posts.some((p) => distPointToRect(p.x, p.z, r) < POST_RADIUS)) return false;
     if (!this.onFloor(info, r, post)) return false;
     return this.staysWalkable(info, [...same, r], post ? [...posts, post] : posts);
   }
@@ -919,4 +933,69 @@ export function applySiegeDressing(map: MapData, cfg: SiegeDressingConfig): MapD
   dresser.run();
   const dressing: SiegeDressingInfo = { formations: dresser.formations, target, entryRoomId: dresser.entryRoomId };
   return { ...map, covers: dresser.covers, dressing };
+}
+
+/** 盾の裏に立つ人の位置。n は敵側 */
+interface ShieldPost extends Point {
+  room: RoomDef | null;
+  y: number;
+  n: Dir;
+  crouch: boolean;
+}
+
+function postsOf(map: MapData): ShieldPost[] {
+  const out: ShieldPost[] = [];
+  for (const c of map.covers) {
+    if (!SIEGE_SHIELD_PROPS.has(c.prop ?? '') || c.prop === 'propped_mattress') continue;
+    const yaw = ((c.yaw ?? 0) * Math.PI) / 180;
+    const n = { x: Math.round(Math.sin(yaw)), z: Math.round(Math.cos(yaw)) };
+    const behind = c.depth / 2 + POST_BEHIND;
+    out.push({
+      x: round3(c.x - n.x * behind),
+      z: round3(c.z - n.z * behind),
+      y: c.y ?? 0,
+      room: roomAt(map.rooms, c.x, c.z, c.y ?? 0),
+      n,
+      crouch: c.height < 1,
+    });
+  }
+  return out;
+}
+
+/**
+ * 盾と同じ部屋にいる容疑者を、近い組から盾の裏へ移し、入口を向かせる。
+ * 部屋はまたがず、人数・id・順序も変えない。applyMissionRoster の後にかける。
+ */
+export function assignSiegePosts(map: MapData, cfg: SiegeDressingConfig): MapData {
+  if (!cfg.enabled || map.entities.some((e) => e.post)) return map;
+  const suspects = map.entities.filter((e) => e.type === 'suspect');
+  const limit = Math.ceil(suspects.length * cfg.postShare);
+  const posts = postsOf(map);
+  const pairs = suspects.flatMap((e) => {
+    const room = roomAt(map.rooms, e.x, e.z, e.y ?? 0);
+    if (!room) return [];
+    return posts.flatMap((post, i) => (post.room === room ? [{ e, post, i, d: Math.hypot(e.x - post.x, e.z - post.z) }] : []));
+  });
+  pairs.sort((a, b) => a.d - b.d || a.e.id.localeCompare(b.e.id) || a.i - b.i);
+  const moved = new Map<string, EntityDef>();
+  const taken = new Set<number>();
+  for (const { e, post, i } of pairs) {
+    if (moved.size >= limit) break;
+    if (moved.has(e.id) || taken.has(i)) continue;
+    const crowded = map.entities.some((o) => {
+      const p = moved.get(o.id) ?? o;
+      return o !== e && sameFloor(p.y ?? 0, post.y) && Math.hypot(p.x - post.x, p.z - post.z) < POST_SEPARATION;
+    });
+    if (crowded) continue;
+    taken.add(i);
+    moved.set(e.id, {
+      ...e,
+      x: post.x,
+      z: post.z,
+      yaw: round3((Math.atan2(-post.n.x, -post.n.z) * 180) / Math.PI),
+      post: { crouch: post.crouch, nx: post.n.x, nz: post.n.z, holdSec: cfg.postHoldSec },
+    });
+  }
+  if (moved.size === 0) return map;
+  return { ...map, entities: map.entities.map((e) => moved.get(e.id) ?? e) };
 }

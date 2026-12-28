@@ -124,10 +124,15 @@ const ENTITY_CLEAR = 0.45;
 const ALLY_CLEAR = 0.65;
 const SPAWN_CLEAR = 1.4;
 
-function distPointToRect(px: number, pz: number, r: Rect): number {
+export function distPointToRect(px: number, pz: number, r: Rect): number {
   const dx = px < r.x0 ? r.x0 - px : px > r.x1 ? px - r.x1 : 0;
   const dz = pz < r.z0 ? r.z0 - pz : pz > r.z1 ? pz - r.z1 : 0;
   return Math.hypot(dx, dz);
+}
+
+/** 人物が箱の矩形に近すぎるか（同じ階だけ） */
+export function crowdsPerson(p: { x: number; z: number; y?: number }, r: Rect, y: number): boolean {
+  return sameFloor(p.y ?? 0, y) && distPointToRect(p.x, p.z, r) < ENTITY_CLEAR;
 }
 
 export function blocked(covers: readonly BoxDef[], box: BoxDef, map: ClearanceMap, gap: number, stageRects: readonly FloorRect[] = []): boolean {
@@ -163,7 +168,7 @@ export function blocked(covers: readonly BoxDef[], box: BoxDef, map: ClearanceMa
     if (sameFloor(a.y ?? 0, y) && distPointToRect(a.x, a.z, r) < ALLY_CLEAR) return true;
   }
   for (const e of map.entities) {
-    if (sameFloor(e.y ?? 0, y) && distPointToRect(e.x, e.z, r) < ENTITY_CLEAR) return true;
+    if (crowdsPerson(e, r, y)) return true;
   }
   return false;
 }

@@ -30,6 +30,7 @@ import { HumanoidBody } from '../../ai/shared/HumanoidBody';
 import type { TextureLibrary } from '../../world/Materials';
 import { Morale } from '../../ai/shared/Morale';
 import { StateMachine } from '../../ai/shared/StateMachine';
+import { SiegePost } from '../../ai/shared/SiegePost';
 import { StandoffShy, type StandoffView } from '../../ai/shared/Standoff';
 import type { AiFatigueEffects } from '../../rules/siegeFatigue';
 
@@ -137,6 +138,8 @@ export class EnemySuspect implements HitTarget {
   private hideCover: XZ | null = null;
   /** 膠着中に窓越しに SWAT を見た: 撃たずに窓から身を引く */
   private readonly standoffShy = new StandoffShy();
+  /** 立てこもりの盾の裏の持ち場（無い容疑者は null） */
+  private readonly post: SiegePost | null;
   private readonly standoffSelfTmp: Vec3 = { x: 0, y: 0, z: 0 };
   private hideCd = 3;
   private hiding = false;
@@ -180,6 +183,8 @@ export class EnemySuspect implements HitTarget {
       profile.shield && this.combat && ctx?.civilians
         ? new HostageShieldBehavior(profile.shield, this.id, this.body, bus, ctx)
         : null;
+    // StateMachine は作るときに最初の enter を呼ぶので、先に代入する
+    this.post = def.post ? new SiegePost({ x: def.x, z: def.z }, def.post) : null;
     this.fsm = new StateMachine<SuspectState>(
       {
         [SuspectState.BARRICADED]: {
@@ -189,7 +194,7 @@ export class EnemySuspect implements HitTarget {
             this.nav?.reset();
             this.hideCover = null;
             this.hiding = false;
-            if (this.blindLeft <= 0) this.body.setPose('stand');
+            if (this.blindLeft <= 0) this.body.setPose(this.post?.holding && this.post.crouch ? 'crouch' : 'stand');
             if (this.mobility) this.patrolTimer = this.nextPatrolInterval();
           },
           update: (dt) => this.updateBarricaded(dt),
@@ -355,6 +360,7 @@ export class EnemySuspect implements HitTarget {
     this.syncGasCombatParams();
     const gasK = this.gasLevel / 100;
     if (density > 0) {
+      this.leavePost();
       // 完全非致死: HP は一切減らさず士気低下のみで投降・あぶり出しを促す
       this.morale.shift(-GAS_MORALE_DRAIN_PER_SEC * Math.max(0.35, density) * dt);
     }
@@ -595,9 +601,15 @@ export class EnemySuspect implements HitTarget {
     return true;
   }
 
+  /** 盾の裏の持ち場を守っているか（デバッグ・検証用） */
+  get isHoldingPost(): boolean {
+    return this.post?.holding ?? false;
+  }
+
   /** フラッシュ直撃。士気低下は MoraleSystem が行い、こちらは視界喪失。 */
   onFlashed(seconds: number): void {
     if (!this.alive || !Number.isFinite(seconds) || seconds <= 0) return;
+    this.leavePost();
     this.blindLeft = Math.max(this.blindLeft, seconds);
     this.clearAmbush(); // 閃光で視界を失うと待ち伏せは崩れる
   }
@@ -611,6 +623,7 @@ export class EnemySuspect implements HitTarget {
   }
 
   private setState(to: SuspectState): void {
+    if (to !== SuspectState.BARRICADED && to !== SuspectState.ALERT) this.leavePost();
     this.fsm.transition(to);
   }
 
@@ -658,6 +671,44 @@ export class EnemySuspect implements HitTarget {
       this.nav?.reset();
     }
     return true;
+  }
+
+  // ---------------------------------------------------------------- 盾の裏の持ち場
+
+  /** 持ち場を離れる（戻らない）。keepAmbush = 待ち伏せが成立している最中に敵を見たときだけ、待ち伏せを残して即交戦へつなぐ。 */
+  private leavePost(keepAmbush = false): void {
+    if (!this.post?.holding) return;
+    this.post.release();
+    this.afterPostLost(keepAmbush);
+  }
+
+  private afterPostLost(keepAmbush = false): void {
+    if (!keepAmbush) this.clearAmbush();
+    if (this.canPerceive && !this.ambushSpot && this.blindLeft <= 0) this.body.setPose('stand');
+  }
+
+  /** 守る時間を進める。突入が始まるまで（膠着中）は数えない。戻り値 = まだ持ち場にいるか */
+  private tickPost(dt: number): boolean {
+    if (!this.post?.holding) return false;
+    this.post.tick(this.body, this.ctx?.standoff?.()?.holding ? 0 : dt);
+    if (this.post.holding) return true;
+    this.afterPostLost();
+    return false;
+  }
+
+  /** 盾の裏で入口へ構える。窓越しに SWAT を見ている間は、下がらずにしゃがんで相手を向く。 */
+  private holdPost(dt: number): void {
+    const post = this.post;
+    if (!post) return;
+    const watching = this.standoffShy.update(this.body, this.ctx?.colliders ?? [], dt, 0, 0);
+    this.body.setPose(watching || post.crouch ? 'crouch' : 'stand');
+    this.body.setReadyPose('high');
+    if (watching) return;
+    if (this.state === SuspectState.ALERT && this.heardAt && post.inFront(this.heardAt.x, this.heardAt.z)) {
+      this.body.faceToward(this.heardAt.x, this.heardAt.z);
+    } else {
+      post.face(this.body);
+    }
   }
 
   /** 警告を受けた（pos=警告者位置、pressureScale=味方数値優位による威圧倍率）。 */
@@ -885,6 +936,11 @@ export class EnemySuspect implements HitTarget {
 
   /** BARRICADED: プロファイルに応じた部屋間巡回（非敵対ステート内で完結）。 */
   private updateBarricaded(dt: number): void {
+    if (this.tickPost(dt)) {
+      if (!this.standoffShy.active && this.tryAlertShield(dt)) return;
+      this.holdPost(dt);
+      return;
+    }
     if (this.updateStandoffShy(dt)) return;
     const mob = this.mobility;
     if (!mob || !this.combat || !this.nav || this.blindLeft > 0) return;
@@ -962,7 +1018,9 @@ export class EnemySuspect implements HitTarget {
     this.ambushSpot = null;
     this.ambushReady = false;
     this.ambushElapsed = 0;
-    if (this.managed && this.state !== SuspectState.HESITATE && this.blindLeft <= 0) this.body.setPose('stand');
+    if (this.managed && this.state !== SuspectState.HESITATE && this.blindLeft <= 0) {
+      this.body.setPose(this.post?.holding && this.post.crouch ? 'crouch' : 'stand');
+    }
   }
 
   /** 室内の入口方向へ待ち伏せる位置を決める。成功したら true（既存の調査移動・遮蔽退避は行わない）。 */
@@ -1022,7 +1080,25 @@ export class EnemySuspect implements HitTarget {
     cand.sort((a, b) => Math.hypot(a.x - pos.x, a.z - pos.z) - Math.hypot(b.x - pos.x, b.z - pos.z));
     const entry = cand[0]!;
     if (Math.hypot(entry.x - pos.x, entry.z - pos.z) > params.maxDist) return false;
-    const spot = findAmbushSpot({
+    let postSpot: AmbushSpot | null = null;
+    if (this.post?.holding) {
+      if (this.post.inFront(entry.x, entry.z)) {
+        // 盾の裏がそのまま待ち伏せの位置になる
+        postSpot = {
+          x: this.post.at.x,
+          z: this.post.at.z,
+          crouch: this.post.crouch,
+          aim: { x: entry.x, y: rect.floorY + 1.1, z: entry.z },
+          doorwayId: entry.id,
+          score: 0,
+        };
+      } else if (this.standoffAgainst(pos)) {
+        return false; // 突入前の外の物音: 持ち場のまま警戒する
+      } else {
+        this.leavePost();
+      }
+    }
+    const spot = postSpot ?? findAmbushSpot({
       colliders: this.ctx.colliders,
       room: rect,
       doorway: entry,
@@ -1072,7 +1148,14 @@ export class EnemySuspect implements HitTarget {
 
   private updateAlert(dt: number): void {
     if (this.tryAlertShield(dt)) return;
+    const atPost = this.tickPost(dt);
     if (this.ambushSpot && this.updateAmbush(dt)) return;
+    if (atPost) {
+      this.holdPost(dt);
+      this.alertTimer += dt;
+      this.calmDown();
+      return;
+    }
     if (this.alertMoveTarget && this.combat && this.mobility && this.nav && this.blindLeft <= 0) {
       this.alertMoveElapsed += dt;
       const speedScale =
@@ -1114,6 +1197,11 @@ export class EnemySuspect implements HitTarget {
         this.body.faceToward(this.body.px + Math.sin(bearing), this.body.pz + Math.cos(bearing));
       }
     }
+    this.calmDown();
+  }
+
+  /** ALERT のまま何も起きなければ BARRICADED へ戻る */
+  private calmDown(): void {
     if (this.combat && this.alertTimer >= this.combat.alertCalmSec) {
       this.heardAt = null;
       this.alertCover = null;
@@ -1361,7 +1449,13 @@ export class EnemySuspect implements HitTarget {
     this.heardAt = target;
     this.alertTimer = 0;
 
+    // 横や後ろから敵の音がしたら持ち場を離れる。突入前の屋外の物音では離れない
+    if (_source !== 'suspect' && !this.post?.inFront(pos.x, pos.z) && !this.standoffAgainst(pos)) this.leavePost();
     if (this.tryBeginAmbush(pos, kind, _source)) {
+      this.setState(SuspectState.ALERT);
+      return;
+    }
+    if (this.post?.holding) {
       this.setState(SuspectState.ALERT);
       return;
     }
@@ -1435,6 +1529,7 @@ export class EnemySuspect implements HitTarget {
       this.shyFromWindow(pos, so);
       return;
     }
+    this.leavePost(true);
     this.body.faceToward(pos.x, pos.z);
     this.known = { x: pos.x, y: pos.y, z: pos.z };
     const params = this.profile.ambush;
@@ -1492,6 +1587,7 @@ export class EnemySuspect implements HitTarget {
    */
   takeHit(amount: number, shooterPos?: Vec3): boolean {
     if (!this.alive) return false;
+    this.leavePost();
     this.hp = Math.max(0, this.hp - amount);
     if (this.hp <= 0) {
       this.setState(SuspectState.DOWN);
@@ -1519,6 +1615,7 @@ export class EnemySuspect implements HitTarget {
    */
   takeNonlethalHit(shooterPos?: Vec3, moraleScale = 1): void {
     if (!this.alive || (!this.managed && this.state !== SuspectState.NEGOTIATION)) return;
+    this.leavePost();
     this.morale.apply('nonlethalHit', moraleScale);
     this.prevMorale = this.morale.value;
     const at = shooterPos ?? this.ctx?.player?.position;
