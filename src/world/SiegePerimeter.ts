@@ -43,9 +43,22 @@ export interface HeliRig {
   /** 今の姿勢から、いつもの位置へ sec 秒で戻す */
   release(sec: number): void;
 }
+/** 突入の演出が動かす装甲車の後ろの扉 */
+export interface TruckRig {
+  /** map.vehicles の番号 */
+  vehicleIndex: number;
+  /** 0 = 閉じる、1 = 開け放つ（いつもの形） */
+  setDoors(open01: number): void;
+}
 export interface InsertionRigs {
   heli: HeliRig | null;
+  trucks: readonly TruckRig[];
 }
+
+/** 装甲車の荷室の寸法（車の局所座標。+X が前） */
+export const TRUCK_BODY = { rear: -4.08, bulkhead: 1.3, floor: 0.55, roof: 2.64, rearAxle: -2.75, frontAxle: 2.95 } as const;
+/** 後ろの扉は、車体の側面に沿うまで開く（途中で止めると、降りる人の通り道をふさぐ） */
+const TRUCK_DOOR_OPEN = (260 * Math.PI) / 180;
 
 /** 敷地の辺。n は外向き法線、t は辺に沿う向き。 */
 interface Side {
@@ -182,11 +195,14 @@ export class SiegePerimeter {
   /** 演出が姿勢を決めている間 true（update の揺れを止める） */
   private heliHeld = false;
   private heliReturn: { from: GFX.Vector3; yaw: number; pitch: number; roll: number; t: number; sec: number } | null = null;
-  private heliShadowDirty = false;
-  private heliShadowAt = -1;
+  /** ヘリか装甲車の扉が動いて、太陽の影が古くなった */
+  private shadowDirty = false;
+  private shadowAt = -1;
   private readonly tmp = new GFX.Vector3();
   /** 突入の演出が動かす部品 */
   readonly rigs: InsertionRigs;
+  private readonly truckRigs: TruckRig[] = [];
+  private swatTex: GFX.Texture | null = null;
 
   constructor(map: MapData, mat: MatFn, private readonly opts: { urban: boolean; lights: 0 | 1 | 2; night: boolean }) {
     this.root.name = 'siege-perimeter';
@@ -209,9 +225,9 @@ export class SiegePerimeter {
     for (const s of sides) this.buildBarrier(s, mat, this.sea);
 
     // 待機エリアの車両（EntryStaging が当たり付きで置いた装甲車・パトカー）。隊員はこの裏に並ぶ
-    for (const v of map.vehicles ?? []) {
+    for (const [i, v] of (map.vehicles ?? []).entries()) {
       const rot = (v.rotY * Math.PI) / 180;
-      if (v.kind === 'armored_truck') this.buildArmoredTruckAt(v.x, v.z, rot, mat);
+      if (v.kind === 'armored_truck') this.buildArmoredTruckAt(v.x, v.z, rot, mat, i);
       else this.buildPoliceCarAt(v.x, v.z, rot, mat, rng);
     }
     // 規制線の外（車道）にも応援のパトカー。海の外にある車の位置が変わらないよう乱数を引いてから海なら捨てる
@@ -240,15 +256,15 @@ export class SiegePerimeter {
     // ヘリ降下: 屋上の上でホバリングする SWAT ヘリ（見た目のみ）
     if (active?.method === 'heli') this.buildHelicopter(active.target, mat);
 
-    this.rigs = { heli: this.makeHeliRig() };
+    this.rigs = { heli: this.makeHeliRig(), trucks: this.truckRigs };
 
     batchStaticMeshes(this.root, {
       cellSize: 24,
-      skip: (o) => Boolean(o.userData.dynamicStrobe) || Boolean(o.userData.dynamicHeli) || (o as GFX.Light).isLight || (o as GFX.Sprite).isSprite,
+      skip: (o) => Boolean(o.userData.dynamicStrobe) || Boolean(o.userData.dynamicHeli) || Boolean(o.userData.dynamicDoor) || (o as GFX.Light).isLight || (o as GFX.Sprite).isSprite,
     });
     this.root.traverse((obj) => {
       if ((obj as GFX.Light).isLight) (obj as GFX.Light).outdoor = true;
-      if (obj === this.root || (obj as GFX.Light).isLight || obj.userData.dynamicHeli) return;
+      if (obj === this.root || (obj as GFX.Light).isLight || obj.userData.dynamicHeli || obj.userData.dynamicDoor) return;
       obj.updateMatrix();
       obj.matrixAutoUpdate = false;
     });
@@ -626,52 +642,144 @@ export class SiegePerimeter {
     this.root.add(g);
   }
 
-  /** SWAT の装甲車。(x, z) は当たり箱（VEHICLE_DIMS）の中心。ローカル X が車長（+X が前） */
-  private buildArmoredTruckAt(x: number, z: number, rotY: number, mat: MatFn): void {
-    const outer = new GFX.Group();
+  /**
+   * SWAT の装甲車。(x, z) は当たり箱（VEHICLE_DIMS）の中心。ローカル X が車長（+X が前）。
+   * 荷室は中空で、後ろの 2 枚の扉はいつも開いている（突入の演出だけが、始めに閉じてから開く）。
+   */
+  private buildArmoredTruckAt(x: number, z: number, rotY: number, mat: MatFn, vehicleIndex: number): void {
     const g = new GFX.Group();
-    // 車体は -3.2〜+5.05（荷室＋運転台）。中心を当たり箱の中心へ合わせる
-    g.position.x = -0.925;
-    outer.add(g);
-    const body = mat('metal', 0x1d2228);
+    g.name = 'armored-truck';
+    const paint = (color: number, roughness: number, metalness: number): GFX.MeshStandardMaterial => new GFX.MeshStandardMaterial({ color, roughness, metalness });
+    const body = paint(0x2b343e, 0.6, 0.18);
+    const panel = paint(0x35404b, 0.58, 0.18);
+    const inner = paint(0x59626b, 0.8, 0.05);
+    const seat = paint(0x23282d, 0.95, 0);
     const dark = mat('metal', 0x0e1013);
+    const trim = mat('metal', 0x3a3d42);
     const glass = mat('glass', 0x22303c);
-    box(g, body, 6.4, 2.1, 2.5, 0, 1.6, 0);
-    box(g, body, 1.9, 1.4, 2.4, 3.9, 1.25, 0);
-    box(g, glass, 0.06, 0.6, 2.0, 4.86, 1.62, 0);
-    box(g, dark, 0.2, 0.4, 2.5, 4.95, 0.6, 0);
-    for (const z of [-1.27, 1.27]) {
-      const w1 = box(g, glass, 1.2, 0.3, 0.04, -0.8, 2.1, z);
-      const w2 = box(g, glass, 1.2, 0.3, 0.04, 1.3, 2.1, z);
-      w1.castShadow = false;
-      w1.userData.noShadow = true;
-      w2.castShadow = false;
-      w2.userData.noShadow = true;
+    const flat = (m: GFX.Mesh): GFX.Mesh => {
+      m.userData.noShadow = true;
+      return m;
+    };
+    const T = TRUCK_BODY;
+    const midX = (T.rear + T.bulkhead) / 2;
+    const lenX = T.bulkhead - T.rear;
+    const midY = (T.floor + T.roof) / 2;
+    // 荷室: 床・屋根・左右の壁・運転席との仕切り
+    box(g, body, lenX, 0.14, 2.4, midX, T.floor - 0.07, 0);
+    box(g, body, lenX, 0.1, 2.4, midX, T.roof - 0.05, 0);
+    box(g, inner, 0.08, T.roof - T.floor, 2.24, T.bulkhead - 0.04, midY, 0);
+    for (const s of [-1, 1]) {
+      box(g, body, lenX, T.roof - T.floor - 0.1, 0.06, midX, midY - 0.05, s * 1.17);
+      flat(box(g, inner, lenX - 0.1, T.roof - T.floor - 0.12, 0.02, midX, midY - 0.05, s * 1.13));
+      // 長椅子（床まで塞ぎ、後輪が荷室の中に見えないようにする）と背もたれ
+      box(g, trim, 4.6, 0.4, 0.42, -1.55, T.floor + 0.2, s * 0.91);
+      flat(box(g, seat, 4.6, 0.07, 0.44, -1.55, T.floor + 0.44, s * 0.9));
+      flat(box(g, seat, 4.4, 0.42, 0.05, -1.55, T.floor + 0.9, s * 1.1));
+      flat(box(g, trim, 4.6, 0.04, 0.04, -1.55, T.roof - 0.24, s * 0.62));
+      // 外板の補強・小窓・銃眼・足場
+      for (const px of [-3.75, -2.1, -0.45, 1.1]) flat(box(g, panel, 0.1, 1.86, 0.03, px, 1.64, s * 1.215));
+      flat(box(g, panel, lenX, 0.12, 0.05, midX, T.roof - 0.1, s * 1.22));
+      for (const px of [-2.9, -1.28, 0.33]) {
+        flat(box(g, panel, 0.86, 0.36, 0.03, px, 2.22, s * 1.21));
+        flat(box(g, glass, 0.7, 0.22, 0.02, px, 2.22, s * 1.232));
+        flat(box(g, dark, 0.13, 0.13, 0.03, px, 1.92, s * 1.225));
+      }
+      // 側面の文字帯（左右 1 枚ずつの薄い板）
+      flat(box(g, mat('metal', 0xd8dade), 3.1, 0.05, 0.02, -1.28, 1.2, s * 1.222));
+      this.addTruckLettering(g, s);
+      box(g, dark, 3.3, 0.08, 0.16, -0.1, 0.5, s * 1.2);
+      // 運転席の扉と窓、鏡
+      box(g, body, 1.55, 1.1, 0.08, 2.05, 1.18, s * 1.13);
+      flat(box(g, glass, 0.8, 0.5, 0.03, 1.95, 2.02, s * 1.1));
+      flat(box(g, trim, 0.2, 0.05, 0.04, 1.75, 1.5, s * 1.18));
+      box(g, dark, 0.08, 0.34, 0.16, 2.78, 1.85, s * 1.2);
+      // 車輪の覆い
+      for (const wx of [T.rearAxle, T.frontAxle]) box(g, dark, 1.3, 0.1, 0.24, wx, 1.1, s * 1.17);
+      for (const wx of [T.rearAxle, T.frontAxle]) this.wheel(g, wx, s * 1.08, 0.5, 0.36, mat);
+      // 前照灯と尾灯
+      flat(box(g, new GFX.MeshBasicMaterial({ color: 0xfff4d8 }), 0.03, 0.16, 0.26, 4.07, 1.16, s * 0.88));
+      flat(box(g, new GFX.MeshBasicMaterial({ color: 0xb02018 }), 0.03, 0.22, 0.09, T.rear - 0.02, 0.62, s * 1.12));
     }
-    for (const x of [-2.2, 0.4, 3.6]) for (const z of [-1.2, 1.2]) this.wheel(g, x, z, 0.55, 0.42, mat);
-    // 側面の文字帯
-    const stripe = box(g, mat('metal', 0xd8dade), 3.6, 0.32, 2.52, -0.5, 1.4, 0);
-    stripe.castShadow = false;
-    stripe.userData.noShadow = true;
-    this.addLightBar(g, 1.7, 2.7, 0, 1.6, new Rng(0x7a11));
-    // ルーフのサーチライト
-    const lamp = new GFX.Mesh(new GFX.CylinderGeometry(0.22, 0.26, 0.36, 14), new GFX.MeshBasicMaterial({ color: 0xfff2d0 }));
+    // 運転席: 後ろへ傾いた前面の窓と、低いボンネット
+    box(g, body, 1.55, 0.1, 2.24, 2.05, 2.5, 0);
+    box(g, body, 0.1, 1.0, 2.24, 2.78, 1.2, 0);
+    const wind = flat(box(g, glass, 0.05, 0.88, 2.06, 2.88, 2.06, 0));
+    wind.rotation.z = 0.24;
+    flat(box(g, body, 0.09, 0.92, 0.09, 2.9, 2.06, 0)).rotation.z = 0.24;
+    const hood = box(g, body, 1.3, 0.78, 2.2, 3.42, 1.05, 0);
+    const pos = hood.geometry.getAttribute('position')!;
+    for (let k = 0; k < pos.count; k++) if (pos.getX(k) > 0) {
+      if (pos.getY(k) > 0) pos.setY(k, pos.getY(k) - 0.16);
+      pos.setZ(k, pos.getZ(k) * 0.93);
+    }
+    for (let k = 0; k < 4; k++) flat(box(g, dark, 0.03, 0.05, 1.2, 4.07, 0.92 + k * 0.1, 0));
+    box(g, dark, 0.14, 0.3, 2.36, 4.08, 0.6, 0);
+    for (const s of [-0.5, 0.5]) box(g, trim, 0.08, 0.62, 0.08, 4.1, 0.82, s);
+    box(g, dark, 6.6, 0.22, 1.5, -0.1, 0.34, 0);
+    // 屋根: 監視口と照明
+    const hatch = new GFX.Mesh(new GFX.CylinderGeometry(0.46, 0.5, 0.1, 18), trim);
+    hatch.position.set(-1.6, T.roof + 0.04, 0);
+    g.add(hatch);
+    const lamp = new GFX.Mesh(new GFX.CylinderGeometry(0.16, 0.2, 0.26, 14), new GFX.MeshBasicMaterial({ color: 0xfff2d0 }));
     lamp.rotation.z = Math.PI / 2;
-    lamp.position.set(-0.4, 2.9, 0.5);
-    lamp.castShadow = false;
-    lamp.userData.noShadow = true;
-    g.add(lamp);
-    // 後部の開いた扉
-    const rear = box(g, body, 0.08, 1.7, 1.15, 0, 0, 0);
-    rear.geometry.translate(0, 0.85, 0.58);
-    rear.position.set(-3.2, 0.7, 1.2);
-    rear.rotation.y = 0.9;
-    outer.position.set(x, 0, z);
-    outer.rotation.y = rotY;
-    outer.traverse((o) => {
+    lamp.position.set(-0.5, T.roof + 0.2, 0.5);
+    g.add(flat(lamp));
+    this.addLightBar(g, 1.0, T.roof + 0.05, 0, 1.6, new Rng(0x7a11));
+    // 荷室の天井の灯り（車の電源なので停電でも点く）と、後ろの踏み段
+    flat(box(g, new GFX.MeshBasicMaterial({ color: 0xffd9a0 }), 3.6, 0.03, 0.1, -1.9, T.roof - 0.115, 0));
+    box(g, dark, 0.22, 0.06, 1.5, T.rear - 0.02, 0.36, 0);
+
+    // 後ろの扉。蝶番は左右の端
+    const doors: { group: GFX.Group; side: number }[] = [];
+    for (const s of [-1, 1]) {
+      const d = new GFX.Group();
+      d.position.set(T.rear, 0, s * 1.17);
+      const h = T.roof - T.floor;
+      box(d, body, 0.07, h, 1.16, 0, midY, -s * 0.58);
+      flat(box(d, inner, 0.02, h - 0.2, 0.98, 0.045, midY, -s * 0.58));
+      flat(box(d, panel, 0.03, 0.4, 0.64, -0.045, 2.18, -s * 0.58));
+      flat(box(d, glass, 0.02, 0.24, 0.48, -0.065, 2.18, -s * 0.58));
+      flat(box(d, trim, 0.05, 0.9, 0.05, -0.06, 1.5, -s * 1.02));
+      d.traverse((o) => {
+        o.userData.dynamicDoor = true;
+      });
+      g.add(d);
+      doors.push({ group: d, side: s });
+    }
+    const setDoors = (open01: number): void => {
+      const k = Math.max(0, Math.min(1, open01));
+      for (const d of doors) d.group.rotation.y = d.side * k * TRUCK_DOOR_OPEN;
+      this.shadowDirty = true;
+    };
+    setDoors(1);
+    this.truckRigs.push({ vehicleIndex, setDoors });
+
+    g.position.set(x, 0, z);
+    g.rotation.y = rotY;
+    g.traverse((o) => {
       if ((o as GFX.Mesh).isMesh && !o.userData.noShadow) (o as GFX.Mesh).castShadow = true;
     });
-    this.root.add(outer);
+    this.root.add(g);
+  }
+
+  /** 装甲車の側面の「SWAT」。左右それぞれ外から読める向きに貼る */
+  private addTruckLettering(g: GFX.Group, side: number): void {
+    this.swatTex ??= canvasTexture(512, 128, (ctx) => {
+      ctx.fillStyle = '#35404b';
+      ctx.fillRect(0, 0, 512, 128);
+      ctx.fillStyle = '#e6eaee';
+      ctx.font = '900 108px Impact, "Arial Black", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('S W A T', 256, 68);
+    });
+    if (!this.swatTex) return;
+    const m = new GFX.Mesh(new GFX.PlaneGeometry(1.9, 0.475), new GFX.MeshStandardMaterial({ map: this.swatTex, roughness: 0.6, metalness: 0.1 }));
+    m.position.set(-1.28, 1.52, side * 1.222);
+    if (side < 0) m.rotation.y = Math.PI;
+    m.userData.noShadow = true;
+    g.add(m);
   }
 
   /** 屋上の降下点の上でホバリングする SWAT ヘリ（見た目のみ。当たりなし）。局所 +X が機首、+Z が右舷 */
@@ -815,7 +923,7 @@ export class SiegePerimeter {
         this.heliReturn = null;
         heli.position.set(p.x, p.y, p.z);
         heli.rotation.set(roll, yaw, pitch);
-        this.heliShadowDirty = true;
+        this.shadowDirty = true;
       },
       aimLamp: (at) => {
         if (!at) {
@@ -856,16 +964,16 @@ export class SiegePerimeter {
     this.heli.position.set(lerp(r.from.x, x, k), lerp(r.from.y, y, k), lerp(r.from.z, this.heliBase.z, k));
     const turn = Math.atan2(Math.sin(this.heliBaseYaw - r.yaw), Math.cos(this.heliBaseYaw - r.yaw));
     this.heli.rotation.set(r.roll * (1 - k), r.yaw + turn * k, r.pitch * (1 - k));
-    this.heliShadowDirty = true;
+    this.shadowDirty = true;
     if (r.t >= r.sec) this.heliReturn = null;
   }
 
-  /** ヘリが大きく動いて、太陽の影を描き直す必要があるか（読むと下りる。約 12 回/秒まで） */
+  /** ヘリや車の扉が動いて、太陽の影を描き直す必要があるか（読むと下りる。約 12 回/秒まで） */
   takeShadowDirty(): boolean {
-    if (!this.heliShadowDirty) return false;
-    if ((this.heliHeld || this.heliReturn) && this.time - this.heliShadowAt < 1 / 12) return false;
-    this.heliShadowDirty = false;
-    this.heliShadowAt = this.time;
+    if (!this.shadowDirty) return false;
+    if (this.time - this.shadowAt < 1 / 12) return false;
+    this.shadowDirty = false;
+    this.shadowAt = this.time;
     return true;
   }
 
@@ -901,6 +1009,7 @@ export class SiegePerimeter {
 
   dispose(): void {
     this.glowTex?.dispose();
+    this.swatTex?.dispose();
     this.strobes.length = 0;
   }
 }

@@ -5,16 +5,22 @@ import { t as tr } from '../core/i18n';
 import type { MapData } from '../core/types';
 import { HumanoidBody } from '../ai/shared/HumanoidBody';
 import type { TextureLibrary } from '../world/Materials';
-import type { InsertionRigs } from '../world/SiegePerimeter';
+import type { InsertionRigs, TruckRig } from '../world/SiegePerimeter';
 import {
   INSERTION,
   cameraAt,
   clamp01,
+  dropHeight,
   ease,
   fadeAt,
   heliPoint,
   heliPoseAt,
+  pathAt,
+  pathLength,
   slideEase,
+  truckEdge,
+  truckPoint,
+  truckWalkAt,
   type ActorPlan,
   type CameraPose,
   type EndPose,
@@ -29,7 +35,7 @@ import {
  * ゲームの状態（敵・隊員・武器・時間・イベント）には触らない。Math.random も使わない。
  */
 
-export type InsertionAudio = Pick<AudioEngine, 'startRotorLoop' | 'playRopeSlide' | 'playBootLanding'>;
+export type InsertionAudio = Pick<AudioEngine, 'startRotorLoop' | 'playRopeSlide' | 'playBootLanding' | 'playTruckDoor'>;
 
 export interface InsertionDeps {
   scene: GFX.Scene;
@@ -94,6 +100,7 @@ export function markInsertionSeen(key: string): void {
 }
 
 const H = INSERTION.heli;
+const T = INSERTION.truck;
 const DOWN = new GFX.Vector3(0, -1, 0);
 const UP = new GFX.Vector3(0, 1, 0);
 /** 目から見た、右手・左手の高さ */
@@ -115,6 +122,9 @@ export class InsertionScene {
   private hands: GFX.Group | null = null;
   private beam: GFX.Group | null = null;
   private readonly puffs: Puff[] = [];
+  private truckRig: TruckRig | null = null;
+  private cabinLight: GFX.PointLight | null = null;
+  private doorsShown = -1;
   private rotor: LoopHandle | null = null;
   private rotorStopped = false;
   private readonly cues = new Set<string>();
@@ -133,6 +143,7 @@ export class InsertionScene {
       this.buildDom();
       this.buildActors();
       if (plan.heli) this.buildHeliProps();
+      if (plan.truck) this.buildTruckProps();
       this.root.traverse((o) => {
         const m = o as GFX.Mesh;
         if (m.isMesh && !(m.material instanceof GFX.MeshBasicMaterial)) m.receiveShadow = true;
@@ -173,6 +184,8 @@ export class InsertionScene {
     const rig = this.deps.rigs.heli;
     rig?.aimLamp(null);
     rig?.release(3);
+    // 扉は、いつもの「開いたまま」へ
+    this.truckRig?.setDoors(1);
     for (const a of this.actors) a.body.dispose();
     this.actors.length = 0;
     disposeObject(this.root);
@@ -237,6 +250,18 @@ export class InsertionScene {
     if (this.plan.povMode === 'move') this.hands = this.buildHands();
     if (this.deps.night) this.beam = this.buildBeam();
     if (!this.deps.lowQuality) this.buildDust();
+  }
+
+  private buildTruckProps(): void {
+    const truck = this.plan.truck!;
+    this.truckRig = this.deps.rigs.trucks.find((r) => r.vehicleIndex === truck.vehicleIndex) ?? null;
+    if (this.deps.lowQuality) return;
+    const at = truckPoint(truck, -2.6, 2.2, 0);
+    const light = new GFX.PointLight(0xffcf94, 0, 5.5, 1.5);
+    light.outdoor = true;
+    light.position.set(at.x, at.y, at.z);
+    this.root.add(light);
+    this.cabinLight = light;
   }
 
   /** 自分の手袋の手（ロープを握った形）。カメラに付けて動かす */
@@ -354,6 +379,7 @@ export class InsertionScene {
     const { plan, deps } = this;
     const t = this.time;
     if (plan.heli) this.applyHeli(t, dt);
+    if (plan.truck) this.applyTruck(t);
     for (const a of this.actors) this.applyActor(a, t, dt);
     cameraAt(plan, deps.end, t, this.pose);
     const cam = deps.camera;
@@ -423,12 +449,68 @@ export class InsertionScene {
     }
   }
 
+  private applyTruck(t: number): void {
+    const truck = this.plan.truck!;
+    // 押し開けて勢いがつき、車体に当たって少し跳ね返る
+    const k = clamp01((t - T.doorFromSec) / (T.doorToSec - T.doorFromSec));
+    const open = k >= 1 ? 1 - 0.035 * Math.sin(Math.PI * clamp01((t - T.doorToSec) / 0.22)) : k * k * (2.2 - 1.2 * k);
+    if (open !== this.doorsShown) {
+      this.doorsShown = open;
+      this.truckRig?.setDoors(open);
+    }
+    if (this.cabinLight) this.cabinLight.intensity = 7 * ease(t, T.doorFromSec, T.doorToSec);
+    this.once('doors', T.doorFromSec, () => this.deps.audio.playTruckDoor(truckPoint(truck, T.edgeX, 1.4, 0)));
+    if (this.plan.povMode !== 'move' || t < T.walkFromSec) return;
+    // 自分の靴音: 0.8m ごとと、地面に降りた所
+    const s = truckWalkAt(this.plan, t);
+    const { x, y, z } = this.pose.pos;
+    const land = truckEdge() + 0.45;
+    const step = Math.floor(s / 0.8);
+    if (s >= land) this.once('ownLand', 0, () => this.deps.audio.playBootLanding({ x, y: y - 1.5, z }));
+    if (step > 0 && Math.abs(step * 0.8 - land) > 0.4) this.once(`step${step}`, 0, () => this.deps.audio.playBootLanding({ x, y: y - 1.6, z }, 0.4));
+  }
+
+  /** 荷室の列から降り、車の角を回って待機位置へ */
+  private applyDismount(a: Actor, t: number, dt: number): void {
+    const { plan, body } = a;
+    const first = plan.path[0]!;
+    const last = plan.path[plan.path.length - 1]!;
+    const total = pathLength(plan.path);
+    if (!a.started) {
+      // 扉が開くまでは見えないので、その間に荷室へ立たせておく
+      a.started = true;
+      const out = plan.path[1]!;
+      body.setPosition(first.x, first.z, first.y, false);
+      body.group.rotation.y = Math.atan2(-(out.x - first.x), -(out.z - first.z));
+    }
+    body.group.visible = t >= T.doorFromSec;
+    if (t >= plan.startSec! && a.walked < total) {
+      a.walked = Math.min(total, a.walked + plan.walkSpeed * dt);
+      const p = pathAt(plan.path, a.walked);
+      const edge = pathLength(plan.path.slice(0, 2));
+      const y = last.y + dropHeight(a.walked - edge);
+      body.setPosition(p.x, p.z, y);
+      if (!a.landed && a.walked >= edge + 0.45) {
+        a.landed = true;
+        this.deps.audio.playBootLanding({ x: p.x, y: last.y, z: p.z });
+      }
+      const next = pathAt(plan.path, Math.min(total, a.walked + 0.5));
+      if (total - a.walked > 0.3) body.faceToward(next.x, next.z);
+    }
+    if (total - a.walked <= 0.3) body.faceToward(body.px - Math.sin(plan.finalYaw), body.pz - Math.cos(plan.finalYaw));
+    body.tick(dt);
+  }
+
   private applyActor(a: Actor, t: number, dt: number): void {
     const { plan, body } = a;
     const last = plan.path[plan.path.length - 1]!;
     const start = plan.startSec;
-    if (start === null || !this.plan.heli) {
+    if (start === null) {
       body.tick(dt);
+      return;
+    }
+    if (!this.plan.heli) {
+      this.applyDismount(a, t, dt);
       return;
     }
     if (t < start) return;
@@ -503,15 +585,21 @@ export class InsertionScene {
     this.fade.style.opacity = String(fadeAt(this.plan, t));
     this.skip.style.opacity = String(0.85 * ease(t, 0.35, 0.6) * (1 - ease(t, total - 0.4, total - 0.1)));
     const n = this.deps.startHour;
-    const second = t >= H.ropeSec;
-    const text = second
-      ? tr('ファストロープ降下', 'Fast-roping in')
-      : this.plan.place === 'terrace'
-        ? tr(`通報から約 ${n} 時間 — 突入班、ルーフテラスへ`, `About ${n} hours in — assault team inbound to the roof terrace`)
-        : tr(`通報から約 ${n} 時間 — 突入班、屋上へ`, `About ${n} hours in — assault team inbound to the roof`);
+    const truck = this.plan.kind === 'truck';
+    const turn = truck ? T.actorFromSec : H.ropeSec;
+    const second = t >= turn;
+    const text = truck
+      ? second
+        ? tr('降車、車両の裏へ', 'Dismount. Stack behind the truck')
+        : tr(`通報から約 ${n} 時間 — 突入班、配置につく`, `About ${n} hours in — assault team moving into position`)
+      : second
+        ? tr('ファストロープ降下', 'Fast-roping in')
+        : this.plan.place === 'terrace'
+          ? tr(`通報から約 ${n} 時間 — 突入班、ルーフテラスへ`, `About ${n} hours in — assault team inbound to the roof terrace`)
+          : tr(`通報から約 ${n} 時間 — 突入班、屋上へ`, `About ${n} hours in — assault team inbound to the roof`);
     if (this.head.textContent !== text) this.head.textContent = text;
-    const inAt = second ? H.ropeSec : 0.25;
-    const outAt = second ? this.plan.povSec - 0.5 : H.ropeSec - 0.25;
+    const inAt = second ? turn : 0.25;
+    const outAt = second ? (truck ? T.povSec : this.plan.povSec) - 0.5 : turn - 0.25;
     this.head.style.opacity = String(ease(t, inAt, inAt + 0.3) * (1 - ease(t, outAt, outAt + 0.25)));
   }
 }

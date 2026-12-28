@@ -1340,8 +1340,9 @@ export class App {
       const rigs = this.world.insertionRigs;
       const solids = this.world.colliders.filter((c) => c.kind !== 'rail' && c.kind !== 'ceiling').map((c) => c.aabb);
       const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
-      const plan = rigs.heli ? planInsertion(this.map, solids, end, { reducedMotion }) : null;
-      if (!plan) {
+      const plan = planInsertion(this.map, solids, end, { reducedMotion });
+      const truck = plan?.truck;
+      if (!plan || (plan.heli && !rigs.heli) || (truck && !rigs.trucks.some((r) => r.vehicleIndex === truck.vehicleIndex))) {
         this.startMission();
         return;
       }

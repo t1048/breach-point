@@ -60,6 +60,17 @@ export interface HeliPlan {
   ropeB: RopePlan;
   slideSec: number;
 }
+export interface TruckPlan {
+  /** map.vehicles の番号 */
+  vehicleIndex: number;
+  /** 車の中心と向き（局所 +X が前） */
+  pos: Pt;
+  yaw: number;
+  /** 隊員が並ぶ側（局所 z の符号） */
+  side: 1 | -1;
+  /** 自分が荷室から開始位置まで歩く道（足元） */
+  path: readonly Pt[];
+}
 export interface InsertionPlan {
   kind: InsertionKind;
   place: InsertionPlace;
@@ -73,6 +84,7 @@ export interface InsertionPlan {
   actors: readonly ActorPlan[];
   exterior: { from: Pt; to: Pt };
   heli?: HeliPlan;
+  truck?: TruckPlan;
 }
 
 /** 秒・速さ・距離の定数はここだけに置く */
@@ -107,6 +119,48 @@ export const INSERTION = {
     walkSpeed: 2.5,
     walkSpeedMax: 4.2,
   },
+  truck: {
+    totalSec: 8,
+    /** 自分の道が塞がれているとき・動きの少ない表示のときの長さ */
+    fadeTotalSec: 6.5,
+    doorFromSec: 0.8,
+    doorToSec: 1.5,
+    actorFromSec: 1.5,
+    /** 最後の隊員が動き出す時刻。目線に切り替わったとき、前で降りて行くのが見える */
+    actorLastSec: 3.5,
+    intervalMaxSec: 0.85,
+    povSec: 4.2,
+    walkFromSec: 4.6,
+    walkToSec: 7.6,
+    /** 荷室の床と、床の後ろの端（車の局所座標） */
+    floorY: 0.55,
+    edgeX: -4.12,
+    /** 荷室で待つ列: 先頭の x、前後の間、左右のずれ */
+    queueX: -3.55,
+    queueGap: 0.62,
+    queueZ: 0.27,
+    /** 降りる所と、車の角を回る所 */
+    exitX: [-5.0, -4.8, -4.65],
+    cornerZ: 2,
+    detourZ: 2.9,
+    /** 目線の道の角の丸め、隊員の体から空けたい距離、隊員を避けて通る所の候補 */
+    cornerRound: 0.55,
+    bodyRoom: 0.7,
+    passZ: [2.4, 2.8, 3.2, 3.6, 4],
+    passBack: [0, 0.6, 1.2, 2],
+    povStartX: -2,
+    walkSpeed: 3,
+    walkSpeedMax: 4.4,
+    /** 外のカメラの候補（車の局所座標。z は並ぶ側の符号を掛ける） */
+    cameras: [[-7.5, 6.5], [-9, 6], [-6, 7], [-10, 4], [-4, 7.5]],
+    cameraY: [2.1, 3.2],
+    /** 目線が外を向いてから、開始の向きまで回り切る間 */
+    turnFromSec: 5.15,
+    turnToSec: 7.9,
+    dolly: 1.1,
+    fovFrom: 60,
+    fovTo: 52,
+  },
   /** 握ったロープと目・体の水平の間 */
   eyeToRope: 0.42,
   bodyToRope: 0.17,
@@ -122,6 +176,7 @@ export const INSERTION = {
 
 const DEG = Math.PI / 180;
 const H = INSERTION.heli;
+const T = INSERTION.truck;
 
 export function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
@@ -223,6 +278,106 @@ export function heliPoseAt(plan: InsertionPlan, t: number, out: HeliPose): HeliP
   return out;
 }
 
+/** 車の局所座標を世界座標へ */
+export function truckPoint(truck: { pos: Pt; yaw: number }, x: number, y: number, z: number): Pt {
+  const c = Math.cos(truck.yaw);
+  const s = Math.sin(truck.yaw);
+  return { x: truck.pos.x + x * c + z * s, y: truck.pos.y + y, z: truck.pos.z - x * s + z * c };
+}
+/** 荷室の床から地面へ降りる高さ。past = 床の端を過ぎた水平の距離 */
+export function dropHeight(past: number): number {
+  if (past <= 0) return T.floorY;
+  const k = Math.min(1, past / 0.45);
+  return T.floorY * (1 - k * k);
+}
+export function pathLength(path: readonly Pt[]): number {
+  let n = 0;
+  for (let i = 1; i < path.length; i++) n += Math.hypot(path[i]!.x - path[i - 1]!.x, path[i]!.z - path[i - 1]!.z);
+  return n;
+}
+/** 折れ線の始めから s m の点（水平） */
+export function pathAt(path: readonly Pt[], s: number): Pt {
+  let left = Math.max(0, s);
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1]!;
+    const b = path[i]!;
+    const d = Math.hypot(b.x - a.x, b.z - a.z);
+    if (left <= d && d > 0) return mixPt(a, b, left / d);
+    left -= d;
+  }
+  return { ...path[path.length - 1]! };
+}
+/** 角を丸めた道（前後の点の平均。端では端の点に一致する） */
+function smoothAt(path: readonly Pt[], total: number, s: number, radius: number): Pt {
+  const r = Math.min(radius, s, total - s);
+  if (r <= 1e-4) return pathAt(path, s);
+  const out: Pt = { x: 0, y: 0, z: 0 };
+  for (let i = -3; i <= 3; i++) {
+    const q = pathAt(path, s + (r * i) / 3);
+    out.x += q.x / 7;
+    out.y += q.y / 7;
+    out.z += q.z / 7;
+  }
+  return out;
+}
+/** a から b まで、初めと終わりだけを緩め、途中は同じ速さで進む割合 */
+function steady(t: number, a: number, b: number): number {
+  const k = clamp01((t - a) / (b - a));
+  const e = 0.18;
+  const v = 1 / (1 - e);
+  return k < e ? (v * k * k) / (2 * e) : k > 1 - e ? 1 - (v * (1 - k) ** 2) / (2 * e) : v * (k - e / 2);
+}
+/** 自分が時刻 t までに歩いた距離 */
+export function truckWalkAt(plan: InsertionPlan, t: number): number {
+  return steady(t, T.walkFromSec, T.walkToSec) * pathLength(plan.truck!.path);
+}
+/** 自分の道で、床の端までの距離 */
+export function truckEdge(): number {
+  return T.povStartX - T.edgeX;
+}
+
+function truckCamera(plan: InsertionPlan, end: EndPose, t: number, out: CameraPose): CameraPose {
+  const truck = plan.truck!;
+  const doors = truckPoint(truck, -4.1, 1.35, 0);
+  const stack = truckPoint(truck, -2.7, 1.05, truck.side * 1.9);
+  if (plan.povMode === 'fade') {
+    Object.assign(out.pos, plan.exterior.from);
+    lookAt(out, mixPt(doors, stack, 0.5));
+    out.fov = T.fovFrom;
+    return out;
+  }
+  if (t < plan.povSec) {
+    Object.assign(out.pos, mixPt(plan.exterior.from, plan.exterior.to, ease(t, 0, plan.povSec)));
+    lookAt(out, mixPt(doors, stack, 0.55 * ease(t, T.actorFromSec + 0.3, plan.povSec)));
+    out.fov = mix(T.fovFrom, T.fovTo, ease(t, 0.3, T.actorFromSec + 1));
+    return out;
+  }
+  const total = pathLength(truck.path);
+  const s = truckWalkAt(plan, t);
+  const p = smoothAt(truck.path, total, s, T.cornerRound);
+  // 足元は、床の端を過ぎると地面まで落ち、着いた所で少し沈む
+  const past = s - truckEdge();
+  const dip = past > 0.4 ? 0.13 * Math.sin(Math.PI * clamp01((past - 0.4) / 0.75)) : 0;
+  const moving = ease(t, T.walkFromSec, T.walkFromSec + 0.3) * (1 - ease(t, T.walkToSec - 0.35, T.walkToSec));
+  const eyeH = end.eye.y - truck.path[truck.path.length - 1]!.y;
+  // 荷室では身をかがめる
+  const crouch = 0.17 * (1 - ease(past, 0.1, 1.1));
+  out.pos.x = p.x;
+  out.pos.z = p.z;
+  out.pos.y = truck.path[truck.path.length - 1]!.y + dropHeight(past) + eyeH - crouch - dip + Math.sin((s / 0.8) * Math.PI) ** 2 * 0.035 * moving;
+  // 荷室の外を見て、車の角を回る向きのまま、開始の向きまで一定の速さで回る
+  // （進む向きに合わせて急に振ると酔うので、時間だけで決める）
+  const rear = truckPoint({ pos: { x: 0, y: 0, z: 0 }, yaw: truck.yaw }, -1, 0, 0);
+  const yaw0 = Math.atan2(-rear.x, -rear.z);
+  const d = angleDiff(end.yaw, yaw0) * truck.side;
+  const turn = (d < -0.5 ? d + Math.PI * 2 : d) * truck.side;
+  out.yaw = yaw0 + turn * steady(t, T.turnFromSec, T.turnToSec);
+  out.pitch = mix(-0.16 * (1 - ease(past, 0.5, 1.8)) - 0.03, end.pitch, ease(t, T.walkToSec - 0.4, plan.totalSec - 0.05));
+  out.roll = Math.sin((s / 0.8) * Math.PI) * 0.006 * moving;
+  out.fov = end.fov;
+  return out;
+}
+
 function lookAt(out: CameraPose, to: Pt): void {
   const dx = to.x - out.pos.x;
   const dy = to.y - out.pos.y;
@@ -255,7 +410,7 @@ function ropeAAt(plan: InsertionPlan, t: number, y: number): Pt {
 export function cameraAt(plan: InsertionPlan, end: EndPose, t: number, out: CameraPose): CameraPose {
   out.roll = 0;
   const showEnd = t >= plan.totalSec || (plan.povMode === 'fade' && t >= plan.totalSec - INSERTION.fadeInSec);
-  if (showEnd || !plan.heli) {
+  if (showEnd || (!plan.heli && !plan.truck)) {
     out.pos.x = end.eye.x;
     out.pos.y = end.eye.y;
     out.pos.z = end.eye.z;
@@ -264,7 +419,8 @@ export function cameraAt(plan: InsertionPlan, end: EndPose, t: number, out: Came
     out.fov = end.fov;
     return out;
   }
-  const h = plan.heli;
+  if (plan.truck) return truckCamera(plan, end, t, out);
+  const h = plan.heli!;
   const E = INSERTION.exterior;
   const footMid: Pt = { x: h.hover.x, y: (h.ropeA.foot.y + h.ropeB.foot.y) / 2, z: h.hover.z };
   if (plan.povMode === 'fade') {
@@ -319,7 +475,8 @@ export function fadeAt(plan: InsertionPlan, t: number): number {
  */
 export function planInsertion(map: MapData, solids: readonly AABB[], end: EndPose, opts: { reducedMotion: boolean }): InsertionPlan | null {
   const entry = map.entryPoints?.find((e) => e.id === map.activeEntryId);
-  if (!entry || entry.method !== 'heli') return null;
+  if (!entry) return null;
+  if (entry.method === 'ground') return planTruck(map, solids, opts);
   const sp = map.playerSpawn;
   const a: Pt = { x: sp.x, y: sp.y, z: sp.z };
   // ロープ A は目の少し前に下ろす（着いたときに、目が開始位置に来る）
@@ -458,5 +615,143 @@ export function planInsertion(map: MapData, solids: readonly AABB[], end: EndPos
       ropeB: { local: { x: H.ropeTop.x, y: H.ropeTop.y, z: -H.ropeTop.z * side }, foot: footB },
       slideSec,
     },
+  };
+}
+
+/** 装甲車から降りる場面。使う車は、開始位置に最も近い装甲車 */
+function planTruck(map: MapData, solids: readonly AABB[], opts: { reducedMotion: boolean }): InsertionPlan | null {
+  const sp = map.playerSpawn;
+  let vehicleIndex = -1;
+  let near = Infinity;
+  (map.vehicles ?? []).forEach((v, i) => {
+    const d = Math.hypot(v.x - sp.x, v.z - sp.z);
+    if (v.kind === 'armored_truck' && d < near) {
+      near = d;
+      vehicleIndex = i;
+    }
+  });
+  if (vehicleIndex < 0 || near > 12) return null;
+  const v = map.vehicles![vehicleIndex]!;
+  const truck = { pos: { x: v.x, y: 0, z: v.z }, yaw: v.rotY * DEG };
+  const localZ = (p: { x: number; z: number }): number => (p.x - v.x) * Math.sin(truck.yaw) + (p.z - v.z) * Math.cos(truck.yaw);
+  const side: 1 | -1 = localZ(sp) >= 0 ? 1 : -1;
+  const at = (x: number, y: number, z: number): Pt => truckPoint(truck, x, y, z);
+
+  // 斜めに止めた車の当たりは軸に沿った箱の並びで、実際の車体より外へ張り出す。自分の車だけは、実際の向きの箱で調べる
+  const local = (p: { x: number; z: number }): { x: number; z: number } => ({
+    x: (p.x - v.x) * Math.cos(truck.yaw) - (p.z - v.z) * Math.sin(truck.yaw),
+    z: localZ(p),
+  });
+  const others = solids.filter((b) => {
+    const m = local({ x: (b.min.x + b.max.x) / 2, z: (b.min.z + b.max.z) / 2 });
+    return !(Math.abs(b.min.y) < 0.01 && Math.abs(b.max.y - v.height) < 0.01 && Math.abs(m.x) < v.length / 2 && Math.abs(m.z) < 0.1);
+  });
+  const hull: AABB = { min: { x: -v.length / 2, y: 0, z: -v.width / 2 }, max: { x: v.length / 2, y: v.height, z: v.width / 2 } };
+  const free = (p: Pt, q: Pt): boolean =>
+    walkClear(others, p, q) && !segmentHitsBox(hull, { ...local(p), y: 1 }, { ...local(q), y: 1 }, 0.25);
+
+  /** 荷室の床の端から待機位置まで。塞がれていれば null */
+  const outside = (to: Pt): Pt[] | null => {
+    for (const x of T.exitX) {
+      const e0 = at(x, to.y, 0);
+      const e1 = at(x, to.y, side * T.cornerZ);
+      if (!free(e0, e1)) continue;
+      if (free(e1, to)) return [e0, e1, to];
+      const via = at(0, to.y, side * T.detourZ);
+      if (free(e1, via) && free(via, to)) return [e0, e1, via, to];
+    }
+    return null;
+  };
+
+  // 外からのカメラ: 後ろの扉と、角を回った所の両方が見える最初の点（必ず車の後ろ側なので、自分の車は遮る物に数えない）
+  const door = at(-4.45, 1.3, 0);
+  const corner = at(T.exitX[0], 1.2, side * T.cornerZ);
+  let ext: { from: Pt; to: Pt } | null = null;
+  for (const y of T.cameraY) {
+    for (const [x, z] of T.cameras) {
+      const from = at(x, y, z * side);
+      const d = Math.hypot(door.x - from.x, door.z - from.z);
+      const near = mixPt(from, { x: door.x, y: from.y - 0.15 * (d / T.dolly), z: door.z }, T.dolly / d);
+      if (!clear(others, from, near, 0.35)) continue;
+      if (![door, corner].every((p) => clear(others, from, p) && clear(others, near, p))) continue;
+      ext = { from, to: near };
+      break;
+    }
+    if (ext) break;
+  }
+  if (!ext) return null;
+
+  // 自分の道: 並んだ隊員の体を通り抜けないよう、隊員の待機位置から最も離れる道を選ぶ
+  const goal: Pt = { x: sp.x, y: sp.y, z: sp.z };
+  const room = (way: readonly Pt[]): number => {
+    const n = pathLength(way);
+    let best = Infinity;
+    for (let d = 0; d <= n; d += 0.15) {
+      const q = smoothAt(way, n, d, T.cornerRound);
+      for (const al of map.allies) best = Math.min(best, Math.hypot(al.x - q.x, al.z - q.z));
+    }
+    return best;
+  };
+  let own = outside(goal);
+  if (own && room(own) < T.bodyRoom) {
+    let best = room(own);
+    const gx = local(goal).x;
+    for (const z of T.passZ) {
+      for (const back of T.passBack) {
+        for (const x of T.exitX) {
+          const e0 = at(x, sp.y, 0);
+          const e1 = at(x, sp.y, side * T.cornerZ);
+          const via = at(Math.max(x + 0.6, gx - back), sp.y, side * z);
+          if (!free(e0, e1) || !free(e1, via) || !free(via, goal)) continue;
+          const way = [e0, e1, via, goal];
+          const k = room(way);
+          if (k > best + 0.02) {
+            best = k;
+            own = way;
+          }
+          break;
+        }
+      }
+    }
+  }
+  const fade = opts.reducedMotion || !own;
+  const totalSec = fade ? T.fadeTotalSec : T.totalSec;
+
+  const actors: ActorPlan[] = [];
+  const movers: { i: number; yaw: number; way: Pt[]; d: number }[] = [];
+  map.allies.forEach((al, i) => {
+    const slot: Pt = { x: al.x, y: al.y ?? 0, z: al.z };
+    const yaw = (al.yaw ?? 0) * DEG;
+    const way = outside(slot);
+    if (way) movers.push({ i, yaw, way, d: pathLength(way) });
+    else actors.push({ allyIndex: i, startSec: null, rope: null, path: [slot], walkSpeed: 0, finalYaw: yaw });
+  });
+  // 遠い待機位置へ行く隊員から降りる
+  movers.sort((p, q) => q.d - p.d || p.i - q.i);
+  const interval = Math.min(T.intervalMaxSec, (T.actorLastSec - T.actorFromSec) / Math.max(1, movers.length - 1));
+  movers.forEach((m, k) => {
+    const startSec = T.actorFromSec + k * interval;
+    const path = [at(T.queueX + k * T.queueGap, T.floorY, (k % 2 === 0 ? 1 : -1) * T.queueZ), at(T.edgeX, T.floorY, 0), ...m.way];
+    const left = totalSec - 0.35 - startSec;
+    actors.push({
+      allyIndex: m.i,
+      startSec,
+      rope: null,
+      path,
+      walkSpeed: Math.min(T.walkSpeedMax, Math.max(T.walkSpeed, pathLength(path) / left)),
+      finalYaw: m.yaw,
+    });
+  });
+
+  return {
+    kind: 'truck',
+    place: 'ground',
+    totalSec,
+    povSec: fade ? totalSec : T.povSec,
+    povMode: fade ? 'fade' : 'move',
+    anchor: { x: sp.x, y: sp.y + 1.6, z: sp.z },
+    actors,
+    exterior: ext,
+    truck: { vehicleIndex, ...truck, side, path: own ? [at(T.povStartX, sp.y, 0), at(T.edgeX, sp.y, 0), ...own] : [] },
   };
 }

@@ -242,7 +242,7 @@ export class WorldBuilder {
 
   /** 突入の演出が動かす部品（包囲網を作っていなければ空） */
   get insertionRigs(): InsertionRigs {
-    return this.perimeter?.rigs ?? { heli: null };
+    return this.perimeter?.rigs ?? { heli: null, trucks: [] };
   }
 
   markSunShadowDirty(): void {
