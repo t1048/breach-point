@@ -48,6 +48,10 @@ const HALL_NAME: Record<MotifId, string> = {
   biolab: 'メイン実験ホール',
   supermarket: '売場',
   cargo_ship: '貨物甲板',
+  university: '講堂ロビー',
+  ferry: '客席ラウンジ',
+  cruise_liner: '吹き抜けの大広間',
+  hotel: 'ロビー',
 };
 
 const TOILET_NAME: Record<MotifId, string> = {
@@ -68,6 +72,10 @@ const TOILET_NAME: Record<MotifId, string> = {
   biolab: 'トイレ',
   supermarket: '従業員トイレ',
   cargo_ship: '船内トイレ',
+  university: 'トイレ',
+  ferry: '船内化粧室',
+  cruise_liner: '化粧室',
+  hotel: '化粧室',
 };
 
 const HALL_FLOOR: Record<MotifId, string> = {
@@ -88,6 +96,10 @@ const HALL_FLOOR: Record<MotifId, string> = {
   biolab: 'linoleum',
   supermarket: 'tile',
   cargo_ship: 'metal',
+  university: 'wood',
+  ferry: 'carpet',
+  cruise_liner: 'marble',
+  hotel: 'carpet',
 };
 
 const BOOTH: Spec = { prop: 'booth_seat', width: 1.75, depth: 1.25, height: 1.15, place: 'wall' };
@@ -144,6 +156,7 @@ const APPROACH_PROPS: Partial<Record<MotifId, readonly Spec[]>> = {
   museum: [PEDESTAL_AP, PEDESTAL_AP, WAITING_BENCH_AP],
   motel: [VENDING, ICE_MACHINE, BOLLARD],
   biolab: [SIGN_BOARD, BOLLARD, BOLLARD],
+  university: [SIGN_BOARD, BOLLARD, WAITING_BENCH_AP],
 };
 
 /** 広い部屋が空になったときに足す、遮蔽になる高さの小道具（先頭から試す） */
@@ -161,9 +174,10 @@ const FILLERS: Partial<Record<MotifId, readonly Spec[]>> = {
   motel: [VENDING, WARDROBE],
   museum: [DISPLAY_CASE, { prop: 'shelf', width: 1.6, depth: 0.5, height: 1.85, place: 'wall' }],
   biolab: [FUME_HOOD, BIO_TANK],
+  university: [BOOKSHELF, FILE_CABINET],
 };
 
-const WARM_HALL_LAMP: ReadonlySet<MotifId> = new Set<MotifId>(['clubhouse', 'bank', 'downtown', 'embassy', 'japanese_house', 'diner', 'residence', 'motel']);
+const WARM_HALL_LAMP: ReadonlySet<MotifId> = new Set<MotifId>(['clubhouse', 'bank', 'downtown', 'embassy', 'japanese_house', 'diner', 'residence', 'motel', 'university', 'cruise_liner', 'hotel']);
 
 const ROOM_PROPS: Record<MotifId, Partial<Record<RoomRole, Spec[]>>> = {
   hospital: {
@@ -375,6 +389,35 @@ const ROOM_PROPS: Record<MotifId, Partial<Record<RoomRole, Spec[]>>> = {
   },
   supermarket: {},
   cargo_ship: {},
+  university: {
+    work: [
+      { prop: 'desk', width: 1.5, depth: 0.72, height: 0.75, place: 'wall' },
+      { prop: 'chair', width: 0.5, depth: 0.5, height: 0.9, place: 'center' },
+      BOOKSHELF,
+    ],
+    social: [
+      { prop: 'sofa', width: 1.9, depth: 0.85, height: 0.84, place: 'wall' },
+      { prop: 'table', width: 1.2, depth: 0.8, height: 0.74, place: 'center' },
+      { prop: 'bench', width: 1.4, depth: 0.5, height: 0.82, place: 'wall' },
+    ],
+    private: [
+      { prop: 'desk', width: 1.45, depth: 0.7, height: 0.75, place: 'wall' },
+      BOOKSHELF,
+      FILE_CABINET,
+    ],
+    service: [
+      FILE_CABINET,
+      { prop: 'shelf', width: 1.5, depth: 0.45, height: 1.8, place: 'wall' },
+    ],
+    secure: [BOOKSHELF, FILE_CABINET],
+    circ: [
+      { prop: 'bench', width: 1.4, depth: 0.5, height: 0.82, place: 'wall' },
+      { prop: 'planter', width: 0.7, depth: 0.7, height: 0.55, place: 'wall' },
+    ],
+  },
+  ferry: {},
+  cruise_liner: {},
+  hotel: {},
 };
 
 function rectOf(r: RoomDef): Rect {
