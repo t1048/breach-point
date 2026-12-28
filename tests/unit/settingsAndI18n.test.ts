@@ -85,6 +85,7 @@ describe('GameSettings (localStorage persistence)', () => {
       language: 'en',
       graphicsQuality: 'high',
       fpsCap: 0,
+      insertionScene: true,
     });
     expect(store.size).toBe(1);
   });

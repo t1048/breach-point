@@ -17,13 +17,14 @@ import { subtractRects, type Rect } from './generator/Layout';
 import { frontSideOf } from './frontSide';
 
 /**
- * SWAT の待機エリアと突入口（玄関・裏口・ヘリで屋上）。
+ * SWAT の待機エリアと突入口（玄関・裏口・ヘリで屋上／甲板）。
  *
  * - 敷地の外周に apronDepth の待機エリア（地面スラブ）を足し、map.floor を広げる。
  *   AI の経路探索・ミニマップ・規制線は map.floor を基準にしているので、待機エリアもそのまま歩ける。
  * - 突入口ごとに装甲車とパトカーを建物側へ置き、隊員はその裏に 2 列で並ぶ（窓から撃たれない）。
  * - ときどき屋上階（屋上の床・縁の手すり・最上階から屋上へ上がる階段）を生成し、ヘリ降下の突入口にする。
  *   屋上階が無くても 2F のルーフテラスがあればそこを降下点に流用する。
+ * - 船は屋上の代わりに甲板へ降りる。豪華客船は前部甲板に波よけの列を足し、その陰に降りる。
  *
  * 乱数はマップのシードから作る（Math.random を消費しない）。生成器の出力（間取り・人物）は変えない。
  */
@@ -826,6 +827,242 @@ function terraceEntry(map: MapData): EntryPointDef | null {
   return null;
 }
 
+// ---------------------------------------------------------------- 降下点（船の甲板）
+
+/** 甲板の突入口を持つ部屋（貨物船 / 客船・豪華客船） */
+const DECK_ROOM_IDS = new Set(['cargo_deck', 'fore_deck']);
+const BREAKWATER_MOTIF = 'cruise_liner';
+/** 甲板の隊員の人数（プレイヤー + 隊員 + 予備）と、窓から見えてはいけない先頭の人数 */
+const DECK_SLOTS = 8;
+const DECK_HIDDEN_SLOTS = 6;
+const DECK = { step: 0.9, inset: 0.7, clear: 0.45, stairFront: 1.8, stairSide: 0.4, underStair: 0.3, doorClear: 1.7, reachCell: 0.25, bodyRadius: 0.35, spread: 5 };
+/** 波よけの列: 船首の側から順の部品と、位置の決め方 */
+const BREAKWATER = {
+  parts: [
+    { prop: 'vent_cowl', width: 1.0 },
+    { prop: 'raft_rack', width: 1.8 },
+    { prop: 'raft_rack', width: 1.8 },
+    { prop: 'raft_rack', width: 1.8 },
+    { prop: 'vent_cowl', width: 1.0 },
+  ],
+  depth: 0.9,
+  height: 2.3,
+  /** 船首の縁から列の手前の面まで */
+  fromBow: 1.4,
+  /** 船首の縁から待機位置の列まで */
+  slotFromBow: 0.75,
+  slotAlong: [0.4, -0.4, 1.2, -1.2, 2.0, -2.0, 2.8, -2.8],
+  shift: 0.45,
+  endGap: 1.3,
+};
+
+interface DeckSite {
+  y: number;
+  rect: Rect;
+  doors: DoorDef[];
+  /** 甲板の上に立つ箱（手すり・壁・貨物） */
+  boxes: Rect[];
+  /** 甲板から上がる階段の胴体 */
+  underStairs: Rect[];
+  /** 階段の上り口・下り口の前 */
+  stairFronts: Rect[];
+  /** タラップを上がりきって甲板に入った点 */
+  gangwayTop: { x: number; z: number } | null;
+}
+
+/** 階段の上る向き（軸平行） */
+function ascendOf(st: StairDef): { x: number; z: number } {
+  const a = (st.yaw * Math.PI) / 180;
+  return { x: Math.round(-Math.sin(a)), z: Math.round(-Math.cos(a)) };
+}
+
+function deckSiteOf(map: MapData): DeckSite | null {
+  const room = map.rooms.find((r) => r.outdoor && DECK_ROOM_IDS.has(r.id));
+  if (!room) return null;
+  const y = room.floorY ?? 0;
+  const rect = rectOfRoom(room);
+  const doors = map.doors.filter((d) => Math.abs((d.y ?? 0) - y) < 0.3 && distToRect(rect, d.x, d.z) < 0.3);
+  if (doors.length === 0) return null;
+  const boxes = [...map.walls, ...map.covers].filter((b) => (b.y ?? 0) < y + 1.8 && (b.y ?? 0) + b.height > y + 0.1).map(boxRect);
+  const underStairs: Rect[] = [];
+  const stairFronts: Rect[] = [];
+  let gangwayTop: { x: number; z: number } | null = null;
+  for (const st of map.stairs) {
+    const bottom = st.y ?? 0;
+    const f = ascendOf(st);
+    const half = (st.steps * st.run) / 2;
+    const w = st.width / 2 + DECK.stairSide;
+    /** 端 (sign: 上 = 1 / 下 = -1) から外へ stairFront の範囲 */
+    const front = (sign: 1 | -1): Rect => {
+      const ex = st.x + f.x * half * sign;
+      const ez = st.z + f.z * half * sign;
+      const fx = ex + f.x * DECK.stairFront * sign;
+      const fz = ez + f.z * DECK.stairFront * sign;
+      return { x0: Math.min(ex, fx) - Math.abs(f.z) * w, x1: Math.max(ex, fx) + Math.abs(f.z) * w, z0: Math.min(ez, fz) - Math.abs(f.x) * w, z1: Math.max(ez, fz) + Math.abs(f.x) * w };
+    };
+    if (Math.abs(bottom - y) < 0.3) {
+      stairFronts.push(front(-1));
+      underStairs.push(boxRect({ x: st.x, z: st.z, width: st.width, depth: st.steps * st.run, height: 1, yaw: st.yaw }));
+    }
+    if (Math.abs(bottom + st.steps * st.rise - y) < 0.3) {
+      stairFronts.push(front(1));
+      const top = { x: st.x + f.x * (half + 0.45), z: st.z + f.z * (half + 0.45) };
+      if (inRect(rect, top.x, top.z)) gangwayTop = top;
+    }
+  }
+  return { y, rect, doors, boxes, underStairs, stairFronts, gangwayTop };
+}
+
+/** タラップの上端から、体の半径を保って歩いて届く点を判定する関数 */
+function deckReach(site: DeckSite): (x: number, z: number) => boolean {
+  const start = site.gangwayTop;
+  if (!start) return () => false;
+  const c = DECK.reachCell;
+  const solid = [...site.boxes, ...site.underStairs];
+  const free = (x: number, z: number): boolean => inRect(site.rect, x, z) && !solid.some((r) => distToRect(r, x, z) < DECK.bodyRadius - 1e-6);
+  const seen = new Set<string>(['0,0']);
+  const queue: [number, number][] = [[0, 0]];
+  for (let head = 0; head < queue.length; head++) {
+    const [i, j] = queue[head]!;
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const key = `${i + di},${j + dj}`;
+      if (seen.has(key) || !free(start.x + (i + di) * c, start.z + (j + dj) * c)) continue;
+      seen.add(key);
+      queue.push([i + di, j + dj]);
+    }
+  }
+  return (x, z) => seen.has(`${Math.round((x - start.x) / c)},${Math.round((z - start.z) / c)}`);
+}
+
+/** 甲板の点の頭が、どの外窓からも見えないかを判定する関数。壁・床・手すり以外の什器を遮るものに数える */
+function deckHidden(map: MapData, y: number): (x: number, z: number) => boolean {
+  const eyes = windowEyes(map);
+  const isRail = (b: BoxDef): boolean => Math.min(b.width, b.depth) <= QUAY_RAIL_T + 0.01 && b.height <= PARAPET_H + 0.1;
+  const cover = [...map.walls.filter((b) => !isRail(b)), ...map.floors, ...map.covers.filter((c) => c.prop !== 'rail')].map((b) => boxOfRect(boxRect(b), b.y ?? 0, b.height));
+  return (x, z) => hiddenFromWindows({ x, y: y + 1.55, z }, eyes, cover);
+}
+
+/**
+ * 豪華客船の前部甲板に、波よけの列（通風筒と救命いかだの架台）を船首側に一列に並べる。
+ * slots は列の船首側の陰の待機位置。置けなければ map はそのままで slots は空。乱数は引かず、covers の末尾に足すだけ。
+ */
+export function addForeDeckBreakwater(map: MapData): { map: MapData; slots: Vec3[] } {
+  const site = deckSiteOf(map);
+  if (!site) return { map, slots: [] };
+  const rc = site.rect;
+  const door = site.doors[0]!;
+  // 船首 = 甲板の扉がある辺の反対側
+  const edges = [
+    { d: Math.abs(door.x - rc.x0), x: 1, z: 0 },
+    { d: Math.abs(door.x - rc.x1), x: -1, z: 0 },
+    { d: Math.abs(door.z - rc.z0), x: 0, z: 1 },
+    { d: Math.abs(door.z - rc.z1), x: 0, z: -1 },
+  ].sort((a, b) => a.d - b.d);
+  const bow = { x: edges[0]!.x, z: edges[0]!.z };
+  const t = { x: -bow.z, z: bow.x };
+  const halfLong = (bow.x !== 0 ? rc.x1 - rc.x0 : rc.z1 - rc.z0) / 2;
+  const halfBeam = (bow.x !== 0 ? rc.z1 - rc.z0 : rc.x1 - rc.x0) / 2;
+  const at = (fromBow: number, along: number): { x: number; z: number } => ({
+    x: r3((rc.x0 + rc.x1) / 2 + bow.x * (halfLong - fromBow) + t.x * along),
+    z: r3((rc.z0 + rc.z1) / 2 + bow.z * (halfLong - fromBow) + t.z * along),
+  });
+  const length = BREAKWATER.parts.reduce((s, p) => s + p.width, 0);
+  const yaw = (Math.round((Math.atan2(bow.x, bow.z) * 180) / Math.PI) + 360) % 360;
+  const rowAt = (off: number): { map: MapData; slots: Vec3[] } => {
+    let s = off - length / 2;
+    const parts: BoxDef[] = BREAKWATER.parts.map((p) => {
+      const c = at(BREAKWATER.fromBow + BREAKWATER.depth / 2, s + p.width / 2);
+      s += p.width;
+      return { x: c.x, z: c.z, width: p.width, depth: BREAKWATER.depth, height: BREAKWATER.height, y: r3(site.y), yaw, prop: p.prop };
+    });
+    const slots = BREAKWATER.slotAlong.map((a) => {
+      const p = at(BREAKWATER.slotFromBow, off + a);
+      return { x: p.x, y: r3(site.y), z: p.z };
+    });
+    return { map: { ...map, covers: [...map.covers, ...parts] }, slots };
+  };
+  let best: { map: MapData; slots: Vec3[]; seen: number } | null = null;
+  const maxOff = halfBeam - length / 2 - BREAKWATER.endGap;
+  for (let k = 0; Math.ceil(k / 2) * BREAKWATER.shift <= maxOff + 1e-6; k++) {
+    // 中央、次に左右へ 1 段ずつ
+    const off = (k % 2 === 1 ? 1 : -1) * Math.ceil(k / 2) * BREAKWATER.shift;
+    const row = rowAt(off);
+    const footprint = row.map.covers.slice(map.covers.length).map(boxRect);
+    if (footprint.some((f) => site.doors.some((d) => distToRect(f, d.x, d.z) < DECK.doorClear))) continue;
+    if (footprint.some((f) => [...site.stairFronts, ...site.underStairs, ...site.boxes].some((b) => overlaps(f, b, -0.01)))) continue;
+    const hidden = deckHidden(row.map, site.y);
+    const seen = row.slots.slice(0, DECK_HIDDEN_SLOTS).filter((p) => !hidden(p.x, p.z)).length;
+    if (!best || seen < best.seen) best = { ...row, seen };
+    if (seen === 0 && row.slots.every((p) => hidden(p.x, p.z))) return row;
+  }
+  return best ? { map: best.map, slots: best.slots } : { map, slots: [] };
+}
+
+/** 甲板の待機位置 8 か所（先頭が自分）。そろわない、または先頭 6 か所に窓から見える所があれば null */
+function pickDeckSlots(map: MapData, site: DeckSite): Vec3[] | null {
+  const reach = deckReach(site);
+  const hidden = deckHidden(map, site.y);
+  const cands: { x: number; z: number; hidden: boolean }[] = [];
+  for (let x = site.rect.x0 + DECK.inset; x <= site.rect.x1 - DECK.inset + 1e-6; x += DECK.step) {
+    for (let z = site.rect.z0 + DECK.inset; z <= site.rect.z1 - DECK.inset + 1e-6; z += DECK.step) {
+      if (site.boxes.some((b) => distToRect(b, x, z) < DECK.clear)) continue;
+      if (site.stairFronts.some((b) => inRect(b, x, z))) continue;
+      if (site.underStairs.some((b) => distToRect(b, x, z) < DECK.underStair)) continue;
+      if (site.doors.some((d) => Math.hypot(d.x - x, d.z - z) < DECK.doorClear)) continue;
+      if (!reach(x, z)) continue;
+      cands.push({ x, z, hidden: hidden(x, z) });
+    }
+  }
+  let best: { slots: typeof cands; score: number } | null = null;
+  // cands は座標順なので、同点は先のものが残る
+  for (const start of cands) {
+    const dist = (p: { x: number; z: number }): number => Math.hypot(p.x - start.x, p.z - start.z);
+    const near = cands
+      .filter((p) => p !== start && dist(p) <= DECK.spread)
+      .sort((a, b) => Number(b.hidden) - Number(a.hidden) || dist(a) - dist(b) || a.x - b.x || a.z - b.z)
+      .slice(0, DECK_SLOTS - 1);
+    if (near.length < DECK_SLOTS - 1) continue;
+    const slots = [start, ...near];
+    const score = slots.filter((p) => p.hidden).length * 10 - Math.max(...near.map(dist)) + (start.hidden ? 5 : 0);
+    if (!best || score > best.score + 1e-9) best = { slots, score };
+  }
+  if (!best || best.slots.slice(0, DECK_HIDDEN_SLOTS).some((p) => !p.hidden)) return null;
+  return best.slots.map((p) => ({ x: r3(p.x), y: r3(site.y), z: r3(p.z) }));
+}
+
+/** 船の甲板へのヘリ降下。rowSlots は波よけの列の陰の待機位置（豪華客船のみ） */
+export function deckEntry(map: MapData, rowSlots: readonly Vec3[] = []): EntryPointDef | null {
+  if (!map.motif || !SHIP_MOTIF_IDS.has(map.motif)) return null;
+  const site = deckSiteOf(map);
+  if (!site) return null;
+  const slots = rowSlots.length > 0 ? [...rowSlots] : pickDeckSlots(map, site);
+  if (!slots) return null;
+  const first = slots[0]!;
+  const door = [...site.doors].sort((a, b) => Math.hypot(a.x - first.x, a.z - first.z) - Math.hypot(b.x - first.x, b.z - first.z))[0]!;
+  let dx = door.x - first.x;
+  let dz = door.z - first.z;
+  if (rowSlots.length > 0) {
+    // 扉へ向くと目の前の架台だけが見えるので、扉に近い方の列の端へ向ける
+    const end = slots[1]!;
+    const ax = end.x - first.x;
+    const az = end.z - first.z;
+    const sign = dx * ax + dz * az >= 0 ? 1 : -1;
+    dx = ax * sign;
+    dz = az * sign;
+  }
+  return {
+    id: 'roof',
+    kind: 'roof',
+    method: 'heli',
+    zone: 'deck',
+    labelJa: 'ヘリで甲板へ降下',
+    labelEn: 'Helicopter insertion (deck)',
+    spawn: { ...first, yaw: spawnYawToward(dx, dz) },
+    slots,
+    target: { x: door.x, y: r3(site.y), z: door.z },
+  };
+}
+
 // ---------------------------------------------------------------- 公開 API
 
 /** 客船・豪華客船のみ: 岸壁（pier）の海側の縁の延長線上にある左右エプロン幅へ高さ 1.05m の手すりの当たりを足す。 */
@@ -876,6 +1113,8 @@ export function applyEntryStaging(map: MapData, cfg: SiegeEntryConfig): MapData 
   const apron = cfg.apronDepth;
   m = expandLot(m, apron);
   m = addQuayApronRailings(m, sides, apron, map.playerSpawn);
+  let rowSlots: Vec3[] = [];
+  if (m.motif === BREAKWATER_MOTIF) ({ map: m, slots: rowSlots } = addForeDeckBreakwater(m));
 
   const sp = map.playerSpawn;
   const frontSide = frontSideOf(map, sides, sp);
@@ -922,7 +1161,7 @@ export function applyEntryStaging(map: MapData, cfg: SiegeEntryConfig): MapData 
     });
   }
 
-  const heli = roof ? roofEntry(roof) : terraceEntry(m);
+  const heli = roof ? roofEntry(roof) : (deckEntry(m, rowSlots) ?? terraceEntry(m));
   if (heli) entries.push(heli);
 
   return applyEntryPoint({ ...m, vehicles, entryPoints: entries }, 'front');

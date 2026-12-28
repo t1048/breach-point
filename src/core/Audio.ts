@@ -30,6 +30,13 @@ interface ReadyAudioContext {
   noiseBuffer: AudioBuffer;
 }
 
+/** 鳴り続ける音の取っ手 */
+export interface LoopHandle {
+  setPos(p: Vec3): void;
+  /** fadeSec 秒で消す（何度呼んでもよい） */
+  stop(fadeSec: number): void;
+}
+
 const UNLOCK_EVENTS = ['pointerdown', 'click', 'keydown'] as const;
 const MAX_DT = 0.05;
 const EPSILON = 0.0001;
@@ -1646,6 +1653,220 @@ export class AudioEngine {
       this.startTinnitus(this.ctx);
       this.applyEarRingingParams();
     }
+  }
+
+  /**
+   * ヘリのローター（突入の演出用）。羽根が空気を打つ低い音と、エンジンの唸りを鳴らし続ける。
+   * 音がまだ使えないときは null。止めるまで activeCleanups に残るので、stopAll() でも必ず止まる。
+   */
+  public startRotorLoop(pos: Vec3): LoopHandle | null {
+    if (!isFiniteVec3(pos)) return null;
+    const ready = this.getReadyContext();
+    if (!ready) return null;
+    const { ctx, noiseBuffer } = ready;
+    const now = ctx.currentTime;
+    const panner = this.createPanner(ctx, pos, 60);
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(EPSILON, now);
+    env.gain.linearRampToValueAtTime(1, now + 0.4);
+    env.connect(panner);
+
+    // 羽根の音: ノイズの音量を毎秒 11 回打つ
+    const wash = this.createNoiseSource(ctx, noiseBuffer);
+    wash.loop = true;
+    const washLow = ctx.createBiquadFilter();
+    washLow.type = 'lowpass';
+    washLow.frequency.value = 520;
+    const chop = ctx.createGain();
+    chop.gain.value = 0.34;
+    const blade = ctx.createOscillator();
+    blade.type = 'sawtooth';
+    blade.frequency.value = 11;
+    const bladeDepth = ctx.createGain();
+    bladeDepth.gain.value = -0.3;
+    blade.connect(bladeDepth);
+    bladeDepth.connect(chop.gain);
+    wash.connect(washLow);
+    washLow.connect(chop);
+    chop.connect(env);
+
+    // 腹に響く低音も同じ拍で揺らす
+    const thump = ctx.createOscillator();
+    thump.type = 'sine';
+    thump.frequency.value = 44;
+    const thumpGain = ctx.createGain();
+    thumpGain.gain.value = 0.2;
+    const thumpDepth = ctx.createGain();
+    thumpDepth.gain.value = -0.18;
+    blade.connect(thumpDepth);
+    thumpDepth.connect(thumpGain.gain);
+    thump.connect(thumpGain);
+    thumpGain.connect(env);
+
+    // エンジンの唸り
+    const turbine = ctx.createOscillator();
+    turbine.type = 'triangle';
+    turbine.frequency.value = 612;
+    const turbineGain = ctx.createGain();
+    turbineGain.gain.value = 0.012;
+    turbine.connect(turbineGain);
+    turbineGain.connect(env);
+
+    const sources: AudioScheduledSourceNode[] = [wash, blade, thump, turbine];
+    this.registerVoice(sources, [...sources, washLow, chop, bladeDepth, thumpGain, thumpDepth, turbineGain, env, panner]);
+    // 開始位置は固定（場面では Math.random を使わない）
+    wash.start(now, 0.1);
+    for (const s of [blade, thump, turbine]) s.start(now);
+
+    let stopped = false;
+    return {
+      setPos: (p) => {
+        if (stopped || !isFiniteVec3(p) || !panner.positionX) return;
+        panner.positionX.value = p.x;
+        panner.positionY.value = p.y;
+        panner.positionZ.value = p.z;
+      },
+      stop: (fadeSec) => {
+        if (stopped) return;
+        stopped = true;
+        const at = ctx.currentTime;
+        const sec = Math.max(0.02, Number.isFinite(fadeSec) ? fadeSec : 0);
+        env.gain.cancelScheduledValues(at);
+        env.gain.setValueAtTime(env.gain.value, at);
+        env.gain.linearRampToValueAtTime(EPSILON, at + sec);
+        // 止まると onended で登録から外れる
+        for (const s of sources) s.stop(at + sec + 0.02);
+      },
+    };
+  }
+
+  /** 手袋がロープを擦る音（突入の演出用）。sec 秒続き、終わりに締めて音が高くなる */
+  public playRopeSlide(pos: Vec3, sec: number): void {
+    if (!isFiniteVec3(pos) || !Number.isFinite(sec) || sec <= 0) return;
+    const ready = this.getReadyContext();
+    if (!ready) return;
+    const { ctx, noiseBuffer } = ready;
+    const now = ctx.currentTime;
+    const dur = Math.min(sec, 3);
+    const panner = this.createPanner(ctx, pos, 22);
+    const src = this.createNoiseSource(ctx, noiseBuffer);
+    src.loop = true;
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.Q.value = 1.6;
+    band.frequency.setValueAtTime(900, now);
+    band.frequency.linearRampToValueAtTime(1500, now + dur * 0.6);
+    band.frequency.linearRampToValueAtTime(2100, now + dur);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(EPSILON, now);
+    gain.gain.linearRampToValueAtTime(0.13, now + Math.min(0.15, dur * 0.3));
+    gain.gain.setValueAtTime(0.13, now + dur * 0.8);
+    gain.gain.linearRampToValueAtTime(EPSILON, now + dur);
+    src.connect(band);
+    band.connect(gain);
+    gain.connect(panner);
+    this.registerVoice([src], [src, band, gain, panner]);
+    src.start(now, 0.3);
+    src.stop(now + dur + 0.02);
+  }
+
+  /** 降り立つ靴の音（突入の演出用）。level を下げると歩く靴音、metal で金属の甲板の音になる */
+  public playBootLanding(pos: Vec3, level = 1, metal = false): void {
+    if (!isFiniteVec3(pos)) return;
+    const ready = this.getReadyContext();
+    if (!ready) return;
+    const { ctx, noiseBuffer } = ready;
+    const now = ctx.currentTime;
+    const panner = this.createPanner(ctx, pos, 20);
+    const thump = ctx.createOscillator();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(metal ? 165 : 92, now);
+    thump.frequency.exponentialRampToValueAtTime(metal ? 70 : 32, now + 0.14);
+    const thumpGain = ctx.createGain();
+    thumpGain.gain.setValueAtTime(EPSILON, now);
+    thumpGain.gain.linearRampToValueAtTime(0.42 * level, now + 0.006);
+    thumpGain.gain.exponentialRampToValueAtTime(EPSILON, now + 0.15);
+    thump.connect(thumpGain);
+    thumpGain.connect(panner);
+    const scuff = this.createNoiseSource(ctx, noiseBuffer);
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.value = metal ? 1500 : 760;
+    band.Q.value = metal ? 3 : 1;
+    const scuffGain = ctx.createGain();
+    scuffGain.gain.setValueAtTime(EPSILON, now);
+    scuffGain.gain.linearRampToValueAtTime(0.2 * level, now + 0.005);
+    scuffGain.gain.exponentialRampToValueAtTime(EPSILON, now + 0.1);
+    scuff.connect(band);
+    band.connect(scuffGain);
+    scuffGain.connect(panner);
+    this.registerVoice([thump, scuff], [thump, thumpGain, scuff, band, scuffGain, panner]);
+    thump.start(now);
+    thump.stop(now + 0.17);
+    scuff.start(now, 0.7, 0.12);
+  }
+
+  /** 装甲車の後ろの扉の音（突入の演出用）。掛け金が外れ、重い扉が車体に当たって止まる。shut なら 1 枚が静かに閉じる */
+  public playTruckDoor(pos: Vec3, shut = false): void {
+    if (!isFiniteVec3(pos)) return;
+    const ready = this.getReadyContext();
+    if (!ready) return;
+    const { ctx, noiseBuffer } = ready;
+    const now = ctx.currentTime;
+    const panner = this.createPanner(ctx, pos, 34);
+    const sources: AudioScheduledSourceNode[] = [];
+    const nodes: AudioNode[] = [panner];
+    const starts: (() => void)[] = [];
+    const hit = (at: number, from: number, to: number, dur: number, level: number, type: OscillatorType): void => {
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.setValueAtTime(from, at);
+      osc.frequency.exponentialRampToValueAtTime(to, at + dur);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(EPSILON, at);
+      gain.gain.linearRampToValueAtTime(level, at + 0.004);
+      gain.gain.exponentialRampToValueAtTime(EPSILON, at + dur);
+      osc.connect(gain);
+      gain.connect(panner);
+      sources.push(osc);
+      nodes.push(osc, gain);
+      starts.push(() => {
+        osc.start(at);
+        osc.stop(at + dur + 0.01);
+      });
+    };
+    const rush = (at: number, freq: number, q: number, dur: number, level: number, offset: number): void => {
+      const src = this.createNoiseSource(ctx, noiseBuffer);
+      const band = ctx.createBiquadFilter();
+      band.type = 'bandpass';
+      band.frequency.value = freq;
+      band.Q.value = q;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(EPSILON, at);
+      gain.gain.linearRampToValueAtTime(level, at + Math.min(0.006, dur * 0.3));
+      gain.gain.exponentialRampToValueAtTime(EPSILON, at + dur);
+      src.connect(band);
+      band.connect(gain);
+      gain.connect(panner);
+      sources.push(src);
+      nodes.push(src, band, gain);
+      starts.push(() => src.start(at, offset, dur + 0.01));
+    };
+    // 掛け金 → 蝶番 → 左右の扉が車体に当たる
+    if (shut) {
+      hit(now, 118, 48, 0.2, 0.16, 'sine');
+      rush(now, 1050, 2, 0.09, 0.09, 1.1);
+    } else {
+      rush(now, 2600, 4, 0.06, 0.3, 0.2);
+      hit(now, 420, 180, 0.07, 0.14, 'square');
+      rush(now + 0.08, 700, 2.5, 0.5, 0.07, 0.5);
+      for (const [at, k] of [[now + 0.6, 1], [now + 0.68, 0.8]] as const) {
+        hit(at, 128, 46, 0.24, 0.42 * k, 'sine');
+        rush(at, 1150, 2, 0.12, 0.26 * k, 1.1);
+      }
+    }
+    this.registerVoice(sources, nodes);
+    for (const start of starts) start();
   }
 
   /**

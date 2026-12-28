@@ -81,6 +81,8 @@ export class InputManager {
   private choosing = false;
   private choosingTrigger: 'right' | 'tab' | null = null;
   private blockFireUntilRelease = false;
+  /** consumeAnyPress 用: 前回から何かが新しく押されたか */
+  private anyPress = false;
   /** 交渉中など、Z/X/T/Tab の部隊指示ショートカットを一時抑止するフラグ */
   suppressSquadShortcuts = false;
   /** false の間は Tab / 右クリックで部隊指揮メニューを開かない（容疑者モード） */
@@ -167,6 +169,28 @@ export class InputManager {
     return w;
   }
 
+  /** 前回呼んでから、キーかマウスのボタンが新しく押されたか（演出を飛ばす操作用。リピートと修飾キー・F キーは数えない） */
+  consumeAnyPress(): boolean {
+    const r = this.anyPress;
+    this.anyPress = false;
+    return r;
+  }
+
+  /** 演出からゲームの操作へ渡す前に、押下と視点の蓄積を消す。左ボタンが押されたままなら、離すまで撃たせない */
+  flushForHandoff(): void {
+    this.cancelGesture();
+    this.endFrame();
+    this.anyPress = false;
+    this.wheel = 0;
+    this.mouseDX = 0;
+    this.mouseDY = 0;
+    this.down.clear();
+    const firing = this.buttons.has(0);
+    this.buttons.clear();
+    if (firing) this.buttons.add(0);
+    this.blockFireUntilRelease = firing;
+  }
+
   /** フレーム末尾で呼ぶ（wasPressed をクリア） */
   endFrame(): void {
     this.pressedFrame.clear();
@@ -196,6 +220,7 @@ export class InputManager {
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
+    if (!e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && !/^F\d+$/.test(e.code)) this.anyPress = true;
     // プレイ中（ポインタロック中）は Ctrl/⌘ との組み合わせによるブラウザ既定動作（保存・ブックマーク等）を抑止する
     if (this.isPointerLocked && (e.ctrlKey || e.metaKey)) e.preventDefault();
     const orderMenuCodes = this.actionToCodes.get('orderMenu') ?? [];
@@ -246,6 +271,7 @@ export class InputManager {
     this.mouseDY += e.movementY;
   };
   private onMouseDown = (e: MouseEvent): void => {
+    this.anyPress = true;
     if (e.button === 1 && this.isPointerLocked) e.preventDefault();
     if (e.button === 2 && this.isPointerLocked) {
       if (this.onOrderMenu && this.orderMenuEnabled && !this.choosing && !this.suppressSquadShortcuts) {

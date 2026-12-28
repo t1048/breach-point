@@ -15,7 +15,8 @@ import { atmosphereOf, isNightRaid } from './NightRaid';
 import { RoomLightPool, type LightSpot } from './RoomLightPool';
 import { vehicleBoxes } from './EntryStaging';
 import { batchStaticMeshes } from './StaticBatcher';
-import { SiegePerimeter } from './SiegePerimeter';
+import { SIEGE_SHIELD_PROPS } from './SiegeDressing';
+import { SiegePerimeter, type InsertionRigs, type PerimeterOptions } from './SiegePerimeter';
 
 /** 太陽の影を描く範囲（カメラ中心の半径 m） */
 const SUN_SHADOW_HALF = 28;
@@ -46,6 +47,8 @@ export interface Collider {
   sweep?: { minX: number; minZ: number; maxX: number; maxZ: number };
   /** true の間、投擲物（フラッシュバン・CS ガス）の衝突と投擲計画の射線から外す（開き動作中のドア板） */
   throwPass?: boolean;
+  /** 立てこもりの盾。裏に張り付いて撃つので、AI は自分の盾の縁に当てないよう横へ出て撃つ */
+  siegeShield?: boolean;
 }
 
 const DEG2RAD = Math.PI / 180;
@@ -202,7 +205,7 @@ export class WorldBuilder {
    * 敷地外の包囲網（街並み・規制線・警察車両）を足す。描画する App だけが呼ぶ。
    * 見た目だけの飾りなので、ヘッドレス E2E では作らない。
    */
-  addSiegePerimeter(): void {
+  addSiegePerimeter(opts: Pick<PerimeterOptions, 'scene' | 'people'> = {}): void {
     if (this.perimeter || this.disposed) return;
     const map = this.map;
     const urban =
@@ -214,6 +217,7 @@ export class WorldBuilder {
       urban,
       lights: this.lighting.siegeLights ?? 2,
       night: isNightRaid(map),
+      ...opts,
     });
     this.root.add(this.perimeter.root);
   }
@@ -222,6 +226,7 @@ export class WorldBuilder {
   update(dt: number, eye: { x: number; y: number; z: number }): void {
     this.lights.update(dt, eye);
     this.perimeter?.update(dt);
+    if (this.perimeter?.takeShadowDirty()) this.sun.shadow.needsUpdate = true;
     // 影の範囲をカメラに追従（約 2m のテクセル整数倍セル移動時のみ太陽シャドウを再描画）
     const texel = (SUN_SHADOW_HALF * 2) / this.sun.shadow.mapSize.x;
     const step = Math.max(texel, Math.round(2.0 / texel) * texel);
@@ -234,6 +239,16 @@ export class WorldBuilder {
       this.sun.position.set(cx + SUN_DIR.x * 50, SUN_DIR.y * 50, cz + SUN_DIR.z * 50);
       this.sun.shadow.needsUpdate = true;
     }
+  }
+
+  /** 操作に移るとき: 閉じたままの装甲車の扉を静的な形にまとめる */
+  settleTruckDoors(): void {
+    this.perimeter?.settleTruckDoors();
+  }
+
+  /** 突入の演出が動かす部品（包囲網を作っていなければ空） */
+  get insertionRigs(): InsertionRigs {
+    return this.perimeter?.rigs ?? { heli: null, trucks: [] };
   }
 
   markSunShadowDirty(): void {
@@ -298,7 +313,7 @@ export class WorldBuilder {
       this.colliders.push(
         def.prop === 'rail'
           ? { kind: 'rail', aabb: boxToAABB(def), throwPass: true }
-          : { kind: 'cover', aabb: boxToAABB(def) },
+          : { kind: 'cover', aabb: boxToAABB(def), ...(SIEGE_SHIELD_PROPS.has(def.prop ?? '') ? { siegeShield: true } : {}) },
       );
     }
     this.buildBoxes(plain, 'cover', 'wood', 0x8b5a2b);
@@ -1016,6 +1031,8 @@ export class WorldBuilder {
         x: room.x, y: lightY, z: room.z,
         color: tint, intensity, distance: Math.max(room.width, room.depth) * 2.1, decay: 1.7,
       });
+      // 吹き抜けの部屋では、器具が 1 層分の高さの宙に浮いてしまう。光源だけを残し、器具は作らない
+      if (roomCeilY > floorY + story + 0.5) return;
       const housing = new GFX.Mesh(this.housingGeo ??= new GFX.BoxGeometry(1.05, 0.09, 0.27), this.housingMat ??= this.material('metal', this.colorFor('metal', 0x74767a)));
       housing.position.set(room.x, lightY + 0.24, room.z);
       const dimmed = (((tint >> 16) & 255) * 0.82 << 16) | (((tint >> 8) & 255) * 0.82 << 8) | ((tint & 255) * 0.82);

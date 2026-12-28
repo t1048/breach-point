@@ -1,5 +1,5 @@
 import * as GFX from '../gfx';
-import type { GameEventBus } from '../core/events';
+import type { GameEventBus, NoiseSource } from '../core/events';
 import { disposeObject } from '../core/dispose';
 import { t as tr } from '../core/i18n';
 import { invalidateColliderIndex, rayHitAABB, raycastColliders } from './ColliderIndex';
@@ -697,9 +697,9 @@ export class Door {
 
   /**
    * 目標角度を設定（施錠中は false）。閉状態から開く時は、プレイヤーの反対側へ振る。
-   * fast = ドアノブ操作（速い・音が大きい）。
+   * fast = ドアノブ操作（速い・音が大きい）。source = 音を立てた側（省略時は不明 = 突入側とみなされる）。
    */
-  command(targetDeg: number, fast: boolean, playerX: number, playerZ: number): boolean {
+  command(targetDeg: number, fast: boolean, playerX: number, playerZ: number, source?: NoiseSource): boolean {
     if (this.disposed || this.locked) return false;
     const target = Math.max(0, Math.min(this.maxAngle, targetDeg));
     if (Math.abs(target - this.targetAngle) < EPS && !this.isMoving) return false;
@@ -713,6 +713,7 @@ export class Door {
       pos: { x: this.cx, y: this.sillY + 1, z: this.cz },
       radius: fast ? this.cfg.noise.fastRadius : this.cfg.noise.slowRadius,
       kind: 'door',
+      ...(source ? { source } : {}),
     });
     return true;
   }
@@ -780,21 +781,21 @@ export class Door {
    * faction 'suspect' は 1 回で開く（容疑者の施錠・開閉は command / locked 代入のまま）。
    * 成功時だけ解錠して全開し、doorBreached を発行する。noise(kind:'breach') は毎蹴り。
    */
-  breach(playerX: number, playerZ: number, faction: 'swat' | 'suspect' = 'swat'): boolean {
+  breach(playerX: number, playerZ: number, faction: 'swat' | 'suspect' = 'swat', source?: NoiseSource): boolean {
     if (this.disposed) return false;
     if (this.stage === 'open' && !this.isMoving) return false;
     if (faction === 'swat') {
       if (this.swatKickCooldown > 0) return false;
       this.swatKickCooldown = SWAT_KICK_GAP_SEC;
       this.swatKicks += 1;
-      this.emitBreachNoise();
+      this.emitBreachNoise(source);
       const neededKicks = swatBreachKicks(this.id) + (this.reinforced ? 2 : 0);
       if (this.swatKicks < neededKicks) {
         this.beginKickRecoil(playerX, playerZ);
         return false;
       }
     }
-    return this.finishBreach(playerX, playerZ, faction !== 'swat');
+    return this.finishBreach(playerX, playerZ, faction !== 'swat', this.cfg.breach.speedMultiplier, source);
   }
 
   /**
@@ -808,9 +809,9 @@ export class Door {
     return this.finishBreach(fromX, fromZ, false, Math.max(8, this.cfg.breach.speedMultiplier));
   }
 
-  private emitBreachNoise(): { x: number; y: number; z: number } {
+  private emitBreachNoise(source?: NoiseSource): { x: number; y: number; z: number } {
     const pos = { x: this.cx, y: this.sillY + 1, z: this.cz };
-    this.bus.emit('noise', { pos, radius: this.cfg.breach.noiseRadius, kind: 'breach' });
+    this.bus.emit('noise', { pos, radius: this.cfg.breach.noiseRadius, kind: 'breach', ...(source ? { source } : {}) });
     return pos;
   }
 
@@ -832,6 +833,7 @@ export class Door {
     playerZ: number,
     emitNoise: boolean,
     speedMul = this.cfg.breach.speedMultiplier,
+    source?: NoiseSource,
   ): boolean {
     if (this.angle < EPS) {
       this.swingSign = -this.sideOf(playerX, playerZ);
@@ -844,27 +846,27 @@ export class Door {
     this.setReinforced(false);
     this.targetAngle = this.maxAngle;
     this.speedMul = speedMul;
-    const pos = emitNoise ? this.emitBreachNoise() : { x: this.cx, y: this.sillY + 1, z: this.cz };
+    const pos = emitNoise ? this.emitBreachNoise(source) : { x: this.cx, y: this.sillY + 1, z: this.cz };
     const dir = { x: this.n.x * this.swingSign, y: 0, z: this.n.y * this.swingSign };
     this.bus.emit('doorBreached', { doorId: this.id, pos, radius: this.cfg.breach.effectRadius, dir });
     return true;
   }
 
   /** F: 閉→全開 / 開いている(または開き中)→閉。 */
-  toggle(fast: boolean, playerX: number, playerZ: number): boolean {
+  toggle(fast: boolean, playerX: number, playerZ: number, source?: NoiseSource): boolean {
     const closing = this.angle > EPS || this.targetAngle > EPS;
-    return this.command(closing ? 0 : this.maxAngle, fast, playerX, playerZ);
+    return this.command(closing ? 0 : this.maxAngle, fast, playerX, playerZ, source);
   }
 
   /** ホイール: dir > 0 = 開く方向へ 1 段階（閉→ピーク→全開）、dir < 0 = 閉じる方向へ 1 段階。 */
-  stepStage(dir: number, fast: boolean, playerX: number, playerZ: number): boolean {
+  stepStage(dir: number, fast: boolean, playerX: number, playerZ: number, source?: NoiseSource): boolean {
     const stages = [0, this.peekAngle, this.maxAngle];
     const t = this.targetAngle;
     let next: number | undefined;
     if (dir > 0) next = stages.find((s) => s > t + EPS);
     else next = [...stages].reverse().find((s) => s < t - EPS);
     if (next === undefined) return false;
-    return this.command(next, fast, playerX, playerZ);
+    return this.command(next, fast, playerX, playerZ, source);
   }
 
   /**
@@ -1092,15 +1094,20 @@ export class DoorSystem {
               `ドア(${target.door.stage}): F 開閉 / ホイール 段階${target.fast ? ' [ノブ]' : ''}`,
               `Door (${target.door.stage}): F Open/Close / Wheel Step${target.fast ? ' [Knob]' : ''}`,
             ),
-      onPress: (t) => t.door.toggle(t.fast, this.player.position.x, this.player.position.z),
+      onPress: (t) => t.door.toggle(t.fast, this.player.position.x, this.player.position.z, this.playerNoise),
       // ホイール上(deltaY<0)=開く方向 / 下(deltaY>0)=閉じる方向
       onWheel: (t, steps) => {
         const n = Math.min(Math.abs(steps), 2);
         for (let i = 0; i < n; i++) {
-          t.door.stepStage(steps < 0 ? 1 : -1, t.fast, this.player.position.x, this.player.position.z);
+          t.door.stepStage(steps < 0 ? 1 : -1, t.fast, this.player.position.x, this.player.position.z, this.playerNoise);
         }
       },
     });
+  }
+
+  /** 容疑者モードだけ、プレイヤーの扉の音に印を付ける（味方が敵の音と間違えて持ち場を離れないように） */
+  private get playerNoise(): NoiseSource | undefined {
+    return this.playerFaction === 'suspect' ? 'player' : undefined;
   }
 
   getDoor(id: string): Door | undefined {
@@ -1174,7 +1181,7 @@ export class DoorSystem {
           this.pendingKick = null;
           const maxDist = this.cfg.interactRange + door.width * 0.5 + 0.6;
           if (Math.hypot(x - door.centerX, z - door.centerZ) <= maxDist) {
-            door.breach(x, z, this.playerFaction);
+            door.breach(x, z, this.playerFaction, this.playerNoise);
             this.player.addViewKick(0.032, (Math.random() - 0.5) * 0.02);
           }
         }

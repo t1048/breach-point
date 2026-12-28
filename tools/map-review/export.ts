@@ -10,6 +10,8 @@ import type {
   DoorConfig,
   MapData,
   MotifId,
+  RoomDef,
+  SiegeConfig,
   StageEntry,
 } from '../../src/core/types.ts';
 import type {
@@ -28,6 +30,219 @@ interface CliOptions {
   outDir: string;
   noFixed: boolean;
   help: boolean;
+}
+
+type Rect = { x0: number; z0: number; x1: number; z1: number };
+
+/** 盾の検査に使うゲーム側の関数（ssrLoadModule で読む） */
+interface SiegeDeps {
+  applySiegeDressing: (map: MapData, cfg: SiegeConfig['dressing']) => MapData;
+  assignSiegePosts: (map: MapData, cfg: SiegeConfig['dressing']) => MapData;
+  SIEGE_SHIELD_PROPS: ReadonlySet<string>;
+  applyMissionRoster: (map: MapData) => MapData;
+  motifById: (id: MotifId) => { props: { counter: string; tall: string; misc: string } };
+  rectOf: (r: RoomDef) => Rect;
+  xzOf: (b: BoxDef) => Rect;
+  sameFloor: (a: number, b: number) => boolean;
+  blocked: (covers: readonly BoxDef[], box: BoxDef, map: MapData, gap: number) => boolean;
+  roomOpenings: (map: MapData, rect: Rect, y: number) => MapData['doors'];
+  roomReach: (room: Rect, blockers: readonly Rect[], doors: MapData['doors']) => { unreached: number; labels: number[] };
+}
+
+/** 盾の寸法（幅・厚み・高さ）と、材質を建物から決めるときの系統。設計 siege-dressing.md §2.2・§2.3 */
+const SIEGE_SHIELDS: Readonly<Record<string, readonly [number, number, number, 'counter' | 'tall' | 'misc']>> = {
+  tipped_table: [1.6, 0.45, 0.94, 'counter'],
+  tipped_desk: [1.4, 0.45, 0.94, 'counter'],
+  tipped_low_table: [1.2, 0.4, 0.94, 'counter'],
+  shoved_sofa: [1.8, 0.8, 0.94, 'misc'],
+  stacked_chairs: [1.2, 0.6, 0.94, 'misc'],
+  toppled_shelf: [1.6, 0.5, 1.2, 'tall'],
+  stacked_boxes: [1.2, 0.6, 1.2, 'misc'],
+  propped_mattress: [1.4, 0.3, 1.9, 'misc'],
+};
+/** 盾に替えてよい元の家具。これ以外の数が変わったら違反（機内の座席は固定なので除く） */
+const SIEGE_MOVABLE = new Set([
+  'table', 'dining_table', 'conf_table', 'banquet_table', 'desk', 'exec_desk', 'comm_desk', 'low_table', 'coffee_table',
+  'sofa', 'shelf', 'bookshelf', 'metal_rack', 'tool_shelf', 'file_cabinet', 'chair', 'crates',
+]);
+
+const rectDist = (r: Rect, x: number, z: number): number =>
+  Math.hypot(Math.max(r.x0 - x, 0, x - r.x1), Math.max(r.z0 - z, 0, z - r.z1));
+const hit = (a: Rect, b: Rect, pad = 0): boolean =>
+  a.x0 - pad < b.x1 - 1e-4 && b.x0 < a.x1 + pad - 1e-4 && a.z0 - pad < b.z1 - 1e-4 && b.z0 < a.z1 + pad - 1e-4;
+
+function countProps(covers: readonly BoxDef[], keep: (prop: string) => boolean): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const c of covers) if (keep(c.prop ?? '')) out.set(c.prop ?? '', (out.get(c.prop ?? '') ?? 0) + 1);
+  return out;
+}
+
+/** 盾を置く前（staged）と後（map）を比べ、設計 siege-dressing.md §9 の C1・C2・C4〜C7 を調べる */
+function checkSiegeDressing(staged: MapData, map: MapData, cfg: SiegeConfig['dressing'], deps: SiegeDeps): MapReviewIssue[] {
+  const issues: MapReviewIssue[] = [];
+  const add = (severity: MapReviewIssue['severity'], code: string, message: string, room?: RoomDef): void => {
+    issues.push({ severity, code, message, ...(room ? { roomId: room.id, floorY: room.floorY ?? 0 } : {}) });
+  };
+  const info = map.dressing;
+  if (!info) return issues;
+
+  // C1: 決定性と冪等
+  const key = (m: MapData): string => JSON.stringify([m.covers, m.dressing]);
+  if (key(deps.applySiegeDressing(staged, cfg)) !== key(map)) add('error', 'SIEGE_NONDETERMINISTIC', 'Dressing the same map twice gave different results.');
+  if (key(deps.applySiegeDressing(map, cfg)) !== key(map)) add('error', 'SIEGE_NONDETERMINISTIC', 'Dressing a dressed map changed it.');
+
+  // C2: 間取りと人物は同じ参照のまま
+  for (const k of ['rooms', 'doors', 'walls', 'windows', 'floors', 'stairs', 'items', 'vehicles', 'entryPoints', 'allies', 'playerSpawn', 'entities'] as const) {
+    if (staged[k] !== map[k]) add('error', 'SIEGE_LAYOUT_CHANGED', `Field "${k}" was replaced.`);
+  }
+
+  const shields = map.covers.filter((c) => deps.SIEGE_SHIELD_PROPS.has(c.prop ?? ''));
+  const people = [...staged.entities, ...deps.applyMissionRoster(staged).entities];
+  const roomOf = (b: BoxDef): RoomDef | undefined =>
+    map.rooms
+      .filter((r) => deps.sameFloor(r.floorY ?? 0, b.y ?? 0) && rectDist(deps.rectOf(r), b.x, b.z) === 0)
+      .sort((a, b2) => a.width * a.depth - b2.width * b2.depth)[0];
+  const sourceMaterials = new Set(staged.covers.map((c) => c.material));
+  const dressedRooms = new Set<RoomDef>();
+
+  /** 部屋の中の、床から 0.3〜1.6m にかかる壁 */
+  const innerWalls = (room: RoomDef): Rect[] => {
+    const r = deps.rectOf(room);
+    const area = { x0: r.x0 + 0.32, z0: r.z0 + 0.32, x1: r.x1 - 0.32, z1: r.z1 - 0.32 };
+    const y = room.floorY ?? 0;
+    return map.walls
+      .filter((w) => (w.y ?? 0) < y + 1.6 && (w.y ?? 0) + w.height > y + 0.3 && hit(deps.xzOf(w), area))
+      .map((w) => deps.xzOf(w))
+      .map((w) => ({ x0: Math.max(w.x0, area.x0), z0: Math.max(w.z0, area.z0), x1: Math.min(w.x1, area.x1), z1: Math.min(w.z1, area.z1) }));
+  };
+
+  for (const s of shields) {
+    const room = roomOf(s);
+    const label = `${s.prop} (${s.x}, ${s.z})`;
+    const [w, d, h, family] = SIEGE_SHIELDS[s.prop!]!;
+    const yaw = s.yaw ?? 0;
+    const material = s.material;
+    const materialOk =
+      material !== undefined &&
+      (material === 'metal' || material === (map.motif && map.motif !== 'residence' ? deps.motifById(map.motif).props[family] : 'wood') || sourceMaterials.has(material));
+    if (s.width > w || s.depth !== d || s.height !== h || ![0, 90, 180, 270].includes(yaw) || !materialOk) {
+      add('error', 'SIEGE_LAYOUT_CHANGED', `Shield ${label} has a wrong size, yaw or material (${String(material)}).`, room);
+    }
+    if (!room || room.outdoor) {
+      add('error', 'SIEGE_BLOCKS_PATH', `Shield ${label} is not inside an indoor room.`);
+      continue;
+    }
+    dressedRooms.add(room);
+
+    // C4: 扉の前・隙間・裏に立てること
+    const r = deps.xzOf(s);
+    const rr = deps.rectOf(room);
+    const gaps = [r.x0 - rr.x0, rr.x1 - r.x1, r.z0 - rr.z0, rr.z1 - r.z1].map((g) => g - 0.12);
+    const others = map.covers.filter((c) => c !== s);
+    if (gaps.some((g) => g < -1e-6 || (g > 0.5 + 1e-6 && g < 0.9 - 1e-6))) add('error', 'SIEGE_BLOCKS_PATH', `Shield ${label} leaves a half-open gap to a wall.`, room);
+    if (deps.blocked(others, s, staged, 0.9)) add('error', 'SIEGE_BLOCKS_PATH', `Shield ${label} is too close to furniture, a doorway or stairs.`, room);
+    const walls = innerWalls(room);
+    if (walls.some((b) => hit(r, b, 0.9))) add('error', 'SIEGE_BLOCKS_PATH', `Shield ${label} is too close to a wall inside the room.`, room);
+    if (s.prop !== 'propped_mattress') {
+      const a = (yaw * Math.PI) / 180;
+      const px = s.x - Math.sin(a) * (s.depth / 2 + 0.45);
+      const pz = s.z - Math.cos(a) * (s.depth / 2 + 0.45);
+      const solid = [...map.covers.filter((c) => deps.sameFloor(c.y ?? 0, room.floorY ?? 0)).map((c) => deps.xzOf(c)), ...walls];
+      if (solid.some((b) => rectDist(b, px, pz) < 0.32 - 1e-6)) add('error', 'SIEGE_BLOCKS_PATH', `No room to stand behind shield ${label}.`, room);
+    }
+
+    // C5: 人物との重なり（編成後の位置も）
+    for (const p of people) {
+      if (deps.sameFloor(p.y ?? 0, s.y ?? 0) && rectDist(r, p.x, p.z) < 0.45 - 1e-6) add('error', 'SIEGE_OVERLAPS_PERSON', `Shield ${label} overlaps ${p.id}.`, room);
+    }
+  }
+
+  // C4: 盾を入れる前につながっていた開口が、入れた後もつながる
+  for (const room of dressedRooms) {
+    const rect = deps.rectOf(room);
+    const y = room.floorY ?? 0;
+    const doors = [...deps.roomOpenings(staged, rect, y)];
+    const feet: Rect[] = [];
+    for (const st of map.stairs) {
+      const low = deps.sameFloor(st.y ?? 0, y);
+      if (!low && !deps.sameFloor((st.y ?? 0) + st.steps * st.rise, y)) continue;
+      const foot = deps.xzOf({ x: st.x, z: st.z, width: st.width, depth: st.steps * st.run, height: 1, yaw: st.yaw });
+      if (!hit(foot, rect)) continue;
+      feet.push(foot);
+      const a = (st.yaw * Math.PI) / 180;
+      const reach = ((st.steps * st.run) / 2 + 0.4) * (low ? 1 : -1);
+      const x = st.x + Math.sin(a) * reach;
+      const z = st.z + Math.cos(a) * reach;
+      if (rectDist(rect, x, z) === 0) doors.push({ id: st.id, x, z, yaw: 0, locked: false, maxAngle: 0 });
+    }
+    const fixed = [...innerWalls(room), ...feet];
+    const reach = (covers: readonly BoxDef[]): { unreached: number; labels: number[] } =>
+      deps.roomReach(rect, [...covers.filter((c) => deps.sameFloor(c.y ?? 0, y)).map((c) => deps.xzOf(c)), ...fixed], doors);
+    const before = reach(staged.covers);
+    const after = reach(map.covers);
+    const cut = before.labels.some((l, i) => l >= 0 && (after.labels[i]! < 0 || before.labels.some((m, j) => m === l && after.labels[j] !== after.labels[i])));
+    if (cut) add('error', 'SIEGE_BLOCKS_PATH', 'Shields cut off a doorway, arch or stairs in this room.', room);
+    if (after.unreached > before.unreached) add('error', 'SIEGE_BLOCKS_PATH', 'Shields create a pocket nobody can walk into.', room);
+  }
+
+  // C6: 数
+  const count = info.formations.length;
+  const range = cfg.formations[map.id.includes('small') || map.id.includes('compact') ? 'small' : map.id.includes('embassy') ? 'large' : 'medium'];
+  if (count > info.target || info.target < range.min || info.target > range.max) add('error', 'SIEGE_COUNT', `${count} formations for a target of ${info.target}.`);
+  if (count < 2) add('warning', 'SIEGE_FEW', `Only ${count} formation(s) were placed.`);
+  if (info.entryRoomId === null) add('warning', 'SIEGE_NO_ENTRY', 'No formation faces the main entrance.');
+
+  // C7: 動かさない什器と建物の目玉
+  const fixed = (prop: string): boolean =>
+    !deps.SIEGE_SHIELD_PROPS.has(prop) && (!SIEGE_MOVABLE.has(prop) || (map.motif === 'air_force_one' && (prop === 'sofa' || prop === 'chair')));
+  const before = countProps(staged.covers, fixed);
+  const after = countProps(map.covers, fixed);
+  for (const [prop, n] of before) if (after.get(prop) !== n) add('error', 'SIEGE_FIXED_REMOVED', `"${prop}" went from ${n} to ${after.get(prop) ?? 0}.`);
+  const isBanquet = (prop: string): boolean => prop === 'banquet_table';
+  if (countProps(staged.covers, isBanquet).size > countProps(map.covers, isBanquet).size) add('error', 'SIEGE_FIXED_REMOVED', 'The last banquet table was removed.');
+  return issues;
+}
+
+/** C8: ミッション開始時の編成のあと、容疑者を盾の裏へ移した結果を調べる。count = 移した人数 */
+function checkSiegePosts(map: MapData, cfg: SiegeConfig['dressing'], deps: SiegeDeps): { count: number; issues: MapReviewIssue[] } {
+  const issues: MapReviewIssue[] = [];
+  const bad = (message: string): void => void issues.push({ severity: 'error', code: 'SIEGE_POST_INVALID', message });
+  const before = deps.applyMissionRoster(map);
+  const after = deps.assignSiegePosts(before, cfg);
+  if (JSON.stringify(deps.assignSiegePosts(after, cfg)) !== JSON.stringify(after)) bad('Assigning posts twice changed the map.');
+  if (before.covers !== after.covers || before.entities.length !== after.entities.length) bad('Covers or the number of people changed.');
+  const roomIdAt = (p: { x: number; z: number; y?: number }): string | undefined =>
+    map.rooms
+      .filter((r) => deps.sameFloor(r.floorY ?? 0, p.y ?? 0) && rectDist(deps.rectOf(r), p.x, p.z) === 0)
+      .sort((a, b) => a.width * a.depth - b.width * b.depth)[0]?.id;
+  let count = 0;
+  after.entities.forEach((e, i) => {
+    const old = before.entities[i]!;
+    if (!e.post) {
+      if (e !== old) bad(`${e.id} changed without a post.`);
+      return;
+    }
+    count++;
+    if (e.type !== 'suspect' || e.id !== old.id || e.profile !== old.profile || e.hp !== old.hp || e.y !== old.y || roomIdAt(e) !== roomIdAt(old)) {
+      bad(`${e.id} is not the same suspect in the same room.`);
+    }
+    // 盾が敵側（正面）にあり、向きも合っている
+    const { nx, nz, crouch } = e.post;
+    const yaw = ((e.yaw ?? 0) * Math.PI) / 180;
+    const solid = map.covers.filter((c) => deps.sameFloor(c.y ?? 0, e.y ?? 0));
+    const shield = solid.some(
+      (c) => deps.SIEGE_SHIELD_PROPS.has(c.prop ?? '') && c.height < 1 === crouch && rectDist(deps.xzOf(c), e.x + nx * 0.6, e.z + nz * 0.6) === 0,
+    );
+    if (!shield || -Math.sin(yaw) * nx - Math.cos(yaw) * nz < 0.99) bad(`${e.id} is not facing the enemy behind a shield.`);
+    for (const c of solid) if (rectDist(deps.xzOf(c), e.x, e.z) < 0.28) bad(`${e.id} stands inside ${String(c.prop)}.`);
+    after.entities.forEach((o, j) => {
+      if (j !== i && deps.sameFloor(o.y ?? 0, e.y ?? 0) && Math.hypot(o.x - e.x, o.z - e.z) < 0.7 - 1e-6) bad(`${e.id} is too close to ${o.id}.`);
+    });
+  });
+  const suspects = after.entities.filter((e) => e.type === 'suspect').length;
+  if (count > Math.ceil(suspects * cfg.postShare)) bad(`${count} of ${suspects} suspects have posts.`);
+  if (count === 0) issues.push({ severity: 'warning', code: 'SIEGE_NO_POST', message: 'No suspect holds a post behind a shield.' });
+  return { count, issues };
 }
 
 interface GenerationJob {
@@ -271,6 +486,7 @@ async function main(): Promise<void> {
       validateGeneratorTemplate: (raw: unknown, source?: string) => AnyGeneratorTemplate;
       validateGeneratorReferences: (tpl: AnyGeneratorTemplate, profiles: AIProfile[]) => void;
       validateMap: (raw: unknown, source?: string) => MapData;
+      validateSiege: (raw: unknown, source?: string) => SiegeConfig;
       validateCrossReferences: (map: MapData, profiles: AIProfile[]) => void;
       modularDoorLeafHeight: (doorConfig: DoorConfig | undefined) => number;
       verifyModularFallback: (tpl: AnyGeneratorTemplate & { type: 'modular' }, doorLeafHeight: number) => void;
@@ -326,7 +542,18 @@ async function main(): Promise<void> {
       };
     };
 
+    const stagingMod = (await server.ssrLoadModule('/src/world/EntryStaging.ts')) as {
+      applyEntryStaging: (map: MapData, cfg: SiegeConfig['entry']) => MapData;
+    };
+    const siegeDeps = {
+      ...(await server.ssrLoadModule('/src/world/PropClearance.ts')),
+      ...(await server.ssrLoadModule('/src/world/SiegeDressing.ts')),
+      ...(await server.ssrLoadModule('/src/rules/MissionRoster.ts')),
+      ...(await server.ssrLoadModule('/src/world/Motif.ts')),
+    } as unknown as SiegeDeps;
+
     // 1. Load & validate core data
+    const siege = dataLoader.validateSiege(readJsonFile(path.join(dataDir, 'siege.json')), 'siege.json');
     const stages = dataLoader.validateStages(
       readJsonFile(path.join(dataDir, 'stages.json')),
       'stages.json',
@@ -462,10 +689,19 @@ async function main(): Promise<void> {
           doorLeafHeight,
           resolvedMotifId as MotifId | undefined,
         );
-        const map = dataLoader.validateMap(rawMap, `generator:${tpl.id}#${job.seed}`);
+        // ゲームの読み込み（DataLoader.loadStageMap）と同じく、待機エリアと立てこもりの盾までかけて調べる
+        const staged = stagingMod.applyEntryStaging(dataLoader.validateMap(rawMap, `generator:${tpl.id}#${job.seed}`), siege.entry);
+        const map = siegeDeps.applySiegeDressing(staged, siege.dressing);
         dataLoader.validateCrossReferences(map, aiProfiles);
 
         const { stats, issues } = analyzerMod.analyzeGeneratedMap(map);
+        issues.push(...checkSiegeDressing(staged, map, siege.dressing, siegeDeps));
+        const posts = checkSiegePosts(map, siege.dressing, siegeDeps);
+        issues.push(...posts.issues);
+        stats.siegePostCount = posts.count;
+        stats.siegeFormationCount = map.dressing?.formations.length ?? 0;
+        stats.siegeTarget = map.dressing?.target ?? 0;
+        stats.siegePropCount = map.covers.filter((c) => siegeDeps.SIEGE_SHIELD_PROPS.has(c.prop ?? '')).length;
         const status: MapReviewRecord['status'] = issues.some((x) => x.severity === 'error')
           ? 'error'
           : issues.some((x) => x.severity === 'warning')
@@ -571,6 +807,13 @@ async function main(): Promise<void> {
 
   console.log(
     `[map-review] Done in ${totalMs}ms | ok: ${okCount}, warning: ${warnCount}, error: ${errCount}`,
+  );
+  const counts = bundle.records.flatMap((r) => r.stats?.siegeFormationCount ?? []).sort((a, b) => a - b);
+  const siegeIssues = new Map<string, number>();
+  for (const r of bundle.records) for (const x of r.issues) if (x.code.startsWith('SIEGE_')) siegeIssues.set(x.code, (siegeIssues.get(x.code) ?? 0) + 1);
+  const sum = (key: 'siegePropCount' | 'siegePostCount'): number => bundle.records.reduce((n, r) => n + (r.stats?.[key] ?? 0), 0);
+  console.log(
+    `[map-review] siege formations min/median/max: ${counts[0] ?? 0}/${counts[Math.floor(counts.length / 2)] ?? 0}/${counts[counts.length - 1] ?? 0}, shields: ${sum('siegePropCount')}, suspects at posts: ${sum('siegePostCount')}, issues: ${[...siegeIssues].map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}`,
   );
   console.log(`[map-review] JSON: ${jsonOutPath}`);
   console.log(`[map-review] HTML: ${htmlOutPath}`);

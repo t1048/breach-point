@@ -5,7 +5,7 @@ import { blackboard, lecternDesk, lectureDeskRow, libraryStack, noticeBoard } fr
 import {
   proppedMattress, shovedSofa, stackedBoxes, stackedChairs, tippedDesk, tippedLowTable, tippedTable, toppledShelf,
 } from './SceneryBarricade';
-import { buffetCounter, chandelier, gamingTable, marineEngine, pipeRack, theaterSeatRow } from './SceneryShip';
+import { buffetCounter, chandelier, gamingTable, marineEngine, pipeRack, raftRack, theaterSeatRow, ventCowl } from './SceneryShip';
 
 const DEG = Math.PI / 180;
 
@@ -31,7 +31,7 @@ export const SCENERY_PROPS: ReadonlySet<string> = new Set([
   'lecture_desk_row', 'blackboard', 'lectern_desk', 'library_stack', 'notice_board',
   'tipped_table', 'tipped_desk', 'tipped_low_table', 'stacked_chairs', 'toppled_shelf', 'propped_mattress', 'shoved_sofa', 'stacked_boxes',
   'marine_engine', 'pipe_rack', 'buffet_counter', 'gaming_table', 'theater_seat_row', 'chandelier',
-  'banquet_set', 'flatbed_cart',
+  'banquet_set', 'flatbed_cart', 'vent_cowl', 'raft_rack',
 ]);
 
 export type Builder = (g: GFX.Group, def: BoxDef, mat: SceneMat) => void;
@@ -1602,6 +1602,7 @@ const BUILDERS: Record<string, Builder> = {
   tipped_table: tippedTable, tipped_desk: tippedDesk, tipped_low_table: tippedLowTable, stacked_chairs: stackedChairs,
   toppled_shelf: toppledShelf, propped_mattress: proppedMattress, shoved_sofa: shovedSofa, stacked_boxes: stackedBoxes,
   marine_engine: marineEngine, pipe_rack: pipeRack, buffet_counter: buffetCounter, gaming_table: gamingTable, theater_seat_row: theaterSeatRow, chandelier,
+  vent_cowl: ventCowl, raft_rack: raftRack,
 };
 
 /** 小道具メッシュ。未知の prop は null（呼び出し側が箱のまま描く）。原点は足元中心。 */

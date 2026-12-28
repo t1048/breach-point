@@ -87,6 +87,8 @@ export class HumanoidBody {
   private baseColor: number;
   private restrained = false;
   private restrainBlend = 0;
+  /** ロープを滑り降りている（足の接地計算をせず、関節を直接決める） */
+  private roping = false;
   private readonly cuffs = new GFX.Group();
   footY: number;
   /** 防弾盾を構えている（盾越しにハンドガンを撃つ） */
@@ -314,6 +316,50 @@ export class HumanoidBody {
     this.group.position.set(x, this.footY, z);
   }
 
+  /** ロープにつかまって滑り降りる姿勢（突入の演出用）。戻すと、次の tick で足を今の位置に置き直す */
+  setRopeSlide(on: boolean): void {
+    if (this.roping === on) return;
+    this.roping = on;
+    if (this.shieldMesh) this.shieldMesh.visible = !on && this.pose !== 'down';
+    if (on) return;
+    this.feetReady = false;
+    this.swing = -1;
+    this.travel = 0;
+    this.stride = 0;
+    this.rig.position.y = 0;
+    for (const { ankle } of this.legs) ankle.rotation.z = 0;
+    this.placeWeapon();
+  }
+
+  private poseOnRope(): void {
+    this.travel = 0;
+    this.previous.set(this.x, this.footY, this.z);
+    this.rig.position.set(0, 0.06, 0);
+    this.rig.rotation.x = 0;
+    for (const { hip, knee, ankle, side } of this.legs) {
+      hip.position.set(side * 0.096, WAIST_Y, 0);
+      // ロープを両足の間に挟む
+      hip.rotation.set(0.62, 0, -side * 0.1);
+      knee.rotation.x = -0.95;
+      ankle.rotation.x = 0.35;
+    }
+    for (const { shoulder, elbow, side } of this.arms) {
+      // 右手を上、左手を下にして握る
+      shoulder.rotation.x = side > 0 ? 2.5 : 1.95;
+      shoulder.rotation.z = -side * 0.42;
+      elbow.rotation.x = side > 0 ? 0.35 : 0.75;
+      elbow.rotation.z = -side * 0.18;
+    }
+    this.torso.position.set(0, WAIST_Y, 0);
+    this.torso.rotation.set(0, 0, 0);
+    this.headPivot.rotation.x = -0.35;
+    if (this.gun && this.gunShown) {
+      // 銃は負い紐で脇に下げる
+      this.gun.position.set(0.2, 0.98, -0.13);
+      this.gun.rotation.set(-1.25, 0, 0.25);
+    }
+  }
+
   setFlash(on: boolean): void {
     this.cloth.emissive.setHex(on ? 0xffffff : 0x000000);
     this.cloth.emissiveIntensity = on ? 0.6 : 0;
@@ -333,6 +379,10 @@ export class HumanoidBody {
     dt = Math.min(dt, 0.05);
     this.lastDt = dt;
     this.turnBudget = 5 * this.lastDt;
+    if (this.roping) {
+      this.poseOnRope();
+      return;
+    }
     this.headPivot.rotation.x *= Math.exp(-2*dt);
     this.headPivot.rotation.y *= Math.exp(-2*dt);
     this.poseTime += dt;
