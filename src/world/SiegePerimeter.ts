@@ -5,6 +5,7 @@ import { subtractRects, type Rect } from './generator/Layout';
 import { Rng } from './generator/Rng';
 import type { TextureName } from './Materials';
 import { batchStaticMeshes } from './StaticBatcher';
+import { frontSideOf } from './frontSide';
 
 /**
  * 敷地の外側に置く「包囲網」の見た目（タイトル画面の夜の籠城現場と同じ構図）。
@@ -112,19 +113,6 @@ export interface SeaInfo {
   y: number;
 }
 
-function nearestSide(sides: readonly Side[], x: number, z: number): Side {
-  let best = sides[0]!;
-  let bestD = Infinity;
-  for (const s of sides) {
-    const d = s.half - (x * s.nx + z * s.nz);
-    if (d < bestD) {
-      bestD = d;
-      best = s;
-    }
-  }
-  return best;
-}
-
 /** 海側の辺と開始位置（1 引数）から海面の XZ 矩形を作る。 */
 export function seaRectFromStart(side: Side, startCoord: number, reach = SEA_REACH): Rect {
   if (side.nx > 0) return { x0: startCoord, x1: side.half + reach, z0: -(side.span + reach), z1: side.span + reach };
@@ -143,7 +131,7 @@ export function computeSeaInfo(map: MapData, startCoordOverride?: number): SeaIn
   const sides = sidesOf(map);
   const front = map.entryPoints?.find((e) => e.method === 'ground');
   const sp = front?.spawn ?? map.playerSpawn;
-  const pierSide = nearestSide(sides, sp.x, sp.z);
+  const pierSide = frontSideOf(map, sides, sp);
   const seaSide = sides.find((s) => s.nx === -pierSide.nx && s.nz === -pierSide.nz)!;
   let startCoord: number;
   if (startCoordOverride !== undefined) {

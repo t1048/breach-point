@@ -14,6 +14,7 @@ import type {
 import { SHIP_MOTIF_IDS } from '../core/types';
 import { Rng } from './generator/Rng';
 import { subtractRects, type Rect } from './generator/Layout';
+import { frontSideOf } from './frontSide';
 
 /**
  * SWAT の待機エリアと突入口（玄関・裏口・ヘリで屋上）。
@@ -153,19 +154,6 @@ function alongOf(side: Side, x: number, z: number): number {
 
 function sideKey(s: Side): string {
   return `${s.nx},${s.nz}`;
-}
-
-function nearestSide(sides: readonly Side[], x: number, z: number): Side {
-  let best = sides[0]!;
-  let bestD = Infinity;
-  for (const s of sides) {
-    const d = s.half - (x * s.nx + z * s.nz);
-    if (d < bestD) {
-      bestD = d;
-      best = s;
-    }
-  }
-  return best;
 }
 
 /** 線分 (x0,z0)-(x1,z1) が箱（腰より上の高さ帯）を横切るか */
@@ -799,7 +787,7 @@ function addQuayApronRailings(map: MapData, origSides: readonly Side[], apron: n
   if (!map.motif || !QUAY_APRON_RAIL_MOTIFS.has(map.motif)) return map;
   const pier = map.rooms.find((r) => r.id === 'pier');
   if (!pier || apron <= 0.05) return map;
-  const frontSide = nearestSide(origSides, sp.x, sp.z);
+  const frontSide = frontSideOf(map, origSides, sp);
   const span = frontSide.span;
   const halfT = QUAY_RAIL_T / 2;
   const walls = [...map.walls];
@@ -844,7 +832,7 @@ export function applyEntryStaging(map: MapData, cfg: SiegeEntryConfig): MapData 
   m = addQuayApronRailings(m, sides, apron, map.playerSpawn);
 
   const sp = map.playerSpawn;
-  const frontSide = nearestSide(sides, sp.x, sp.z);
+  const frontSide = frontSideOf(map, sides, sp);
   const frontDoors = doors.filter((d) => d.side === frontSide).sort((a, b) => Math.hypot(a.door.x - sp.x, a.door.z - sp.z) - Math.hypot(b.door.x - sp.x, b.door.z - sp.z));
   const frontDoor = frontDoors[0] ?? null;
   const vehicles: StagingVehicleDef[] = [];

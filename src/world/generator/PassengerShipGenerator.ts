@@ -730,7 +730,7 @@ function buildOnce(
   const indoorSq = indoorArea(rooms) - holeArea;
   const allies = placeAllies(spawn, indoorSq, tpl.site.allyLateralOffset, tpl.site.allyBackOffset);
   const lotZ1 = round3(Math.max(hb + tpl.pier.depth, ...allies.map((a) => a.z + 2)) + tpl.site.margin);
-  // 待機エリアと海面は、スポーンに最も近い敷地の縁を岸壁の側とみなす。船首側の縁の方が近くならないよう岸壁を延ばす
+  // 客用タラップは船首に近い。スポーンの両脇に、岸壁の奥行と同じくらいの広さを取る
   const toPierEdge = lotZ1 - spawn.z;
   const lotBounds: Rect = {
     x0: round3(Math.min(-tpl.site.margin, gx - toPierEdge - 2)),
@@ -754,7 +754,9 @@ function buildOnce(
   for (const o of ops.list) {
     if (o.open && o.width > WIDE_OPENING) continue;
     const reach = o.width + door.swingClearance;
-    grid.addKeepOut(openingStrip(o, o.width / 2 + OPENING_SIDE_PAD, -reach, reach), o.floorY);
+    // 全開（90 度超）の扉板の先端は、蝶番より外へ振れる。その分も空ける
+    const overswing = o.width * Math.max(0, -Math.cos((door.maxAngle * Math.PI) / 180));
+    grid.addKeepOut(openingStrip(o, o.width / 2 + Math.max(OPENING_SIDE_PAD, overswing + 0.08), -reach, reach), o.floorY);
   }
   for (const g of gangways) grid.addKeepOut({ x0: g.x - gw / 2 - 1.2, z0: hb, x1: g.x + gw / 2 + 1.2, z1: round3(spawn.z + 1.6) }, 0);
   for (const h of plan.holes) grid.addKeepOut({ x0: h.rect.x0 - 0.9, z0: h.rect.z0 - 0.9, x1: h.rect.x1 + 0.9, z1: h.rect.z1 + 0.9 }, h.floorY);
@@ -814,7 +816,9 @@ function buildOnce(
   const belt = (x0: number, x1: number, z0: number, z1: number): void => {
     walls.push(boxFromBounds(x0, x1, z0, z1, beltY, round3(y1 - 0.02 - beltY), 'metal'));
   };
-  belt(-BELT_T, X2 + BELT_T, hb, hb + BELT_T);
+  // 岸壁側はタラップの所で切る
+  const beltCuts = [-BELT_T, ...gangways.flatMap((g) => [g.x - gw / 2, g.x + gw / 2]), X2 + BELT_T];
+  for (let i = 0; i + 1 < beltCuts.length; i += 2) belt(round3(beltCuts[i]!), round3(beltCuts[i + 1]!), hb, hb + BELT_T);
   belt(-BELT_T, X2 + BELT_T, -hb - BELT_T, -hb);
   belt(-BELT_T, 0, -hb, hb);
   belt(X2, X2 + BELT_T, -hb, hb);
