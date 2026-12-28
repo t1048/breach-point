@@ -883,8 +883,7 @@ class Dresser {
     if (posts.some((p) => distPointToRect(p.x, p.z, r) < POST_RADIUS)) return false;
     if (!this.onFloor(info, r, post)) return false;
     if (!this.staysWalkable(info, [...same, r], post ? [...posts, post] : posts)) return false;
-    // 客用・従業員用に分かれた建物（船・ホテル）は廊下が狭い。扉が部屋の内側へ開いたままでも、扉板と盾の間を通れること
-    if (info.room.zone === undefined) return true;
+    // 扉が部屋の内側へ開いたままでも、扉板と盾の間を通れること（SWAT は扉を閉めないので、ふさがるとそこで止まる）
     const fixed = [...info.innerWalls, ...info.stairRects];
     const before = this.map.covers.filter((c) => sameFloor(c.y ?? 0, y)).map(xzOf);
     return passesOpenLeaves(info.rect, [...before, ...fixed], [...same, r, ...fixed], r, info.openings);
