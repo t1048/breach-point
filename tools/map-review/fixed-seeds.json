@@ -151,6 +151,6 @@
     "label": "大規模・ホテル（固定シード）",
     "stageId": "random_embassy",
     "generatorId": "hotel",
-    "seed": 8808
+    "seed": 4
   }
 ]
