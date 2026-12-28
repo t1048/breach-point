@@ -59,6 +59,8 @@ import type {
   CargoShipGeneratorTemplate,
   DowntownFloorDef,
   DowntownGeneratorTemplate,
+  PassengerShipGeneratorTemplate,
+  ZonedRoomDef,
   AircraftRoomDef,
   AircraftSeatingDef,
   ModularFurnitureDef,
@@ -569,11 +571,12 @@ function parseSpecialArea(r: Reader, o: Record<string, unknown>, key: string): S
 export function validateGeneratorTemplate(raw: unknown, source = 'generator'): AnyGeneratorTemplate {
   const r = new Reader(source);
   const o = r.obj(raw, '');
-  const type = r.oneOf(o, 'type', '', ['house', 'modular', 'aircraft', 'supermarket', 'cargo_ship', 'downtown'] as const);
+  const type = r.oneOf(o, 'type', '', ['house', 'modular', 'aircraft', 'supermarket', 'cargo_ship', 'downtown', 'passenger_ship'] as const);
   if (type === 'modular') return validateModularTemplate(r, o);
   if (type === 'aircraft') return validateAircraftTemplate(r, o);
   if (type === 'supermarket') return validateSupermarketTemplate(r, o);
   if (type === 'cargo_ship') return validateCargoShipTemplate(r, o);
+  if (type === 'passenger_ship') return validatePassengerShipTemplate(r, o);
   if (type === 'downtown') return validateDowntownTemplate(r, o);
   return validateHouseTemplate(r, o);
 }
@@ -1640,6 +1643,118 @@ function validateCargoShipTemplate(r: Reader, o: Record<string, unknown>): Cargo
     furnitureGap: r.num(o, 'furnitureGap', '', 0, 2),
     wallClearance: r.num(o, 'wallClearance', '', 0, 2),
     ceilingHeight,
+    entities: parseDedicatedEntities(r, o),
+  };
+}
+
+/** 客用／従業員用のゾーンを持つ部屋候補 */
+function parseZonedRoom(r: Reader, v: unknown, path: string, minWidth: number): ZonedRoomDef {
+  return { ...parseDedicatedRoom(r, v, path, minWidth), zone: r.oneOf(r.obj(v, path), 'zone', path, ['guest', 'staff'] as const) };
+}
+
+/** 客船の間取りで決まった場所に置く部屋（PassengerShipGenerator の planFerry が ID で探す） */
+const FERRY_FIXED_ROOMS: Readonly<Record<keyof PassengerShipGeneratorTemplate['decks'], readonly string[]>> = {
+  deck1Guest: ['ferry_lobby'],
+  deck1Staff: ['galley', 'staff_vestibule'],
+  deck2Guest: ['ferry_lounge'],
+  deck2Staff: ['crew_cabin'],
+  deck3Guest: ['ferry_obs_lounge'],
+  deck3Staff: ['wheelhouse', 'chart_room'],
+};
+
+function validatePassengerShipTemplate(r: Reader, o: Record<string, unknown>): PassengerShipGeneratorTemplate {
+  const id = r.oneOf(o, 'id', '', ['ferry', 'cruise_liner'] as const);
+  const motif = r.oneOf(o, 'motif', '', ['ferry', 'cruise_liner'] as const);
+  if (motif !== id) r.fail('motif', `id と同じ ${id} が必要です`);
+  const wallThickness = r.num(o, 'wallThickness', '', 0.1, 0.4);
+  const slabThickness = r.num(o, 'slabThickness', '', 0.1, 0.4);
+  const door = parseDedicatedDoor(r, o);
+  const doorPassMin = door.width + wallThickness + 2 * door.margin;
+  const so = r.obj(o.stairs, 'stairs');
+  const stairs = {
+    steps: int(r, so, 'steps', 'stairs', 6, 24),
+    rise: r.num(so, 'rise', 'stairs', 0.1, 0.25),
+    run: r.num(so, 'run', 'stairs', 0.2, 0.4),
+    width: r.num(so, 'width', 'stairs', 0.9, 2),
+    guestWidth: r.num(so, 'guestWidth', 'stairs', 0.9, 3),
+    gangwayWidth: r.num(so, 'gangwayWidth', 'stairs', 0.9, 3),
+    landing: r.num(so, 'landing', 'stairs', Math.max(1.8, doorPassMin) - DIM_TOL, 4),
+    railHeight: r.num(so, 'railHeight', 'stairs', 0.9, 1.4),
+  };
+  const deckH = stairs.steps * stairs.rise;
+  const flightLen = stairs.steps * stairs.run;
+  const coreLen = flightLen + 2 * stairs.landing;
+  const ceilingHeight = r.num(o, 'ceilingHeight', '', MIN_STORY_CLEARANCE, 6);
+  if (ceilingHeight > deckH - slabThickness + DIM_TOL) r.fail('ceilingHeight', `デッキ間の高さ ${deckH} − スラブ厚を超えています`);
+  const ho = r.obj(o.hull, 'hull');
+  const hull = {
+    beam: numRange(r, ho, 'beam', 'hull', 12, 30),
+    // 左舷の外階段と、その手前の踊り場が入ること
+    foreDeckLength: numRange(r, ho, 'foreDeckLength', 'hull', flightLen + 2.4 - DIM_TOL, 20),
+    promenadeWidth: numRange(r, ho, 'promenadeWidth', 'hull', stairs.width + 0.6 - DIM_TOL, 4),
+    guestLength: numRange(r, ho, 'guestLength', 'hull', coreLen, 40),
+    // 階段室と、従業員タラップの先の前室が入ること
+    staffLength: numRange(r, ho, 'staffLength', 'hull', coreLen + 2.4 - DIM_TOL, 30),
+  };
+  const cw = r.obj(o.corridorWidth, 'corridorWidth');
+  const corridorWidth = {
+    guest: r.num(cw, 'guest', 'corridorWidth', doorPassMin - DIM_TOL, 5),
+    staff: r.num(cw, 'staff', 'corridorWidth', doorPassMin - DIM_TOL, 5),
+  };
+  const n = r.obj(o.names, 'names');
+  const nameKeys = ['pier', 'foreDeck', 'atrium', 'atriumFoyer', 'atriumGallery', 'guestCorridor', 'staffCorridor', 'staffVestibule', 'staffLanding', 'guestStair', 'staffStair', 'promenadeStarboard', 'promenadePort'] as const;
+  const names = Object.fromEntries(nameKeys.map((k) => [k, r.str(n, k, 'names')])) as PassengerShipGeneratorTemplate['names'];
+  const dk = r.obj(o.decks, 'decks');
+  const deckKeys = ['deck1Guest', 'deck1Staff', 'deck2Guest', 'deck2Staff', 'deck3Guest', 'deck3Staff'] as const;
+  const decks = Object.fromEntries(
+    deckKeys.map((k) => {
+      const p = `decks.${k}`;
+      const e = r.obj(dk[k], p);
+      const zone = k.endsWith('Guest') ? 'guest' : 'staff';
+      const defs = r.arr(e.defs, `${p}.defs`, 1).map((d, i) => {
+        const def = parseZonedRoom(r, d, `${p}.defs[${i}]`, 2.4);
+        if (def.zone !== zone) r.fail(`${p}.defs[${i}].zone`, `${zone} が必要です`);
+        return def;
+      });
+      r.uniqueIds(defs, `${p}.defs`);
+      const missing = id === 'ferry' ? FERRY_FIXED_ROOMS[k].find((x) => !defs.some((d) => d.id === x)) : undefined;
+      if (missing !== undefined) r.fail(`${p}.defs`, `${missing} が必要です`);
+      return [k, { count: intRange(r, e, 'count', p, 1, 8), defs }];
+    }),
+  ) as PassengerShipGeneratorTemplate['decks'];
+  const po = r.obj(o.pier, 'pier');
+  const pier = { depth: r.num(po, 'depth', 'pier', 6, 40), bollards: intRange(r, po, 'bollards', 'pier', 0, 10) };
+  const wn = r.obj(o.window, 'window');
+  const winHeight = r.num(wn, 'height', 'window', 0.3, 2.5);
+  // 腰壁が低いと、経路探索が窓を歩いて通れる開口とみなしてしまう
+  const winSill = r.num(wn, 'sill', 'window', 1.0, 2);
+  if (winSill + winHeight > ceilingHeight - 0.1 + DIM_TOL) r.fail('window', `sill + height = ${winSill + winHeight} が天井高を超えます`);
+  const site = parseDedicatedSite(r, o);
+  if (site.spawnSetback + flightLen > pier.depth - 1 + DIM_TOL) r.fail('site.spawnSetback', 'スポーンはタラップの先の岸壁（pier.depth）の内側が必要です');
+  return {
+    type: 'passenger_ship',
+    id,
+    motif,
+    name: r.str(o, 'name', ''),
+    summaries: strList(r, o.summaries, 'summaries', 1),
+    wallThickness,
+    slabThickness,
+    ceilingHeight,
+    snap: parseSnap(r, o),
+    maxAttempts: int(r, o, 'maxAttempts', '', 1, 200),
+    stairs,
+    hull,
+    atrium: r.bool(o, 'atrium', ''),
+    thirdDeckChance: r.num(o, 'thirdDeckChance', '', 0, 1),
+    corridorWidth,
+    names,
+    decks,
+    pier,
+    window: { width: r.num(wn, 'width', 'window', 0.3, 4), height: winHeight, sill: winSill, spacing: r.num(wn, 'spacing', 'window', 0.5, 20) },
+    site,
+    door,
+    furnitureGap: r.num(o, 'furnitureGap', '', 0, 2),
+    wallClearance: r.num(o, 'wallClearance', '', 0, 2),
     entities: parseDedicatedEntities(r, o),
   };
 }
@@ -3321,7 +3436,7 @@ export const DataLoader = {
       verifyModularFallback(tpl, doorLeafHeight);
       return stage2(validateMap(generateMap(tpl, seed, stage.id, doorLeafHeight, picked.motif), `generator:${tpl.id}#${seed}`));
     }
-    if (tpl.type === 'aircraft' || tpl.type === 'supermarket' || tpl.type === 'cargo_ship' || tpl.type === 'downtown') {
+    if (tpl.type === 'aircraft' || tpl.type === 'supermarket' || tpl.type === 'cargo_ship' || tpl.type === 'passenger_ship' || tpl.type === 'downtown') {
       const doorLeafHeight = modularDoorLeafHeight(doorConfig);
       return stage2(validateMap(generateMap(tpl, seed, stage.id, doorLeafHeight), `generator:${tpl.id}#${seed}`));
     }

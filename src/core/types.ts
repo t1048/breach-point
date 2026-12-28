@@ -1177,6 +1177,7 @@ export type GeneratorTemplate =
   | AircraftGeneratorTemplate
   | SupermarketGeneratorTemplate
   | CargoShipGeneratorTemplate
+  | PassengerShipGeneratorTemplate
   | DowntownGeneratorTemplate;
 /** GeneratorTemplate の別名（WP-1 からの互換） */
 export type AnyGeneratorTemplate = GeneratorTemplate;

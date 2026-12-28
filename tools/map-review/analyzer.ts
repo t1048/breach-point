@@ -13,7 +13,7 @@ const LARGE_ROOM_MIN_AREA_M2 = 30;
 const EFFECTIVE_COVER_MIN_HEIGHT_M = 0.5;
 const PRIVATE_ROOM_RE = /(bedroom|bathroom|restroom|closet|ensuite)/i;
 const CORRIDOR_HALL_RE = /(corridor|hall(?:_|\b)|hallway|grand_hall)/i;
-const FACILITY_MOTIFS = new Set(['hospital', 'bank', 'office', 'warehouse', 'clubhouse', 'embassy', 'diner', 'datacenter', 'motel', 'museum', 'biolab', 'supermarket', 'cargo_ship']);
+const FACILITY_MOTIFS = new Set(['hospital', 'bank', 'office', 'warehouse', 'clubhouse', 'embassy', 'diner', 'datacenter', 'motel', 'museum', 'biolab', 'supermarket', 'cargo_ship', 'ferry']);
 const RESIDENTIAL_ONLY_PROPS = new Set([
   'bed',
   'bathtub',
@@ -30,6 +30,8 @@ const MOTIF_ALLOWED_PROPS: Readonly<Record<string, ReadonlySet<string>>> = {
   motel: new Set(['bed', 'tv_board', 'bathtub', 'wardrobe']),
   // 貨物船の調理室の冷蔵庫・船長室のベッド
   cargo_ship: new Set(['bed', 'fridge']),
+  // 客船の客室のベッド・テレビ台・クローゼットと、厨房の冷蔵庫
+  ferry: new Set(['bed', 'tv_board', 'wardrobe', 'fridge']),
 };
 
 function round1(value: number): number {

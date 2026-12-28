@@ -35,8 +35,8 @@ const STAGE_EN: Record<string, { name: string; size: string; tagline: string; de
   random_house: {
     name: 'Standard',
     size: 'Medium',
-    tagline: 'Mansions, downtown blocks, offices, banks, museums, supermarkets · up to 3F',
-    description: 'A mid-size building with courtyards — a mansion, a brick downtown building on a police-cordoned street, office, bank branch, hospital, diner, data center, motel, art museum, research lab, clubhouse or warehouse — or a single-story supermarket (shelf aisles, checkout lanes, rear loading dock). Multiple breach points and linked floors.',
+    tagline: 'Mansions, downtown blocks, offices, banks, museums, supermarkets, ferries · up to 3F',
+    description: 'A mid-size building with courtyards — a mansion, a brick downtown building on a police-cordoned street, office, bank branch, hospital, diner, data center, motel, art museum, research lab, clubhouse or warehouse — a single-story supermarket (shelf aisles, checkout lanes, rear loading dock), or a passenger ferry at the pier (guest and crew zones on 2-3 decks, two gangways). Multiple breach points and linked floors.',
   },
   random_embassy: {
     name: 'Large',
@@ -819,6 +819,17 @@ const ROOM_NAME_EN: Record<string, string> = {
   '船員室': 'Crew Quarters',
   '売店': 'Ship Shop',
   '客席ラウンジ': 'Passenger Lounge',
+  '乗船ロビー': 'Boarding Lobby',
+  '船内売店': 'Ship Shop',
+  '客船船室': 'Passenger Cabin',
+  'VIP船室': 'VIP Cabin',
+  '展望ラウンジ': 'Observation Lounge',
+  '通信・海図室': 'Chart & Radio Room',
+  '前部甲板': 'Fore Deck',
+  '客用廊下': 'Guest Corridor',
+  '客用階段': 'Guest Stairs',
+  '従業員前室': 'Crew Vestibule',
+  '従業員乗降口': 'Crew Boarding Deck',
   // Cruise Liner
   '発電機室': 'Generator Room',
   '洗濯室': 'Laundry Room',

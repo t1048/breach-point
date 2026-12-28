@@ -20,8 +20,8 @@
       "id": "random_house",
       "name": "ランダムマップ 中",
       "size": "中",
-      "tagline": "邸宅・市街地ビル・オフィス・銀行支店・美術館・スーパー・最大3フロア",
-      "description": "前庭・中庭を備えた中規模の建物。邸宅のほか、警察が通りを封鎖した市街地のレンガ造りビル・オフィス・銀行の支店・病院・レストラン・データセンター・モーテル・美術館・研究所・クラブハウス・倉庫になる。ときどき平屋のスーパーマーケット（陳列棚の通路・レジ列・裏の搬入ドック）になる。突入経路が複数あり、広い廊下・上下階を連携してクリアリングする。",
+      "tagline": "邸宅・市街地ビル・オフィス・銀行支店・美術館・スーパー・客船・最大3フロア",
+      "description": "前庭・中庭を備えた中規模の建物。邸宅のほか、警察が通りを封鎖した市街地のレンガ造りビル・オフィス・銀行の支店・病院・レストラン・データセンター・モーテル・美術館・研究所・クラブハウス・倉庫になる。ときどき平屋のスーパーマーケット（陳列棚の通路・レジ列・裏の搬入ドック）や、岸壁に接岸した客船（客用と従業員用に分かれた2〜3層・前後2本のタラップ）になる。突入経路が複数あり、広い廊下・上下階を連携してクリアリングする。",
       "generator": "house",
       "threat": { "ambushChanceMul": 1.35, "unscoutedReactionMul": 1.0, "trapBonus": 1 },
       "variants": [
@@ -31,7 +31,8 @@
           "motifs": { "residence": 3, "office": 3, "japanese_house": 2, "clubhouse": 2, "hospital": 2, "bank": 2, "warehouse": 2, "diner": 3, "datacenter": 2, "motel": 3, "museum": 2, "biolab": 2 }
         },
         { "generator": "supermarket", "weight": 1 },
-        { "generator": "downtown", "weight": 1, "late": true }
+        { "generator": "downtown", "weight": 1, "late": true },
+        { "generator": "ferry", "weight": 1, "late": true }
       ]
     },
     {
