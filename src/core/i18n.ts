@@ -42,7 +42,7 @@ const STAGE_EN: Record<string, { name: string; size: string; tagline: string; de
     name: 'Large',
     size: 'Large',
     tagline: 'Embassies, downtown blocks, bank HQs, museums, labs, universities, presidential jet, cargo ship, cruise liner, hotel and more',
-    description: 'A large facility — embassy, brick downtown building, bank headquarters, hospital, office tower, data center, art museum, research lab, university lecture building or warehouse compound — a hijacked presidential jumbo jet parked on the apron (up to 3 decks, airstair breach), a cargo ship moored at the pier (3 decks, gangway breach, pincer entry from both side decks), a luxury cruise liner (3 decks around a two-story atrium, theater, casino), or a city hotel (3 floors, guest rooms up front and kitchens and linen rooms behind, front and loading-dock entries).',
+    description: 'A large facility — embassy, brick downtown building, bank headquarters, hospital, office tower, data center, art museum, research lab, university lecture building or warehouse compound — a hijacked presidential jumbo jet parked on the apron (up to 3 decks, airstair breach), a cargo ship moored at the pier (3 decks, gangway breach, pincer entry from both side decks), a luxury cruise liner (3 decks around a two-story atrium, theater, casino), or a city hotel split into guest floors and a back of house with kitchen and linen rooms (3 floors, front entrance and loading dock).',
   },
 };
 
@@ -759,7 +759,8 @@ const ROOM_NAME_EN: Record<string, string> = {
   '食堂': 'Dining Hall',
   '厨房': 'Kitchen',
   '図書室': 'Library',
-  '客室': 'Guest Suite',
+  '客室': 'Guest Room',
+  '屋上': 'Rooftop',
   // Presidential Jet (Air Force One)
   '大統領私室': 'Presidential Stateroom',
   '大統領執務室': 'Presidential Office',

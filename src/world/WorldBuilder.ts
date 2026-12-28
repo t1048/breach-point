@@ -185,7 +185,7 @@ export class WorldBuilder {
     if (this.motif) addMotifDecals(this.root, map, textures, (m) => this.materials.push(m));
     const sceneMat = (name: TextureName, color: number): GFX.Material => this.material(name, color);
     const keep = (m: GFX.Material): void => void this.materials.push(m);
-    addStaffFixtures(this.root, map, sceneMat, keep);
+    addStaffFixtures(this.root, map, textures, sceneMat, keep);
     if (map.motif === 'hotel') addHotelFacade(this.root, map, textures, sceneMat, keep);
     this.buildLights();
     // 静的ジオメトリを統合してドローコールを削減する（コライダは別管理なので見た目だけに影響）

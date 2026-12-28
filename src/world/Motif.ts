@@ -58,7 +58,9 @@ export type DecalKind =
   /** 従業員エリアに貼る注意書き（客用の poster / sign の代わり） */
   | 'notice'
   /** ホテル正面の光る看板 */
-  | 'hotel_sign';
+  | 'hotel_sign'
+  /** 従業員エリアの壁の下に貼る黄と黒の帯（横に繰り返す） */
+  | 'wall_stripe';
 
 export type RoomRole = 'wet' | 'service' | 'circ' | 'private' | 'work' | 'outdoor' | 'approach' | 'secure' | 'social' | 'stair';
 
@@ -1973,8 +1975,9 @@ export const MOTIFS: readonly MotifDef[] = [
       grout: 0x988a76,
       tileA: 0xe2dacb,
       tileB: 0xc4b8a4,
-      carpetA: 0x6c322c,
-      carpetB: 0x4c221e,
+      // 絨毯の粗さは地の明るさから作られ、濃い色を地に塗ると濡れたように光る。地は明るくし、色は tint で付ける
+      carpetA: 0xf8f4f2,
+      carpetB: 0xd0b8b0,
       woodA: 0x9c6a3e,
       woodB: 0x6b4528,
       metalA: 0xd0c2a4,
@@ -1997,7 +2000,7 @@ export const MOTIFS: readonly MotifDef[] = [
       ceilingStyle: 'coffer',
       signText: 'HOTEL',
     },
-    tint: { wood: 0x9c6a3e, metal: 0xc8ba9c, fabric: 0x7a3a32 },
+    tint: { wood: 0x9c6a3e, metal: 0xc8ba9c, fabric: 0x7a3a32, carpet: 0x742c28 },
     interiorTex: 'panel',
     exteriorTex: 'brick',
     ceilingTex: 'ceiling',

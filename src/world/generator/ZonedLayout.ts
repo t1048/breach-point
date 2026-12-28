@@ -4,6 +4,8 @@ import { RetryGeneration } from './GraphPlanner';
 import { EPS, inset, round3, sharedEdge, subtractRects, type LineAxis, type Rect } from './Layout';
 import type { PlacementGrid } from './Placement';
 import type { Rng } from './Rng';
+import { mapBox, mapPoint, mapWindowYaw, type SiteFrame } from './SiteTransform';
+import { OPENING_SIDE_PAD } from './SpatialSolver';
 
 /**
  * 客用／従業員用に分かれた建物（客船・豪華客船・ホテル）の共通部品。
@@ -436,6 +438,85 @@ export function hingeStairDoors(doors: readonly DoorDef[], cores: readonly Stair
     const yaw = s.axis === 'x' ? (s.hingeAt === 'lo' ? 0 : 180) : s.hingeAt === 'lo' ? 270 : 90;
     return { ...d, yaw };
   });
+}
+
+/** 向かい合う扉どうしの蝶番を気にする距離（中心の間） */
+const OPPOSITE_REACH = 3;
+
+/**
+ * 廊下を挟んで近くに向かい合う扉は、蝶番を互いに遠い側へ付ける。両方が廊下へ開いても扉板が交差せず、間を通れる。
+ * hingeStairDoors の後、敷地変換（mapDoor）の前に呼ぶ。階段室の扉と両開きの扉はそのまま。廊下は X 方向に延びるものだけを渡す。
+ */
+export function hingeAwayFromOpposite(doors: readonly DoorDef[], corridors: readonly DRoom[], cores: readonly StairCore[]): DoorDef[] {
+  const isStair = (d: DoorDef): boolean =>
+    cores.some((c) => c.doorSpans.some((s) => s.axis === 'x' && sameLevel(s.floorY, d.y ?? 0) && Math.abs(d.z - s.c) < EPS && d.x > s.lo && d.x < s.hi));
+  const out = [...doors];
+  for (const room of corridors) {
+    const { x0, x1, z0, z1 } = room.rect;
+    const on = (c: number): number[] =>
+      doors.flatMap((d, i) => (sameLevel(d.y ?? 0, room.floorY) && d.yaw % 180 === 0 && Math.abs(d.z - c) < EPS && d.x > x0 && d.x < x1 ? [i] : []));
+    const sides = [on(z0), on(z1)] as const;
+    sides.forEach((mine, k) => {
+      for (const i of mine) {
+        const d = doors[i]!;
+        if (d.double || isStair(d)) continue;
+        const near = sides[1 - k]!.map((j) => doors[j]!.x - d.x).sort((p, q) => Math.abs(p) - Math.abs(q))[0];
+        if (near === undefined || Math.abs(near) > OPPOSITE_REACH) continue;
+        // 蝶番 → 取っ手の向きは、yaw 0 = +X（蝶番は低い側）、180 = -X
+        const hingeHigh = Math.abs(near) < EPS ? k === 1 : near < 0;
+        out[i] = { ...d, yaw: hingeHigh ? 180 : 0 };
+      }
+    });
+  }
+  return out;
+}
+
+/** 扉の前で家具を置かない範囲の、扉の中心からの半幅。全開（90 度超）の扉板の先端は、蝶番より外へ振れる */
+export function doorKeepOutHalf(width: number, maxAngle: number): number {
+  const overswing = width * Math.max(0, -Math.cos((maxAngle * Math.PI) / 180));
+  return width / 2 + Math.max(OPENING_SIDE_PAD, overswing + 0.08);
+}
+
+/** 部屋の 4 辺（z0, z1, x0, x1）に背を付けた家具の、正面が部屋の内側を向く yaw */
+export const INWARD_YAW = [0, 180, 90, 270] as const;
+
+/**
+ * 抽選で置いた家具（yaw なし）に向きを付ける。什器の正面はローカル +Z。
+ * 壁際・隅の家具は背を壁に付け、中央の家具は幅の向きだけを合わせる（縦横を入れ替えたまま描くと形がゆがむ）。
+ * 箱は幅・奥行きを家具の向きのまま持ち直すので、当たりの範囲は変わらない。敷地変換は mapFurniture で行う。
+ */
+export function orientFurniture(covers: BoxDef[], furnitureOf: ReadonlyMap<DRoom, DRoom['furniture']>, wallT: number): void {
+  const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.005;
+  for (const [room, furniture] of furnitureOf) {
+    if (room.outdoor) continue;
+    const it = inset(room.rect, wallT / 2 + 0.04);
+    for (let i = 0; i < covers.length; i++) {
+      const c = covers[i]!;
+      if (c.yaw !== undefined || !sameLevel(c.y ?? 0, room.floorY)) continue;
+      if (c.x < room.rect.x0 || c.x > room.rect.x1 || c.z < room.rect.z0 || c.z > room.rect.z1) continue;
+      const f = furniture.find((d) => d.id === c.prop);
+      if (!f) continue;
+      const fits = (turned: boolean): boolean => near(c.width, turned ? f.depth : f.width) && near(c.depth, turned ? f.width : f.depth);
+      if (f.place === 'center') {
+        covers[i] = { ...c, width: f.width, depth: f.depth, yaw: fits(false) ? 0 : 90 };
+        continue;
+      }
+      const touches = [near(c.z - c.depth / 2, it.z0), near(c.z + c.depth / 2, it.z1), near(c.x - c.width / 2, it.x0), near(c.x + c.width / 2, it.x1)];
+      // 隅では 2 辺に接するので、箱の寸法が合う辺を背にする
+      const side = touches.findIndex((hit, k) => hit && fits(k >= 2));
+      if (side >= 0) covers[i] = { ...c, width: f.width, depth: f.depth, yaw: INWARD_YAW[side]! };
+    }
+  }
+}
+
+/**
+ * 家具・什器の箱を敷地の向きへ写す。家具の yaw は正面の向き（(sin, cos)。窓と同じ決まり）なので、
+ * 扉の接線の決まりを使う mapBox で写すと、左右反転のとき逆を向く。
+ */
+export function mapFurniture(f: SiteFrame, b: BoxDef): BoxDef {
+  if (b.yaw === undefined) return mapBox(f, b);
+  const p = mapPoint(f, b.x, b.z);
+  return { ...b, x: p.x, z: p.z, yaw: mapWindowYaw(f, b.yaw) };
 }
 
 /** 各室の床スラブを、その層の穴（階段の昇降口・吹き抜け）を抜いて返す。上面が floorY。 */

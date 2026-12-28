@@ -1,5 +1,6 @@
 import * as GFX from '../gfx';
-import type { BoxDef, MapData, RoomDef } from '../core/types';
+import type { BoxDef, MapData, RoomDef, StairDef } from '../core/types';
+import type { TextureLibrary } from './Materials';
 import { box, cyl, type SceneMat } from './Scenery';
 
 /**
@@ -11,7 +12,34 @@ import { box, cyl, type SceneMat } from './Scenery';
 const MIN_CLEARANCE = 2.2;
 const WALL_INSET = 0.11;
 const BAND_H = 0.12;
-const BAND_STEP = 0.3;
+/** 警告の帯の縞 1 組の長さ */
+const BAND_REPEAT = 0.6;
+/** 天井の開口の縁から配管・棚を離す幅 */
+const HOLE_MARGIN = 0.1;
+
+interface Area {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+}
+
+/** この高さの天井を貫く階段（屋上階段など）の平面の範囲。ここには天井が無い */
+function ceilingHoles(stairs: readonly StairDef[], ceilY: number): Area[] {
+  const holes: Area[] = [];
+  for (const s of stairs) {
+    const low = s.y ?? 0;
+    if (low > ceilY - 0.3 || low + s.steps * s.rise < ceilY - 0.05) continue;
+    const yaw = (s.yaw * Math.PI) / 180;
+    const c = Math.abs(Math.cos(yaw));
+    const sn = Math.abs(Math.sin(yaw));
+    const run = s.steps * s.run;
+    const hx = (s.width * c + run * sn) / 2;
+    const hz = (s.width * sn + run * c) / 2;
+    holes.push({ x0: s.x - hx, z0: s.z - hz, x1: s.x + hx, z1: s.z + hz });
+  }
+  return holes;
+}
 
 /** 部屋の内壁のうち、壁の箱が実際にある区間。扉や開口の所は切れている */
 interface Face {
@@ -23,6 +51,8 @@ interface Face {
   into: 1 | -1;
   lo: number;
   hi: number;
+  /** 壁の箱の高さ。窓の下の腰壁は低い */
+  height: number;
 }
 
 function wallFaces(walls: readonly BoxDef[], room: RoomDef): Face[] {
@@ -44,12 +74,18 @@ function wallFaces(walls: readonly BoxDef[], room: RoomDef): Face[] {
     const hi = Math.min(along + len / 2, roomAlong + roomHalf - WALL_INSET);
     if (hi - lo < 0.2) continue;
     const into = cross < mid ? 1 : -1;
-    faces.push({ axis, c: cross + (into * thick) / 2, into, lo, hi });
+    faces.push({ axis, c: cross + (into * thick) / 2, into, lo, hi, height: w.height });
   }
   return faces;
 }
 
-export function addStaffFixtures(root: GFX.Object3D, map: MapData, mat: SceneMat, keep: (m: GFX.Material) => void): void {
+export function addStaffFixtures(
+  root: GFX.Object3D,
+  map: MapData,
+  textures: TextureLibrary,
+  mat: SceneMat,
+  keep: (m: GFX.Material) => void,
+): void {
   const rooms = map.rooms.filter((r) => r.zone === 'staff' && !r.outdoor && !r.id.includes('stair'));
   if (rooms.length === 0) return;
   const group = new GFX.Group();
@@ -65,6 +101,9 @@ export function addStaffFixtures(root: GFX.Object3D, map: MapData, mat: SceneMat
   const amber = new GFX.MeshBasicMaterial({ color: 0xff8a40 });
   keep(green);
   keep(amber);
+  const stripeMap = textures.getDecal('wall_stripe') as GFX.CanvasTexture | undefined;
+  const stripe = new GFX.MeshStandardMaterial({ ...(stripeMap ? { map: stripeMap } : {}), color: 0xffffff, roughness: 0.85, metalness: 0 });
+  keep(stripe);
 
   for (const room of rooms) {
     const floorY = room.floorY ?? 0;
@@ -79,23 +118,50 @@ export function addStaffFixtures(root: GFX.Object3D, map: MapData, mat: SceneMat
       else box(group, m, lc, h, la, room.x + c, y, room.z + a);
     };
 
+    const holes = ceilingHoles(map.stairs, ceilY);
+    /** 直交方向の帯 [c0, c1] で、天井の開口を避けた長手方向の区間 */
+    const spans = (c0: number, c1: number): [number, number][] => {
+      let out: [number, number][] = [[-len / 2, len / 2]];
+      for (const h of holes) {
+        const cross0 = axis === 'x' ? h.z0 - room.z : h.x0 - room.x;
+        const cross1 = axis === 'x' ? h.z1 - room.z : h.x1 - room.x;
+        if (cross1 + HOLE_MARGIN <= c0 || cross0 - HOLE_MARGIN >= c1) continue;
+        const lo = (axis === 'x' ? h.x0 - room.x : h.z0 - room.z) - HOLE_MARGIN;
+        const hi = (axis === 'x' ? h.x1 - room.x : h.z1 - room.z) + HOLE_MARGIN;
+        out = out.flatMap(([p, q]): [number, number][] => {
+          if (hi <= p || lo >= q) return [[p, q]];
+          const rest: [number, number][] = [];
+          if (lo > p) rest.push([p, lo]);
+          if (hi < q) rest.push([hi, q]);
+          return rest;
+        });
+      }
+      return out.filter(([p, q]) => q - p > 0.3);
+    };
+
     if (ceilY - 0.45 - floorY >= MIN_CLEARANCE && len > 1) {
       // 配管 3 本（片側の壁沿い）
       const radii = [0.085, 0.055, 0.045];
       const offsets = [0.11, 0.27, 0.39];
-      radii.forEach((r, i) => {
-        const c = -halfCross + offsets[i]!;
-        const y = ceilY - 0.2 - (i === 0 ? 0.02 : 0);
-        cyl(group, pipes[i]!, r, len, axis === 'x' ? room.x : room.x + c, y, axis === 'x' ? room.z + c : room.z, axis);
-        for (let a = -len / 2 + 0.5; a <= len / 2 - 0.3; a += 1.7) along(steel, a + i * 0.06, c, y, 0.07, r * 2.5, r * 2.5);
-      });
+      for (const [p, q] of spans(-halfCross, -halfCross + 0.45)) {
+        const mid = (p + q) / 2;
+        radii.forEach((r, i) => {
+          const c = -halfCross + offsets[i]!;
+          const y = ceilY - 0.2 - (i === 0 ? 0.02 : 0);
+          cyl(group, pipes[i]!, r, q - p, axis === 'x' ? room.x + mid : room.x + c, y, axis === 'x' ? room.z + c : room.z + mid, axis);
+          for (let a = p + 0.5; a <= q - 0.3; a += 1.7) along(steel, a + i * 0.06, c, y, 0.07, r * 2.5, r * 2.5);
+        });
+      }
       // ケーブル棚（反対側の壁沿い）: 2 本の縁と横桟、上に束ねたケーブル
       const tc = halfCross - 0.2;
       const ty = ceilY - 0.34;
-      for (const s of [-1, 1]) along(steel, 0, tc + s * 0.16, ty, len, 0.07, 0.025);
-      for (let a = -len / 2 + 0.2; a <= len / 2 - 0.1; a += 0.4) along(steel, a, tc, ty - 0.025, 0.05, 0.015, 0.32);
-      for (const [dc, th] of [[-0.08, 0.05], [0, 0.035], [0.07, 0.045]] as const) along(cable, 0, tc + dc, ty, len, th, th);
-      for (let a = -len / 2 + 0.6; a <= len / 2 - 0.3; a += 1.7) along(steel, a, tc + 0.17, (ty + ceilY) / 2, 0.03, ceilY - ty, 0.02);
+      for (const [p, q] of spans(halfCross - 0.4, halfCross)) {
+        const mid = (p + q) / 2;
+        for (const s of [-1, 1]) along(steel, mid, tc + s * 0.16, ty, q - p, 0.07, 0.025);
+        for (let a = p + 0.2; a <= q - 0.1; a += 0.4) along(steel, a, tc, ty - 0.025, 0.05, 0.015, 0.32);
+        for (const [dc, th] of [[-0.08, 0.05], [0, 0.035], [0.07, 0.045]] as const) along(cable, mid, tc + dc, ty, q - p, th, th);
+        for (let a = p + 0.6; a <= q - 0.3; a += 1.7) along(steel, a, tc + 0.17, (ty + ceilY) / 2, 0.03, ceilY - ty, 0.02);
+      }
     }
 
     const faces = wallFaces(map.walls, room);
@@ -105,31 +171,49 @@ export function addStaffFixtures(root: GFX.Object3D, map: MapData, mat: SceneMat
       else box(group, m, depth, h, la, c, y, a);
     };
 
-    // 警告の帯（黄と黒を交互に）
+    // 警告の帯は壁 1 区間につき板 1 枚。縞はテクスチャを繰り返す
     for (const f of faces) {
-      for (let a = f.lo, i = 0; a < f.hi - 0.02; a += BAND_STEP, i++) {
-        const l = Math.min(BAND_STEP, f.hi - a);
-        onFace(f, i % 2 === 0 ? yellow : black, a + l / 2, floorY + 0.1, l, BAND_H, 0.008);
+      const length = f.hi - f.lo;
+      const geo = new GFX.PlaneGeometry(length, BAND_H);
+      const uv = geo.getAttribute('uv')!;
+      for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * (length / BAND_REPEAT));
+      const plate = new GFX.Mesh(geo, stripe);
+      const a = (f.lo + f.hi) / 2;
+      const c = f.c + f.into * 0.006;
+      if (f.axis === 'x') {
+        plate.position.set(a, floorY + 0.1, c);
+        plate.rotation.y = f.into > 0 ? 0 : Math.PI;
+      } else {
+        plate.position.set(c, floorY + 0.1, a);
+        plate.rotation.y = f.into > 0 ? Math.PI / 2 : -Math.PI / 2;
       }
+      group.add(plate);
     }
 
     // 非常灯と配電箱。長い壁から順に、家具に隠れない所へ
     const free = faces
-      .filter((f) => f.hi - f.lo >= 1.2)
+      .filter((f) => f.hi - f.lo >= 1.2 && f.height > MIN_CLEARANCE)
       .sort((p, q) => q.hi - q.lo - (p.hi - p.lo))
       .filter((f) => {
         const a = (f.lo + f.hi) / 2;
         const x = f.axis === 'x' ? a : f.c;
         const z = f.axis === 'x' ? f.c : a;
-        return !map.covers.some(
-          (b) => Math.abs((b.y ?? 0) - floorY) < 1 && Math.abs(b.x - x) < b.width / 2 + 0.45 && Math.abs(b.z - z) < b.depth / 2 + 0.45,
-        );
+        if (holes.some((h) => x > h.x0 - 0.4 && x < h.x1 + 0.4 && z > h.z0 - 0.4 && z < h.z1 + 0.4)) return false;
+        return !map.covers.some((b) => {
+          // 向きを付けた家具は、横向きだと幅と奥行きが入れ替わる
+          const turned = Math.abs(Math.sin(((b.yaw ?? 0) * Math.PI) / 180)) > 0.5;
+          const bw = turned ? b.depth : b.width;
+          const bd = turned ? b.width : b.depth;
+          return Math.abs((b.y ?? 0) - floorY) < 1 && Math.abs(b.x - x) < bw / 2 + 0.45 && Math.abs(b.z - z) < bd / 2 + 0.45;
+        });
       });
     const lampFace = free[0];
     if (lampFace) {
       const a = (lampFace.lo + lampFace.hi) / 2;
-      onFace(lampFace, cabinet, a, floorY + 2.36, 0.46, 0.14, 0.07);
-      for (const s of [-1, 1]) onFace(lampFace, s < 0 ? green : amber, a + s * 0.11, floorY + 2.36, 0.15, 0.08, 0.09);
+      // 天井の低い所では、ケーブル棚の下に下げる
+      const y = Math.min(floorY + 2.36, ceilY - 0.49);
+      onFace(lampFace, cabinet, a, y, 0.46, 0.14, 0.07);
+      for (const s of [-1, 1]) onFace(lampFace, s < 0 ? green : amber, a + s * 0.11, y, 0.15, 0.08, 0.09);
     }
     const boxFace = free[1];
     if (boxFace) {

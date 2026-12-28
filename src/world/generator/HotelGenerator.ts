@@ -4,7 +4,6 @@ import { EPS, MAX_FURNITURE_TRIES, buildWalls, inset, round3, subtractRects, typ
 import { PROP_PASS_GAP, PlacementGrid, makesTightWallSlot } from './Placement';
 import { Rng } from './Rng';
 import { computeSiteFrame, lotSize, mapBox, mapDoor, mapFacing, mapPoint, mapSpawn, mapStair, mapWindow, pickSiteTransform, swapsAxes } from './SiteTransform';
-import { OPENING_SIDE_PAD } from './SpatialSolver';
 import {
   OpeningList,
   assertReachable,
@@ -22,10 +21,15 @@ import {
   type DRoom,
 } from './DedicatedCommon';
 import {
+  INWARD_YAW,
   addHoleRailings,
   addStairCore,
   connectZoneBoundary,
+  doorKeepOutHalf,
+  hingeAwayFromOpposite,
   hingeStairDoors,
+  mapFurniture,
+  orientFurniture,
   pickZonedDefs,
   populateRoomRow,
   subtractFloorHoles,
@@ -124,7 +128,7 @@ function placeLoungeSets(rng: Rng, grid: PlacementGrid, room: DRoom, wallT: numb
     const whole = rect(0, deep, sofa.width);
     if (makesTightWallSlot(it, whole)) continue;
     // 背を壁へ向ける。yaw を付けた箱は幅・奥行きを家具の向きのまま持つ（当たりと敷地変換が yaw を見る）
-    const yaw = [0, 180, 90, 270][side]!;
+    const yaw = INWARD_YAW[side]!;
     const asBox = (from: number, f: { width: number; depth: number; height: number; id?: string }): BoxDef => {
       const r = rect(from, f.depth, f.width);
       return { x: round3((r.x0 + r.x1) / 2), z: round3((r.z0 + r.z1) / 2), width: f.width, depth: f.depth, height: f.height, yaw, ...(f.id ? { prop: f.id } : {}) };
@@ -406,7 +410,7 @@ function buildOnce(
   grid.addKeepOut({ x0: spawn.x - 1.6, z0: spawn.z - 1.6, x1: spawn.x + 1.6, z1: spawn.z + 1.6 }, 0);
   for (const o of ops.list) {
     const reach = o.width + door.swingClearance;
-    grid.addKeepOut(openingStrip(o, o.width / 2 + OPENING_SIDE_PAD, -reach, reach), o.floorY);
+    grid.addKeepOut(openingStrip(o, doorKeepOutHalf(o.width, door.maxAngle), -reach, reach), o.floorY);
   }
   grid.addKeepOut({ x0: entranceX - 1.4, z0: D - 4, x1: entranceX + 1.4, z1: spawn.z }, 0);
   grid.addKeepOut({ x0: rearDoorX - 2.0, z0: -3.5, x1: rearDoorX + 2.0, z1: 2.0 }, 0);
@@ -419,6 +423,7 @@ function buildOnce(
   const yardSide = rearDoorX > W / 2 ? -1 : 1;
   pushBox(rearDoorX + yardSide * 3.2, -1.4, 1.2, 0.85, 1.0, 'crates');
   pushBox(rearDoorX + yardSide * 4.8, -1.4, 1.2, 0.85, 0.16, 'pallet');
+  const furnitureOf = new Map(rooms.map((r) => [r, r.furniture]));
   // 搬入ヤードの荷台・パレット・ドラム缶（裏口の動線は空ける）
   pushBox(rearDoorX - yardSide * 3.2, -1.4, 1.5, 0.8, 1.0, 'flatbed_cart');
   pushBox(rearDoorX + yardSide * 3.2, -3.4, 1.0, 1.0, 1.1, 'drums');
@@ -429,6 +434,8 @@ function buildOnce(
   lobby.furniture = lobby.furniture.filter((f) => f.id !== 'sofa' && f.id !== 'coffee_table');
   if (furnishBanquet(rng, grid, banquet, t, tpl.furnitureGap, tpl.wallClearance) < 2 && !isLastAttempt) throw new RetryGeneration('宴会テーブルを置けません');
   furnishRooms(rng, grid, rooms, t, tpl.furnitureGap, tpl.wallClearance, MAX_FURNITURE_TRIES);
+
+  orientFurniture(grid.covers, furnitureOf, t);
 
   // 9. 人物（各階に 1 人ずつ容疑者を置いてから散らす）
   const entities = placeEntities(tpl.entities, rng, grid, rooms, ops.list, spawn, indoorSq, t, isLastAttempt, { spreadFloors: floorYs });
@@ -461,12 +468,11 @@ function buildOnce(
   floors.push(...subtractFloorHoles(rooms.filter((r) => !r.outdoor), holesByFloor, slab, (r) => (r.zone === 'staff' ? 'tile' : 'carpet')));
   const rails = addHoleRailings(holes, st.railHeight, RAIL_T);
 
-  // 境界の扉の蝶番は、通路の向かいのいちばん近い扉から遠い側に付ける（扉板どうしが通路を挟んで並ばない）
-  const doors = hingeStairDoors(openingsToDoors(rng, ops.list, door.maxAngle), cores).map((d) => {
-    if (!d.restricted) return d;
-    const near = centersOn(d.y ?? 0, zSC).sort((p, q) => Math.abs(p - d.x) - Math.abs(q - d.x))[0];
-    return near === undefined ? d : { ...d, yaw: near < d.x ? 180 : 0 };
-  });
+  const doors = hingeAwayFromOpposite(
+    hingeStairDoors(openingsToDoors(rng, ops.list, door.maxAngle), cores),
+    rooms.filter((r) => /corridor/.test(r.id)),
+    cores,
+  );
   // 正面玄関は両開き
   for (const d of doors) if ((d.width ?? 0) >= door.entranceWidth - EPS) d.double = true;
   const nS = entities.filter((e) => e.type === 'suspect').length;
@@ -492,7 +498,7 @@ function buildOnce(
     walls: walls.map((x) => mapBox(frame, x)),
     doors: doors.map((d) => mapDoor(frame, d)),
     windows: windows.map((w) => mapWindow(frame, w)),
-    covers: [...grid.covers, ...rails].map((x) => mapBox(frame, x)),
+    covers: [...grid.covers, ...rails].map((x) => mapFurniture(frame, x)),
     entities: entities.map((e) => mapFacing(frame, e)),
     rooms: roomDefs.map((r) => {
       const p = mapPoint(frame, r.x, r.z);
