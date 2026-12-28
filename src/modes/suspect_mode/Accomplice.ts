@@ -1025,13 +1025,14 @@ export class Accomplice implements HitTarget, NegotiationSuspect {
    */
   takeHit(amount: number, shooterPos?: Vec3): boolean {
     if (!this.alive) return false;
+    const fromPlayer = this.isFromPlayer(shooterPos);
+    if (!fromPlayer) this.releasePost();
     this.hp = Math.max(0, this.hp - amount);
     if (this.hp <= 0) {
       this.setState(SuspectState.DOWN);
       return true;
     }
-    if (!this.isFromPlayer(shooterPos) && shooterPos && this.managed) {
-      this.releasePost();
+    if (!fromPlayer && shooterPos && this.managed) {
       this.known = { x: shooterPos.x, y: resolveFloorY(shooterPos, this.ctx?.rooms), z: shooterPos.z };
       this.body.faceToward(shooterPos.x, shooterPos.z);
       if (this.morale.value < this.profile.thresholds.surrenderBelow) {

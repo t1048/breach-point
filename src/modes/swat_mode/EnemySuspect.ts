@@ -1139,9 +1139,9 @@ export class EnemySuspect implements HitTarget {
         return true;
       }
       this.ambushReady = true;
-      this.body.setPose(spot.crouch ? 'crouch' : 'stand');
       this.body.setReadyPose('high');
     }
+    this.body.setPose(spot.crouch ? 'crouch' : 'stand');
     this.body.aimAt(spot.aim.x, spot.aim.y, spot.aim.z, dt, Math.PI * 3 * dt);
     return true;
   }
@@ -1149,6 +1149,11 @@ export class EnemySuspect implements HitTarget {
   private updateAlert(dt: number): void {
     if (this.tryAlertShield(dt)) return;
     const atPost = this.tickPost(dt);
+    // 窓越しに SWAT を見ている間は、待ち伏せの構えより先にしゃがむ（見終わったら待ち伏せに戻る）
+    if (atPost && this.standoffShy.active) {
+      this.holdPost(dt);
+      return;
+    }
     if (this.ambushSpot && this.updateAmbush(dt)) return;
     if (atPost) {
       this.holdPost(dt);
