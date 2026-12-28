@@ -199,7 +199,11 @@ export class WorldBuilder {
   addSiegePerimeter(): void {
     if (this.perimeter || this.disposed) return;
     const map = this.map;
-    const urban = map.motif === undefined || map.motif === 'supermarket' || !DEDICATED_MOTIF_IDS.has(map.motif);
+    const urban =
+      map.motif === undefined ||
+      map.motif === 'supermarket' ||
+      map.motif === 'hotel' ||
+      !DEDICATED_MOTIF_IDS.has(map.motif);
     this.perimeter = new SiegePerimeter(map, (name, color) => this.material(name, color), {
       urban,
       lights: this.lighting.siegeLights ?? 2,
