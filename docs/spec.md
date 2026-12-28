@@ -213,21 +213,21 @@ push は `develop` と `t1048/*` が、計画の承認で許可済み。
 - [x] 2A-3 | game | 依存:2A-2 | 2A: 容疑者の位置 | game
 - [x] 2B-1 | asset | 依存:M1 | 2B: 大学の什器 | asset
 - [x] 2B-2 | game | 依存:2B-1 | 2B: 大学の部屋への配置と出現 | game
-- [~] 2C-1 | game | 依存:M1 | 2C: 区割りと客船 | game
-- [~] 2C-2 | game | 依存:2C-1 | 2C: 豪華客船 | game
+- [x] 2C-1 | game | 依存:M1 | 2C: 区割りと客船 | game
+- [x] 2C-2 | game | 依存:2C-1 | 2C: 豪華客船 | game
 - [x] 2C-3 | asset | 依存:2C-2 | 2C: 船の部品と海面 | asset
-- [~] 2D-1 | game | 依存:M1 | 2D: ホテルの間取り | game
-- [~] 2D-2 | asset | 依存:2D-1 | 2D: ホテルの内装 | asset
+- [x] 2D-1 | game | 依存:M1 | 2D: ホテルの間取り | game
+- [x] 2D-2 | asset | 依存:2D-1 | 2D: ホテルの内装 | asset
 - [x] FX-1 | fix | 独立 | 直し: 人が家具に重なる | fix
 - [x] FX-2 | fix | 独立 | 直し: SWAT が甲板の扉で止まる | fix
 - [x] FX-3 | fix | 独立 | 直し: 容疑者の位置 | fix
-- [~] FX-4 | fix | 独立 | 直し: 客船・豪華客船・ホテルの統合 | fix
-- [ ] 3-1 | review | 依存:2A-3,2B-2,2C-2,2D-2 | 3: まとまりごとの審査 | review
-- [ ] 3-2 | fix | 依存:3-1 | 3: 審査の直し | fix
-- [ ] 3-3 | merge | 依存:3-2 | 3: develop へマージ | merge
-- [~] TE-1 | plan | 独立 | 突入の演出: 設計 | plan
-- [ ] TE-2 | review | 依存:TE-1 | 突入の演出: 設計の審査 | plan
-- [ ] TE-3 | game | 依存:TE-2 | 突入の演出: 演出の土台とヘリ | game
-- [ ] TE-4 | asset | 依存:TE-3 | 突入の演出: 装甲車 | asset
-- [ ] TE-5 | game | 依存:TE-3 | 突入の演出: 船の甲板への降下 | game
-- [ ] TE-6 | review | 依存:TE-4,TE-5 | 突入の演出: 審査と直し | review
+- [x] FX-4 | fix | 独立 | 直し: 客船・豪華客船・ホテルの統合 | fix
+- [x] 3-1 | review | 依存:2A-3,2B-2,2C-2,2D-2 | 3: まとまりごとの審査 | review
+- [x] 3-2 | fix | 依存:3-1 | 3: 審査の直し | fix
+- [x] 3-3 | merge | 依存:3-2 | 3: develop へマージ | merge
+- [x] TE-1 | plan | 独立 | 突入の演出: 設計 | plan
+- [x] TE-2 | review | 依存:TE-1 | 突入の演出: 設計の審査 | plan
+- [x] TE-3 | game | 依存:TE-2 | 突入の演出: 演出の土台とヘリ | game
+- [x] TE-4 | asset | 依存:TE-3 | 突入の演出: 装甲車 | asset
+- [x] TE-5 | game | 依存:TE-3 | 突入の演出: 船の甲板への降下 | game
+- [~] TE-6 | review | 依存:TE-4,TE-5 | 突入の演出: 審査と直し | review
