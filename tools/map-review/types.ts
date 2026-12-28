@@ -26,6 +26,10 @@ export interface MapReviewStats {
   civilianCount: number;
   allyCount: number;
   itemCount: number;
+  /** 立てこもりの陣形の数・その目標・盾の数 */
+  siegeFormationCount?: number;
+  siegeTarget?: number;
+  siegePropCount?: number;
 }
 
 export interface MapReviewBreaker {
