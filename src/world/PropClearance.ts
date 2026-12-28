@@ -1,0 +1,349 @@
+import type { AllyDef, BoxDef, DoorDef, EntityDef, PlayerSpawn, RoomDef, StairDef, WindowDef } from '../core/types';
+import type { Rect } from './generator/Layout';
+import { rectsOverlap, sharedEdge } from './generator/Layout';
+
+/**
+ * 家具を置くときの通行の検査（扉・連絡口・階段の前を空ける、部屋の動線を切らない）。
+ * 乱数もマップをまたぐ状態も持たない。設計: docs/design/siege-dressing.md §3.2
+ */
+
+/** 検査に要る最小のマップ。GeneratedMapRaw と MapData の両方が満たす。 */
+export interface ClearanceMap {
+  readonly rooms: readonly RoomDef[];
+  readonly doors: readonly DoorDef[];
+  readonly walls: readonly BoxDef[];
+  readonly stairs?: readonly StairDef[];
+  readonly playerSpawn: PlayerSpawn;
+  readonly allies: readonly AllyDef[];
+  readonly entities: readonly EntityDef[];
+}
+
+/** 扉の開き幅の先に空ける余裕 */
+export const DOOR_CLEAR_MARGIN = 0.45;
+
+export function rectOf(r: RoomDef): Rect {
+  return {
+    x0: r.x - r.width / 2,
+    z0: r.z - r.depth / 2,
+    x1: r.x + r.width / 2,
+    z1: r.z + r.depth / 2,
+  };
+}
+
+export function xzOf(b: BoxDef): Rect {
+  const yaw = ((b.yaw ?? 0) * Math.PI) / 180;
+  const c = Math.abs(Math.cos(yaw));
+  const s = Math.abs(Math.sin(yaw));
+  const hx = (b.width * c + b.depth * s) / 2;
+  const hz = (b.width * s + b.depth * c) / 2;
+  return { x0: b.x - hx, z0: b.z - hz, x1: b.x + hx, z1: b.z + hz };
+}
+
+export function sameFloor(a: number, b: number): boolean {
+  return Math.abs(a - b) < 0.6;
+}
+
+export interface FloorRect {
+  y: number;
+  rect: Rect;
+}
+
+/** マップの同一性がキー。別のマップの値は返らず、マップが捨てられれば消える。 */
+const openingKeepOutsCache = new WeakMap<ClearanceMap, FloorRect[]>();
+
+/** 隣接部屋の共有辺で壁に覆われていない幅 0.8m 以上の区間（アーチ・連絡口）の前後を禁止矩形にする。 */
+export function buildOpeningKeepOuts(map: ClearanceMap): FloorRect[] {
+  const cached = openingKeepOutsCache.get(map);
+  if (cached) return cached;
+  const out: FloorRect[] = [];
+  const rooms = map.rooms;
+  for (let i = 0; i < rooms.length; i++) {
+    for (let j = i + 1; j < rooms.length; j++) {
+      const a = rooms[i]!;
+      const b = rooms[j]!;
+      const y = a.floorY ?? 0;
+      if (!sameFloor(y, b.floorY ?? 0)) continue;
+      const edge = sharedEdge(rectOf(a), rectOf(b));
+      if (!edge) continue;
+      const covered: [number, number][] = [];
+      for (const w of map.walls) {
+        // 床面から立つ壁（腰壁を含む）だけが通行を塞ぐ。垂れ壁（lintel）は開口として扱わない。
+        if (!sameFloor(w.y ?? 0, y)) continue;
+        const wr = xzOf(w);
+        if (edge.axis === 'x') {
+          if (wr.z0 - 0.06 <= edge.c && edge.c <= wr.z1 + 0.06) {
+            const lo = Math.max(edge.lo, wr.x0);
+            const hi = Math.min(edge.hi, wr.x1);
+            if (hi > lo) covered.push([lo, hi]);
+          }
+        } else if (wr.x0 - 0.06 <= edge.c && edge.c <= wr.x1 + 0.06) {
+          const lo = Math.max(edge.lo, wr.z0);
+          const hi = Math.min(edge.hi, wr.z1);
+          if (hi > lo) covered.push([lo, hi]);
+        }
+      }
+      // 扉の開口は doorKeepRect で別途保護するので、アーチ検出からは除く。
+      for (const d of map.doors) {
+        if (!sameFloor(d.y ?? 0, y)) continue;
+        const along = edge.axis === 'x' ? d.x : d.z;
+        const perp = edge.axis === 'x' ? d.z : d.x;
+        if (Math.abs(perp - edge.c) < 0.7 && along > edge.lo && along < edge.hi) {
+          const half = (d.width ?? 1.2) / 2;
+          covered.push([along - half, along + half]);
+        }
+      }
+      const free = subtractIntervals([[edge.lo, edge.hi]], covered);
+      for (const [f0, f1] of free) {
+        if (f1 - f0 < 0.8) continue;
+        out.push({
+          y,
+          rect: edge.axis === 'x'
+            ? { x0: f0 - 0.25, z0: edge.c - 1.25, x1: f1 + 0.25, z1: edge.c + 1.25 }
+            : { x0: edge.c - 1.25, z0: f0 - 0.25, x1: edge.c + 1.25, z1: f1 + 0.25 },
+        });
+      }
+    }
+  }
+  openingKeepOutsCache.set(map, out);
+  return out;
+}
+
+/** 階段フットプリントを進行方向前後 +1.1m・幅方向 +0.35m 広げた乗降口保護矩形。 */
+export function stairKeepRect(st: StairDef): Rect {
+  const base = xzOf({ x: st.x, z: st.z, y: st.y ?? 0, width: st.width, depth: st.steps * st.run, height: 1, yaw: st.yaw });
+  const yawRad = ((st.yaw ?? 0) * Math.PI) / 180;
+  const runX = Math.abs(Math.sin(yawRad));
+  const runZ = Math.abs(Math.cos(yawRad));
+  const ex = 1.1 * runX + 0.35 * runZ;
+  const ez = 1.1 * runZ + 0.35 * runX;
+  return { x0: base.x0 - ex, z0: base.z0 - ez, x1: base.x1 + ex, z1: base.z1 + ez };
+}
+
+/** 人物の体の半径（0.28m）と従来の中心間距離（0.7 / 0.9 / 1.7m）から決めた、箱の矩形からの最小間隔。 */
+const ENTITY_CLEAR = 0.45;
+const ALLY_CLEAR = 0.65;
+const SPAWN_CLEAR = 1.4;
+
+function distPointToRect(px: number, pz: number, r: Rect): number {
+  const dx = px < r.x0 ? r.x0 - px : px > r.x1 ? px - r.x1 : 0;
+  const dz = pz < r.z0 ? r.z0 - pz : pz > r.z1 ? pz - r.z1 : 0;
+  return Math.hypot(dx, dz);
+}
+
+export function blocked(covers: readonly BoxDef[], box: BoxDef, map: ClearanceMap, gap: number, stageRects: readonly FloorRect[] = []): boolean {
+  const r = xzOf(box);
+  const y = box.y ?? 0;
+  const padded = { x0: r.x0 - gap, z0: r.z0 - gap, x1: r.x1 + gap, z1: r.z1 + gap };
+  for (const sr of stageRects) {
+    if (Math.abs(y - sr.y) < 0.2) {
+      const sp = { x0: sr.rect.x0 - 0.3, z0: sr.rect.z0 - 0.3, x1: sr.rect.x1 + 0.3, z1: sr.rect.z1 + 0.3 };
+      if (rectsOverlap(r, sp)) return true;
+    }
+  }
+  for (const c of covers) {
+    if (!sameFloor(c.y ?? 0, y)) continue;
+    if (rectsOverlap(padded, xzOf(c))) return true;
+  }
+  for (const d of map.doors) {
+    if (!sameFloor(d.y ?? 0, y)) continue;
+    if (rectsOverlap(r, doorKeepRect(d))) return true;
+  }
+  for (const k of buildOpeningKeepOuts(map)) {
+    if (!sameFloor(k.y, y)) continue;
+    if (rectsOverlap(r, k.rect)) return true;
+  }
+  for (const st of map.stairs ?? []) {
+    const baseY = st.y ?? 0;
+    if (!sameFloor(baseY, y) && !sameFloor(baseY + st.steps * st.rise, y)) continue;
+    if (rectsOverlap(r, stairKeepRect(st))) return true;
+  }
+  const spawn = map.playerSpawn;
+  if (sameFloor(spawn.y, y) && distPointToRect(spawn.x, spawn.z, r) < SPAWN_CLEAR) return true;
+  for (const a of map.allies) {
+    if (sameFloor(a.y ?? 0, y) && distPointToRect(a.x, a.z, r) < ALLY_CLEAR) return true;
+  }
+  for (const e of map.entities) {
+    if (sameFloor(e.y ?? 0, y) && distPointToRect(e.x, e.z, r) < ENTITY_CLEAR) return true;
+  }
+  return false;
+}
+
+/**
+ * 壁付けの什器（黒板・掲示板・壁際の書架）の背面が使えるか。部屋の辺 side に沿う箱の横幅全体が高さ 1.5m 以上の壁に付き、
+ * 外窓・室内窓に重ならなければ true。
+ */
+export function wallSpanClear(
+  map: Pick<ClearanceMap, 'walls'> & { readonly windows: readonly WindowDef[] },
+  room: Rect,
+  box: BoxDef,
+  side: 's' | 'n' | 'w' | 'e',
+): boolean {
+  const y = box.y ?? 0;
+  const alongX = side === 's' || side === 'n';
+  const c = side === 's' ? room.z0 : side === 'n' ? room.z1 : side === 'w' ? room.x0 : room.x1;
+  const mid = alongX ? box.x : box.z;
+  const half = box.width / 2;
+  const walls = map.walls
+    .filter((w) => sameFloor(w.y ?? 0, y) && w.height >= 1.5)
+    .map((w) => xzOf(w))
+    .filter((r) => (alongX ? r.z0 - 0.25 <= c && c <= r.z1 + 0.25 : r.x0 - 0.25 <= c && c <= r.x1 + 0.25));
+  const steps = Math.ceil(box.width / 0.1);
+  for (let i = 0; i <= steps; i++) {
+    const u = mid - half + (box.width * i) / steps;
+    if (!walls.some((r) => (alongX ? r.x0 - 0.02 <= u && u <= r.x1 + 0.02 : r.z0 - 0.02 <= u && u <= r.z1 + 0.02))) return false;
+  }
+  return !map.windows.some((w) => {
+    if (!sameFloor(w.y ?? 0, y)) return false;
+    const along = alongX ? w.x : w.z;
+    const perp = alongX ? w.z : w.x;
+    return Math.abs(perp - c) < 0.45 && Math.abs(along - mid) < half + w.width / 2 + 0.08;
+  });
+}
+
+export function isToiletId(id: string): boolean {
+  return /(bath|toilet|restroom|washroom|wash_|ensuite)/.test(id);
+}
+
+export type Interval = [number, number];
+
+export function subtractIntervals(base: readonly Interval[], cuts: readonly Interval[]): Interval[] {
+  let free: Interval[] = base.map(([a, b]): Interval => [a, b]).filter(([a, b]) => b - a > 1e-9);
+  for (const [c0, c1] of cuts) {
+    const next: Interval[] = [];
+    for (const [f0, f1] of free) {
+      if (c1 <= f0 || c0 >= f1) { next.push([f0, f1]); continue; }
+      if (c0 > f0) next.push([f0, Math.min(c0, f1)]);
+      if (c1 < f1) next.push([Math.max(c1, f0), f1]);
+    }
+    free = next.filter(([a, b]) => b - a > 1e-9);
+  }
+  free.sort((a, b) => a[0] - b[0]);
+  return free;
+}
+
+/** 扉の中心が部屋矩形の辺上（壁厚ぶんの余裕込み）にあるか */
+export function onRectBoundary(r: Rect, x: number, z: number): boolean {
+  const tol = 0.35;
+  const inX = x > r.x0 - tol && x < r.x1 + tol;
+  const inZ = z > r.z0 - tol && z < r.z1 + tol;
+  if (!inX || !inZ) return false;
+  return Math.min(Math.abs(x - r.x0), Math.abs(x - r.x1), Math.abs(z - r.z0), Math.abs(z - r.z1)) < tol;
+}
+
+/** 人が通れる幅（体の半径 + 余裕） */
+export const WALK_CLEAR = 0.4;
+const WALK_GRID = 0.2;
+
+/** 部屋の境界上にある扉と連絡口（アーチ）。室内の動線の起点にする。 */
+export function roomOpenings(map: ClearanceMap, rect: Rect, y: number): DoorDef[] {
+  const doors: DoorDef[] = map.doors.filter((d) => sameFloor(d.y ?? 0, y) && onRectBoundary(rect, d.x, d.z));
+  for (const k of buildOpeningKeepOuts(map)) {
+    if (!sameFloor(k.y, y)) continue;
+    const cx = (k.rect.x0 + k.rect.x1) / 2;
+    const cz = (k.rect.z0 + k.rect.z1) / 2;
+    if (onRectBoundary(rect, cx, cz)) doors.push({ id: `arch_${doors.length}`, x: cx, z: cz, yaw: 0, locked: false, maxAngle: 0 });
+  }
+  return doors;
+}
+
+/** これ未満の孤立した自由域（格子セル数）は「人が立てる袋小路」とみなさない（格子の端数） */
+const POCKET_MIN_CELLS = 3;
+
+/**
+ * 部屋 room の中で、blockers（吹き抜け・家具）を体の半径 + 余裕（WALK_CLEAR）だけ太らせて避けたときの動線。
+ * - connected: 扉の内側どうしが格子上で繋がっているか（扉が 1 枚以下なら true）
+ * - unreached: 扉から（扉が無ければ最大の連結域から）歩いて行けない自由域のセル数（袋小路・閉じ込め）
+ */
+export function roomReach(room: Rect, blockers: readonly Rect[], doors: readonly DoorDef[]): { connected: boolean; unreached: number } {
+  const nx = Math.max(1, Math.floor((room.x1 - room.x0) / WALK_GRID));
+  const nz = Math.max(1, Math.floor((room.z1 - room.z0) / WALK_GRID));
+  const cx = (i: number): number => room.x0 + (i + 0.5) * ((room.x1 - room.x0) / nx);
+  const cz = (j: number): number => room.z0 + (j + 0.5) * ((room.z1 - room.z0) / nz);
+  const free = new Uint8Array(nx * nz);
+  const near = blockers.filter((b) => b.x1 > room.x0 - WALK_CLEAR && b.x0 < room.x1 + WALK_CLEAR && b.z1 > room.z0 - WALK_CLEAR && b.z0 < room.z1 + WALK_CLEAR);
+  for (let i = 0; i < nx; i++) {
+    for (let j = 0; j < nz; j++) {
+      const x = cx(i);
+      const z = cz(j);
+      if (x < room.x0 + WALK_CLEAR - 0.1 || x > room.x1 - WALK_CLEAR + 0.1 || z < room.z0 + WALK_CLEAR - 0.1 || z > room.z1 - WALK_CLEAR + 0.1) continue;
+      const hit = near.some((b) => x > b.x0 - WALK_CLEAR && x < b.x1 + WALK_CLEAR && z > b.z0 - WALK_CLEAR && z < b.z1 + WALK_CLEAR);
+      if (!hit) free[i * nz + j] = 1;
+    }
+  }
+  // 連結成分ラベリング（4 近傍）
+  const label = new Int32Array(nx * nz).fill(-1);
+  const sizes: number[] = [];
+  const stack: number[] = [];
+  for (let k0 = 0; k0 < nx * nz; k0++) {
+    if (!free[k0] || label[k0]! >= 0) continue;
+    const id = sizes.length;
+    let size = 0;
+    label[k0] = id;
+    stack.push(k0);
+    while (stack.length > 0) {
+      const k = stack.pop()!;
+      size++;
+      const i = Math.floor(k / nz);
+      const j = k % nz;
+      const nb = [i > 0 ? k - nz : -1, i < nx - 1 ? k + nz : -1, j > 0 ? k - 1 : -1, j < nz - 1 ? k + 1 : -1];
+      for (const n of nb) {
+        if (n < 0 || !free[n] || label[n]! >= 0) continue;
+        label[n] = id;
+        stack.push(n);
+      }
+    }
+    sizes.push(size);
+  }
+  /** 扉の室内側で最も近い通行可能セル（扉から 1m 以内） */
+  const seedOf = (d: DoorDef): number => {
+    let best = -1;
+    let bestD = 1.0;
+    for (let i = 0; i < nx; i++) {
+      for (let j = 0; j < nz; j++) {
+        if (!free[i * nz + j]) continue;
+        const dd = Math.hypot(cx(i) - d.x, cz(j) - d.z);
+        if (dd < bestD) {
+          bestD = dd;
+          best = i * nz + j;
+        }
+      }
+    }
+    return best;
+  };
+  const seedLabels = doors.map((d) => {
+    const s0 = seedOf(d);
+    return s0 < 0 ? -1 : label[s0]!;
+  });
+  const connected = doors.length < 2 || (seedLabels.every((l) => l >= 0) && seedLabels.every((l) => l === seedLabels[0]));
+  const reached = new Set(seedLabels.filter((l) => l >= 0));
+  if (reached.size === 0 && sizes.length > 0) {
+    let big = 0;
+    for (let i = 1; i < sizes.length; i++) if (sizes[i]! > sizes[big]!) big = i;
+    reached.add(big);
+  }
+  let unreached = 0;
+  for (let i = 0; i < sizes.length; i++) {
+    if (!reached.has(i) && sizes[i]! >= POCKET_MIN_CELLS) unreached += sizes[i]!;
+  }
+  return { connected, unreached };
+}
+
+/**
+ * 部屋 room の中で、blockers（吹き抜け・家具）を体の半径だけ太らせて避けたとき、扉の内側どうしが格子上で繋がっているか。
+ * 扉が 1 枚以下なら常に true。
+ */
+export function doorsStayConnected(room: Rect, blockers: readonly Rect[], doors: readonly DoorDef[]): boolean {
+  return roomReach(room, blockers, doors).connected;
+}
+
+export function doorKeepRect(d: DoorDef): Rect {
+  const width = d.width ?? 1.2;
+  const leaf = d.double ? width / 2 : width;
+  const reach = leaf + DOOR_CLEAR_MARGIN;
+  const along = width / 2 + 0.3;
+  const yaw = ((d.yaw % 180) + 180) % 180;
+  const wallAlongX = yaw < 45 || yaw > 135;
+  return wallAlongX
+    ? { x0: d.x - along, z0: d.z - reach, x1: d.x + along, z1: d.z + reach }
+    : { x0: d.x - reach, z0: d.z - along, x1: d.x + reach, z1: d.z + along };
+}

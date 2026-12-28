@@ -114,5 +114,19 @@
     "stageId": "random_embassy",
     "generatorId": "cargo_ship",
     "seed": 7707
+  },
+  {
+    "label": "中規模・大学（固定シード）",
+    "stageId": "random_house",
+    "generatorId": "house",
+    "motifId": "university",
+    "seed": 4631
+  },
+  {
+    "label": "大規模・大学（固定シード）",
+    "stageId": "random_embassy",
+    "generatorId": "embassy",
+    "motifId": "university",
+    "seed": 8771
   }
 ]
