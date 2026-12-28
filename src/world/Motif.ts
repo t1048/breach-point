@@ -54,7 +54,11 @@ export type DecalKind =
   | 'medcross'
   | 'vault'
   | 'sign'
-  | 'stripe';
+  | 'stripe'
+  /** 従業員エリアに貼る注意書き（客用の poster / sign の代わり） */
+  | 'notice'
+  /** ホテル正面の光る看板 */
+  | 'hotel_sign';
 
 export type RoomRole = 'wet' | 'service' | 'circ' | 'private' | 'work' | 'outdoor' | 'approach' | 'secure' | 'social' | 'stair';
 
@@ -107,6 +111,10 @@ export interface MotifDef {
   staffCeilingTex?: TextureName;
   /** 立入禁止扉のプレート文言（省略時は 'STAFF ONLY'） */
   restrictedSign?: 'CREW ONLY' | 'STAFF ONLY';
+  /** 家具の見た目の差し替え（当たりと生成はそのまま） */
+  propStyle?: Readonly<Record<string, string>>;
+  /** ソファの布の色 */
+  upholstery?: number;
   props: { vehicle: TextureName; tall: TextureName; low: TextureName; counter: TextureName; misc: TextureName };
   roomNames: Record<RoomRole, string | readonly [string, ...string[]]>;
   decals: readonly DecalKind[];
@@ -1953,7 +1961,7 @@ export const MOTIFS: readonly MotifDef[] = [
       roomLights: [0xffd69e, 0xffe4bc],
       roomIntensity: 10.5,
       staffLights: [0xdce8f0, 0xcfdde8],
-      staffIntensity: 6.8,
+      staffIntensity: 8.6,
       exposure: 1.04,
     },
     palette: {
@@ -1979,7 +1987,7 @@ export const MOTIFS: readonly MotifDef[] = [
       linenA: 0xf2ece0,
       linenB: 0xd4cab8,
       accent: 0xc89644,
-      concrete: 0x767470,
+      concrete: 0x9a9ea2,
       doorA: 0x8c5c34,
       doorB: 0x664024,
       frame: 0x4a2e1a,
@@ -1996,8 +2004,10 @@ export const MOTIFS: readonly MotifDef[] = [
     stairTex: 'carpet',
     guestWallTex: 'panel',
     staffWallTex: 'concrete',
-    staffCeilingTex: 'concrete',
+    staffCeilingTex: 'plaster',
     restrictedSign: 'STAFF ONLY',
+    propStyle: { banquet_table: 'banquet_set' },
+    upholstery: 0xffa878,
     floorTex: {
       wet: 'tile',
       service: 'concrete',

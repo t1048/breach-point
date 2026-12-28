@@ -849,6 +849,38 @@ function paintDecal(kind: DecalKind, ctx: CanvasRenderingContext2D, w: number, h
     ctx.fillText(sign.slice(0, 4), 28, h * 0.45);
     return;
   }
+  if (kind === 'notice') {
+    ctx.fillStyle = '#e8c02c';
+    ctx.fillRect(14, 16, w - 28, h - 32);
+    ctx.fillStyle = '#1c1c1c';
+    ctx.fillRect(22, 24, w - 44, h - 48);
+    ctx.fillStyle = '#e8c02c';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 40px sans-serif';
+    ctx.fillText('注意', w / 2, h * 0.36);
+    ctx.fillStyle = '#f4f0e6';
+    ctx.font = 'bold 22px sans-serif';
+    ctx.fillText('関係者専用区域', w / 2, h * 0.57);
+    ctx.font = '16px sans-serif';
+    ctx.fillText('AUTHORIZED STAFF', w / 2, h * 0.72);
+    return;
+  }
+  if (kind === 'hotel_sign') {
+    ctx.fillStyle = '#241008';
+    ctx.fillRect(0, 0, w, h);
+    ctx.save();
+    // 看板は横長なので、正方形のキャンバスでは縦長に描いて貼った時に戻す
+    ctx.translate(w / 2, h / 2);
+    ctx.scale(1, 4.3);
+    ctx.fillStyle = '#ffe6a0';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `bold ${Math.round(w * 0.24)}px serif`;
+    ctx.fillText('HOTEL', 0, 0, w * 0.9);
+    ctx.restore();
+    return;
+  }
   // poster / sign
   ctx.fillStyle = 'rgba(232,226,214,0.88)';
   ctx.fillRect(18, 16, w - 36, h - 32);

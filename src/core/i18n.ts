@@ -41,8 +41,8 @@ const STAGE_EN: Record<string, { name: string; size: string; tagline: string; de
   random_embassy: {
     name: 'Large',
     size: 'Large',
-    tagline: 'Embassies, downtown blocks, bank HQs, museums, labs, universities, presidential jet, cargo ship, cruise liner and more',
-    description: 'A large facility — embassy, brick downtown building, bank headquarters, hospital, office tower, data center, art museum, research lab, university lecture building or warehouse compound — a hijacked presidential jumbo jet parked on the apron (up to 3 decks, airstair breach), a cargo ship moored at the pier (3 decks, gangway breach, pincer entry from both side decks), or a luxury cruise liner (3 decks around a two-story atrium, theater, casino).',
+    tagline: 'Embassies, downtown blocks, bank HQs, museums, labs, universities, presidential jet, cargo ship, cruise liner, hotel and more',
+    description: 'A large facility — embassy, brick downtown building, bank headquarters, hospital, office tower, data center, art museum, research lab, university lecture building or warehouse compound — a hijacked presidential jumbo jet parked on the apron (up to 3 decks, airstair breach), a cargo ship moored at the pier (3 decks, gangway breach, pincer entry from both side decks), a luxury cruise liner (3 decks around a two-story atrium, theater, casino), or a city hotel (3 floors, guest rooms up front and kitchens and linen rooms behind, front and loading-dock entries).',
   },
 };
 
@@ -852,6 +852,11 @@ const ROOM_NAME_EN: Record<string, string> = {
   'バー': 'Bar',
   '搬入口': 'Service Entrance',
   '宴会場': 'Banquet Hall',
+  'メインロビー': 'Main Lobby',
+  'バーラウンジ': 'Bar Lounge',
+  '主階段室': 'Main Stairwell',
+  '従業員階段室': 'Staff Stairwell',
+  '裏手搬入ヤード': 'Rear Loading Yard',
 };
 
 export function tRoomName(name: string): string {

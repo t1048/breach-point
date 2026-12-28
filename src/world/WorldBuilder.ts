@@ -4,6 +4,8 @@ import { ZONED_MOTIF_IDS } from '../core/types';
 import { disposeObject } from '../core/dispose';
 import type { TextureLibrary, TextureName } from './Materials';
 import { addMotifDecals } from './Decals';
+import { addHotelFacade } from './HotelFacade';
+import { addStaffFixtures } from './StaffFixtures';
 import { buildScenery } from './Scenery';
 import { DEDICATED_MOTIF_IDS, motifById, roleOf, type MotifDef } from './Motif';
 import { buildItem, buildWindow } from './Props';
@@ -181,6 +183,10 @@ export class WorldBuilder {
     for (const item of map.items) this.root.add(buildItem(item, textures, propPool));
     for (const m of propPool.values()) this.materials.push(m);
     if (this.motif) addMotifDecals(this.root, map, textures, (m) => this.materials.push(m));
+    const sceneMat = (name: TextureName, color: number): GFX.Material => this.material(name, color);
+    const keep = (m: GFX.Material): void => void this.materials.push(m);
+    addStaffFixtures(this.root, map, sceneMat, keep);
+    if (map.motif === 'hotel') addHotelFacade(this.root, map, textures, sceneMat, keep);
     this.buildLights();
     // 静的ジオメトリを統合してドローコールを削減する（コライダは別管理なので見た目だけに影響）
     batchStaticMeshes(this.root, { cellSize: STATIC_BATCH_CELL });
@@ -271,7 +277,12 @@ export class WorldBuilder {
   private buildCovers(): void {
     const plain: BoxDef[] = [];
     for (const def of this.map.covers) {
-      const group = buildScenery(def, (name, color, opacity) => this.material(name, color, opacity !== undefined && opacity < 1, opacity ?? 1));
+      const style = def.prop === undefined ? undefined : this.motif?.propStyle?.[def.prop];
+      const upholstery = def.prop === 'sofa' ? this.motif?.upholstery : undefined;
+      const group = buildScenery(style === undefined ? def : { ...def, prop: style }, (name, color, opacity) => {
+        const tinted = upholstery !== undefined && name === 'fabric' && color === 0xffffff ? upholstery : color;
+        return this.material(name, tinted, opacity !== undefined && opacity < 1, opacity ?? 1);
+      });
       if (!group) {
         plain.push(def);
         continue;

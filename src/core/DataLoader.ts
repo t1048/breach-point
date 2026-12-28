@@ -45,7 +45,9 @@ import type {
   SquadConfig,
   FurnitureDef,
   GameData,
+  HotelGeneratorTemplate,
   HouseGeneratorTemplate,
+  ZonedRoomDef,
   AnyGeneratorTemplate,
   ModularGeneratorTemplate,
   AircraftBlockDef,
@@ -60,7 +62,6 @@ import type {
   DowntownFloorDef,
   DowntownGeneratorTemplate,
   PassengerShipGeneratorTemplate,
-  ZonedRoomDef,
   AircraftRoomDef,
   AircraftSeatingDef,
   ModularFurnitureDef,
@@ -571,13 +572,14 @@ function parseSpecialArea(r: Reader, o: Record<string, unknown>, key: string): S
 export function validateGeneratorTemplate(raw: unknown, source = 'generator'): AnyGeneratorTemplate {
   const r = new Reader(source);
   const o = r.obj(raw, '');
-  const type = r.oneOf(o, 'type', '', ['house', 'modular', 'aircraft', 'supermarket', 'cargo_ship', 'downtown', 'passenger_ship'] as const);
+  const type = r.oneOf(o, 'type', '', ['house', 'modular', 'aircraft', 'supermarket', 'cargo_ship', 'downtown', 'passenger_ship', 'hotel'] as const);
   if (type === 'modular') return validateModularTemplate(r, o);
   if (type === 'aircraft') return validateAircraftTemplate(r, o);
   if (type === 'supermarket') return validateSupermarketTemplate(r, o);
   if (type === 'cargo_ship') return validateCargoShipTemplate(r, o);
   if (type === 'passenger_ship') return validatePassengerShipTemplate(r, o);
   if (type === 'downtown') return validateDowntownTemplate(r, o);
+  if (type === 'hotel') return validateHotelTemplate(r, o);
   return validateHouseTemplate(r, o);
 }
 
@@ -1760,6 +1762,95 @@ function validatePassengerShipTemplate(r: Reader, o: Record<string, unknown>): P
     names,
     decks,
     pier,
+    window: { width: r.num(wn, 'width', 'window', 0.3, 4), height: winHeight, sill: winSill, spacing: r.num(wn, 'spacing', 'window', 0.5, 20) },
+    site,
+    door,
+    furnitureGap: r.num(o, 'furnitureGap', '', 0, 2),
+    wallClearance: r.num(o, 'wallClearance', '', 0, 2),
+    entities: parseDedicatedEntities(r, o),
+  };
+}
+
+function validateHotelTemplate(r: Reader, o: Record<string, unknown>): HotelGeneratorTemplate {
+  const wallThickness = r.num(o, 'wallThickness', '', 0.1, 0.4);
+  const slabThickness = r.num(o, 'slabThickness', '', 0.1, 0.4);
+  const baseDoor = parseDedicatedDoor(r, o);
+  const dr = r.obj(o.door, 'door');
+  const door = {
+    ...baseDoor,
+    entranceWidth: r.num(dr, 'entranceWidth', 'door', MIN_DOOR_WIDTH, 3),
+    dockWidth: r.num(dr, 'dockWidth', 'door', MIN_DOOR_WIDTH, 3),
+  };
+  if (door.entranceWidth <= Math.max(door.width, door.dockWidth)) r.fail('door.entranceWidth', '両開きの玄関は他の扉より広くしてください');
+  const doorPassMin = door.width + wallThickness + 2 * door.margin;
+  const so = r.obj(o.stairs, 'stairs');
+  const stairs = {
+    steps: int(r, so, 'steps', 'stairs', 10, 24),
+    rise: r.num(so, 'rise', 'stairs', 0.1, 0.25),
+    run: r.num(so, 'run', 'stairs', 0.22, 0.4),
+    guestWidth: r.num(so, 'guestWidth', 'stairs', 0.9, 2),
+    staffWidth: r.num(so, 'staffWidth', 'stairs', 0.9, 2),
+    // 階段室の扉は踊り場に付けるので、扉の取れる長さが要る
+    landing: r.num(so, 'landing', 'stairs', doorPassMin - DIM_TOL, 4),
+    railHeight: r.num(so, 'railHeight', 'stairs', 0.9, 1.4),
+  };
+  const storyH = stairs.steps * stairs.rise;
+  const ceilingHeight = r.num(o, 'ceilingHeight', '', MIN_STORY_CLEARANCE, 6);
+  if (ceilingHeight > storyH - slabThickness + DIM_TOL) r.fail('ceilingHeight', `階高 ${storyH} − スラブ厚を超えています`);
+  const b = r.obj(o.building, 'building');
+  const building = {
+    width: numRange(r, b, 'width', 'building', 24, 40),
+    depth: numRange(r, b, 'depth', 'building', 18.5, 30),
+    staffBandDepth: numRange(r, b, 'staffBandDepth', 'building', 6, 9),
+    guestCorridorWidth: r.num(b, 'guestCorridorWidth', 'building', 1.6, 4),
+    staffCorridorWidth: r.num(b, 'staffCorridorWidth', 'building', 1.6, 3),
+    serviceLinkWidth: r.num(b, 'serviceLinkWidth', 'building', doorPassMin - DIM_TOL, 3),
+    stairHallDepth: r.num(b, 'stairHallDepth', 'building', 1.6, 3),
+    frontPorticoDepth: r.num(b, 'frontPorticoDepth', 'building', 3, 30),
+    rearYardDepth: r.num(b, 'rearYardDepth', 'building', 3, 30),
+  };
+  const n = r.obj(o.names, 'names');
+  const nameKeys = ['frontApproach', 'rearYard', 'lobby', 'guestCorridor', 'staffCorridor', 'serviceLink', 'stairHall', 'guestStair', 'staffStair'] as const;
+  const names = Object.fromEntries(nameKeys.map((k) => [k, r.str(n, k, 'names')])) as HotelGeneratorTemplate['names'];
+  const fo = r.obj(o.floors, 'floors');
+  const group = (key: string, ids: readonly string[]): { count: NumRange; defs: ZonedRoomDef[] } => {
+    const p = `floors.${key}`;
+    const g = r.obj(fo[key], p);
+    const defs = r.arr(g.defs, `${p}.defs`, 2).map((d, i) => parseZonedRoom(r, d, `${p}.defs[${i}]`, doorPassMin));
+    for (const id of ids) if (!defs.some((d) => d.id === id)) r.fail(`${p}.defs`, `部屋 "${id}" が必要です`);
+    return { count: intRange(r, g, 'count', p, 1, 8), defs };
+  };
+  const ug = r.obj(fo.upperGuest, 'floors.upperGuest');
+  const upperGuestDefs = r.arr(ug.defs, 'floors.upperGuest.defs', 2).map((d, i) => parseZonedRoom(r, d, `floors.upperGuest.defs[${i}]`, doorPassMin));
+  for (const id of ['guest_room', 'hotel_suite']) if (!upperGuestDefs.some((d) => d.id === id)) r.fail('floors.upperGuest.defs', `部屋 "${id}" が必要です`);
+  const floors = {
+    f1Guest: group('f1Guest', ['hotel_lobby', 'hotel_bar', 'guest_restroom', 'banquet_hall']),
+    f1Staff: group('f1Staff', ['loading_dock', 'hotel_kitchen']),
+    upperGuest: { roomsPerSide: intRange(r, ug, 'roomsPerSide', 'floors.upperGuest', 1, 3), defs: upperGuestDefs },
+    upperStaff: group('upperStaff', []),
+  };
+  const wn = r.obj(o.window, 'window');
+  const winHeight = r.num(wn, 'height', 'window', 0.3, 2.5);
+  // 腰壁が段差許容以下だと、経路探索が窓を歩いて通れる開口とみなしてしまう
+  const winSill = r.num(wn, 'sill', 'window', STEP_HEIGHT + 0.2, 2);
+  if (winSill + winHeight > ceilingHeight - 0.1 + DIM_TOL) r.fail('window', `sill + height = ${winSill + winHeight} が天井高を超えます`);
+  const site = parseDedicatedSite(r, o);
+  if (site.spawnSetback > building.frontPorticoDepth + DIM_TOL) r.fail('site.spawnSetback', 'スポーンは正面アプローチ（building.frontPorticoDepth）の内側が必要です');
+  return {
+    type: 'hotel',
+    id: r.oneOf(o, 'id', '', ['hotel'] as const),
+    motif: r.oneOf(o, 'motif', '', ['hotel'] as const),
+    name: r.str(o, 'name', ''),
+    summaries: strList(r, o.summaries, 'summaries', 1),
+    wallThickness,
+    slabThickness,
+    ceilingHeight,
+    snap: parseSnap(r, o),
+    maxAttempts: int(r, o, 'maxAttempts', '', 1, 200),
+    stairs,
+    building,
+    names,
+    floors,
     window: { width: r.num(wn, 'width', 'window', 0.3, 4), height: winHeight, sill: winSill, spacing: r.num(wn, 'spacing', 'window', 0.5, 20) },
     site,
     door,
@@ -3446,7 +3537,7 @@ export const DataLoader = {
       verifyModularFallback(tpl, doorLeafHeight);
       return stage2(validateMap(generateMap(tpl, seed, stage.id, doorLeafHeight, picked.motif), `generator:${tpl.id}#${seed}`));
     }
-    if (tpl.type === 'aircraft' || tpl.type === 'supermarket' || tpl.type === 'cargo_ship' || tpl.type === 'passenger_ship' || tpl.type === 'downtown') {
+    if (tpl.type === 'aircraft' || tpl.type === 'supermarket' || tpl.type === 'cargo_ship' || tpl.type === 'passenger_ship' || tpl.type === 'downtown' || tpl.type === 'hotel') {
       const doorLeafHeight = modularDoorLeafHeight(doorConfig);
       return stage2(validateMap(generateMap(tpl, seed, stage.id, doorLeafHeight), `generator:${tpl.id}#${seed}`));
     }

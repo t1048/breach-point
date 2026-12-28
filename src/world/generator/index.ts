@@ -8,6 +8,7 @@ import { generateSupermarket } from './SupermarketGenerator';
 import { generateDowntown } from './DowntownGenerator';
 import { generateCargoShip } from './CargoShipGenerator';
 import { generatePassengerShip } from './PassengerShipGenerator';
+import { generateHotel } from './HotelGenerator';
 import { normalizeSeed } from './Rng';
 
 export { normalizeSeed, randomSeed } from './Rng';
@@ -490,6 +491,12 @@ export function generateMap(
       throw new Error(`[generator:${template.id}] type "passenger_ship" の生成には doors.json の扉高 (doorLeafHeight) が必要です`);
     }
     return reconcileBriefingSummary(generatePassengerShip(template, normSeed, mapId, doorLeafHeight));
+  }
+  if (template.type === 'hotel') {
+    if (doorLeafHeight === undefined) {
+      throw new Error(`[generator:${template.id}] type "hotel" の生成には doors.json の扉高 (doorLeafHeight) が必要です`);
+    }
+    return reconcileBriefingSummary(generateHotel(template, normSeed, mapId, doorLeafHeight));
   }
   const raw = (() => {
     switch (template.type) {
