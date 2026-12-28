@@ -1,6 +1,7 @@
 import * as GFX from '../gfx';
 import type { BoxDef } from '../core/types';
 import type { TextureName } from './Materials';
+import { blackboard, lecternDesk, lectureDeskRow, libraryStack, noticeBoard } from './SceneryUniversity';
 
 const DEG = Math.PI / 180;
 
@@ -23,18 +24,19 @@ export const SCENERY_PROPS: ReadonlySet<string> = new Set([
   'helm_console', 'ship_bunk', 'life_raft_box',
   'bollard', 'atm_kiosk', 'valet_stand', 'sign_board', 'generator_unit', 'flagpole', 'ice_machine',
   'mic_stand', 'speaker',
+  'lecture_desk_row', 'blackboard', 'lectern_desk', 'library_stack', 'notice_board',
 ]);
 
 type Builder = (g: GFX.Group, def: BoxDef, mat: SceneMat) => void;
 
-function box(g: GFX.Group, material: GFX.Material, w: number, h: number, d: number, x: number, y: number, z: number): void {
+export function box(g: GFX.Group, material: GFX.Material, w: number, h: number, d: number, x: number, y: number, z: number): void {
   if (w < 0.008 || h < 0.008 || d < 0.008) return;
   const mesh = new GFX.Mesh(new GFX.BoxGeometry(w, h, d), material);
   mesh.position.set(x, y, z);
   g.add(mesh);
 }
 
-function cyl(g: GFX.Group, material: GFX.Material, r: number, h: number, x: number, y: number, z: number, axis: 'y' | 'x' | 'z' = 'y'): void {
+export function cyl(g: GFX.Group, material: GFX.Material, r: number, h: number, x: number, y: number, z: number, axis: 'y' | 'x' | 'z' = 'y'): void {
   if (r < 0.004 || h < 0.008) return;
   const mesh = new GFX.Mesh(new GFX.CylinderGeometry(r, r, h, 10), material);
   mesh.position.set(x, y, z);
@@ -1548,6 +1550,7 @@ const BUILDERS: Record<string, Builder> = {
   bollard, atm_kiosk: atmKiosk, valet_stand: valetStand, sign_board: signBoard,
   generator_unit: generatorUnit, flagpole, ice_machine: iceMachine,
   mic_stand: micStand, speaker,
+  lecture_desk_row: lectureDeskRow, blackboard, lectern_desk: lecternDesk, library_stack: libraryStack, notice_board: noticeBoard,
 };
 
 /** 小道具メッシュ。未知の prop は null（呼び出し側が箱のまま描く）。原点は足元中心。 */
