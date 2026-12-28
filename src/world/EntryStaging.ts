@@ -48,7 +48,7 @@ const PARAPET_T = 0.22;
 const RAIL_T = 0.08;
 /** 屋上へ上がる階段（急勾配の点検用階段） */
 const ROOF_STAIR = { targetRise: 0.205, run: 0.245, width: 1.1, landing: 0.9, wallInset: 0.2, exitDepth: 1.0, sideClear: 1.7 };
-const NO_ROOF_MOTIFS = new Set(['air_force_one', 'cargo_ship']);
+const NO_ROOF_MOTIFS = new Set(['air_force_one', 'cargo_ship', 'ferry', 'cruise_liner']);
 const MIN_ROOF_AREA = 30;
 
 interface Side {

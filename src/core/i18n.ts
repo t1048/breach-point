@@ -217,6 +217,34 @@ const MOTIF_EN: Record<string, { label: string; summaries: [string, string] }> =
       'One hour in, the presidential jumbo jet is surrounded on the apron. Clear each deck compartment carefully and secure every hostage.',
     ],
   },
+  university: {
+    label: 'University',
+    summaries: [
+      'One hour into an armed occupation of a university lecture building. The campus perimeter is sealed; clear the lecture halls, faculty offices, library, and student lounge zone by zone.',
+      'One hour in, a university hall is fully surrounded. Watch long hallway sightlines and cover inside the lecture rooms and lounges as you rescue students and staff.',
+    ],
+  },
+  ferry: {
+    label: 'Passenger Ferry',
+    summaries: [
+      'A passenger ferry moored at the pier has been held for an hour. Breach via the gangway into the lobby and passenger lounge, then clear the cabins and crew engine spaces.',
+      'One hour in, a passenger ferry is sealed off at the pier. Expect open sightlines across the passenger decks and tight corners inside the engine room and crew quarters.',
+    ],
+  },
+  cruise_liner: {
+    label: 'Cruise Liner',
+    summaries: [
+      'One hour into a standoff aboard a moored luxury cruise liner. Watch long sightlines across the atrium, theater lounge, restaurant, and casino, as well as tight crew corridors below.',
+      'One hour in, a luxury liner is surrounded at the berth. Push through both the marble-and-crimson guest decks and the steel crew decks to rescue all passengers.',
+    ],
+  },
+  hotel: {
+    label: 'Hotel',
+    summaries: [
+      'One hour into a barricade standoff at a city hotel. Perimeter containment is complete; coordinate entry through the lobby, banquet hall, and guest floors alongside the back-of-house service routes.',
+      'One hour in, an upscale hotel is fully surrounded. Watch wide sightlines in the lobby and bar, repeated guest-room doors, and narrow service corridors through the kitchen and linen areas.',
+    ],
+  },
 };
 
 export function tMotifLabel(id: string, fallback: string): string {
@@ -767,6 +795,47 @@ const ROOM_NAME_EN: Record<string, string> = {
   '駐機場エプロン': 'Apron',
   '前方タラップ上': 'Forward Airstair Top',
   '後方タラップ上': 'Aft Airstair Top',
+  // University
+  '教材倉庫': 'Teaching Supply Room',
+  '校舎廊下': 'Campus Corridor',
+  '東棟廊下': 'East Wing Corridor',
+  '西棟廊下': 'West Wing Corridor',
+  '研究室': 'Faculty Lab',
+  '教授室': "Professor's Office",
+  'ゼミ室': 'Seminar Room',
+  '講義室': 'Lecture Hall',
+  '大講義室': 'Main Lecture Hall',
+  '演習室': 'Tutorial Room',
+  'キャンパス前庭': 'Campus Forecourt',
+  '資料保管庫': 'Archives Vault',
+  '学生ラウンジ': 'Student Lounge',
+  '講堂ロビー': 'Auditorium Lobby',
+  '談話ホール': 'Common Hall',
+  '校舎階段': 'Campus Stairs',
+  // Passenger Ferry
+  '船内化粧室': 'Ship Restroom',
+  '機関室': 'Engine Room',
+  '客室通路': 'Cabin Corridor',
+  '船員室': 'Crew Quarters',
+  '売店': 'Ship Shop',
+  '客席ラウンジ': 'Passenger Lounge',
+  // Cruise Liner
+  '発電機室': 'Generator Room',
+  '洗濯室': 'Laundry Room',
+  '船員通路': 'Crew Passage',
+  '大廊下': 'Grand Corridor',
+  'スイート': 'Suite',
+  'カジノ': 'Casino',
+  'レストラン': 'Restaurant',
+  'プロムナード甲板': 'Promenade Deck',
+  '吹き抜けの大広間': 'Grand Atrium',
+  '劇場ラウンジ': 'Theater Lounge',
+  '大階段': 'Grand Staircase',
+  // Hotel
+  'スイートルーム': 'Suite Room',
+  'バー': 'Bar',
+  '搬入口': 'Service Entrance',
+  '宴会場': 'Banquet Hall',
 };
 
 export function tRoomName(name: string): string {
