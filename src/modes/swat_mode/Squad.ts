@@ -85,6 +85,7 @@ import {
   type ThrownFlash,
 } from './squad/squadTypes';
 import {
+  abortDoorPush,
   applySeparation,
   computeFollowGoal,
   holdLook,
@@ -870,6 +871,8 @@ export class SquadSystem implements SquadContext {
 
     for (const ally of this.allies) {
       ally.body.tick(dt);
+      // 移動をやめた（交戦・停止・命令変更）ら、扉の作業も打ち切る
+      if (!ally.navThisFrame) abortDoorPush(ally);
       ally.navThisFrame = false;
       ally.fireCd = Math.max(0, ally.fireCd - dt);
       ally.warnCd = Math.max(0, ally.warnCd - dt);

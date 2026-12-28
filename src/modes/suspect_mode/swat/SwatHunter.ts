@@ -3,13 +3,13 @@ import type { GameEventBus } from '../../../core/events';
 import type { CombatParams, Vec3 } from '../../../core/types';
 import {
   EngageBehavior,
-  SuspectNavigator,
   findNearestVisibleThreat,
   type AllyTarget,
   type CombatContext,
   type CombatThreat,
 } from '../SuspectModeCombat';
 import { HumanoidBody } from '../../../ai/shared/HumanoidBody';
+import { SwatNavigator } from './SwatNavigator';
 import { shieldBlocks } from '../../../ai/shared/ShieldGuard';
 import type { RestrainTarget } from './restrain';
 import { blockedAtFiltered, resolveFloorY } from '../../../ai/shared/SquadRoute';
@@ -122,10 +122,13 @@ import {
   type SwatTeamHost,
 } from './swatTypes';
 
+/** ふさいでいる扉を閉めてよい行動。突入の手順中と交戦中は扉に触らない。 */
+const DOOR_PUSH_STATES: ReadonlySet<HunterState> = new Set<HunterState>(['sweep', 'hunt', 'rush', 'restrain', 'breach', 'challenge']);
+
 /** SWAT 隊員 1 名。部屋の掃討・音/目撃情報の追跡・施錠ドアのブリーチ・交戦を行う。 */
 export class SwatHunter implements HitTarget {
   readonly body: HumanoidBody;
-  readonly nav: SuspectNavigator;
+  readonly nav: SwatNavigator;
   readonly engage: EngageBehavior;
   hp = SWAT_HP;
   state: HunterState = 'staging';
@@ -281,7 +284,10 @@ export class SwatHunter implements HitTarget {
       getAABB: () => body.getAABB(aabbScratch),
       shieldBlocks: (from, hit) => shieldBlocks(body, from, hit),
     };
-    this.nav = new SuspectNavigator(this.body, ctx);
+    this.nav = new SwatNavigator(this.body, ctx, {
+      enabled: () => DOOR_PUSH_STATES.has(this.state),
+      someoneInSweep: (door) => this.someoneInSweep(door),
+    });
     this.engage = new EngageBehavior(
       this.combat,
       id,
@@ -298,6 +304,17 @@ export class SwatHunter implements HitTarget {
         skipRetreatOnHit: () => this.shielded || this.state === 'rush',
       },
     );
+  }
+
+  /** 閉める扉板の通る範囲に、ほかの人がいるか。 */
+  private someoneInSweep(door: Door): boolean {
+    const within = (x: number, y: number, z: number): boolean =>
+      Math.abs(y - door.sillY) < 1.2 && door.closingSweepsCircle(x, z, 0.32);
+    const p = this.ctx.player;
+    if (p.alive !== false && within(p.position.x, p.position.y, p.position.z)) return true;
+    for (const o of this.team.otherHunterPositions(this)) if (within(o.x, o.y, o.z)) return true;
+    for (const a of this.ctx.allies?.() ?? []) if (within(a.px, a.footY, a.pz)) return true;
+    return door.closingSegments().some(([from, to]) => this.team.civilianInLine(from, to));
   }
 
   get alive(): boolean {

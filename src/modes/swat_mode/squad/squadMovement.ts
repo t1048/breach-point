@@ -1,3 +1,4 @@
+import { DoorPusher } from '../../../ai/shared/DoorPush';
 import type { Collider } from '../../../world/WorldBuilder';
 import { hasFloorSupport, legacyZeroFallbackOf, nextFootY, probeGround, type StairMark } from '../../../world/Walk';
 import type { Door } from '../../../world/Door';
@@ -203,6 +204,95 @@ export function recoverStuckAlly(
   ally.anchor = { x: body.px, z: body.pz };
 }
 
+/** 扉を閉める立ち位置まで、この秒数進めなければ諦める */
+const PUSH_WALK_STALL_SEC = 1.5;
+/** プレイヤーがこの距離で狙っている扉は、プレイヤーが操作中とみなす */
+const PLAYER_DOOR_RANGE = 2.2;
+
+interface AllyDoorPush {
+  pusher: DoorPusher;
+  /** 立ち位置へ歩いている間（扉の作業の中の移動では、扉を調べ直さない） */
+  walking: boolean;
+  faceTravel: boolean;
+  speedOverride: number | undefined;
+  last: XZ;
+  still: number;
+}
+
+const allyDoorPushes = new WeakMap<AllyUnit, AllyDoorPush>();
+/** 味方で経路を調べるのは 1 フレームに 1 人（最後に調べたフレームの simTime） */
+const lastPlanTime = new WeakMap<SquadContext, number>();
+
+/** 扉を閉めてよいのは、追従と移動の間だけ（交戦中は触らない）。 */
+function canPushDoors(ally: AllyUnit): boolean {
+  return (ally.phase === 'follow' || ally.phase === 'move') && !ally.engaging && !ally.engageActive && ally.rushTimer <= 0;
+}
+
+/** 扉の作業を打ち切る（閉めかけの扉は止める）。 */
+export function abortDoorPush(ally: AllyUnit): void {
+  allyDoorPushes.get(ally)?.pusher.abort();
+}
+
+function someoneInSweep(ctx: SquadContext, self: AllyUnit, door: Door): boolean {
+  const within = (x: number, y: number, z: number): boolean =>
+    Math.abs(y - door.sillY) < 1.2 && door.closingSweepsCircle(x, z, 0.32);
+  const p = ctx.player.position;
+  if (within(p.x, p.y, p.z)) return true;
+  for (const a of ctx.allies) if (a !== self && !a.down && within(a.body.px, a.body.footY, a.body.pz)) return true;
+  for (const s of ctx.entities.suspects.values()) if (within(s.body.px, s.body.footY, s.body.pz)) return true;
+  for (const c of ctx.entities.civilians.values()) if (within(c.body.px, c.body.footY, c.body.pz)) return true;
+  return false;
+}
+
+function allyDoorPush(ctx: SquadContext, ally: AllyUnit): AllyDoorPush {
+  const existing = allyDoorPushes.get(ally);
+  if (existing) return existing;
+  const state = { walking: false, faceTravel: false, speedOverride: undefined, last: { x: 0, z: 0 }, still: 0 } as AllyDoorPush;
+  state.pusher = new DoorPusher({
+    body: ally.body,
+    colliders: ctx.colliders,
+    bounds: ctx.bounds,
+    stairs: ctx.stairs,
+    doors: () => ctx.doors.doors,
+    passableAngle: ctx.cfg.doorOpenAngle,
+    claimPlan: () => {
+      if (lastPlanTime.get(ctx) === ctx.simTime) return false;
+      lastPlanTime.set(ctx, ctx.simTime);
+      return true;
+    },
+    isTrapped: (id) => ctx.traps?.isRigged(id) ?? false,
+    enabled: () => canPushDoors(ally),
+    someoneInSweep: (door) => someoneInSweep(ctx, ally, door),
+    busy: (door) => ctx.doors.aimed(PLAYER_DOOR_RANGE) === door,
+    walk: (dest, _speed, dt, arriveDist) => {
+      const body = ally.body;
+      if (Math.hypot(dest.x - body.px, dest.z - body.pz) <= arriveDist) return 'arrived';
+      if (Math.hypot(body.px - state.last.x, body.pz - state.last.z) > 0.05) {
+        state.last = { x: body.px, z: body.pz };
+        state.still = 0;
+      } else {
+        state.still += dt;
+      }
+      if (state.still >= PUSH_WALK_STALL_SEC) {
+        state.still = 0;
+        return 'blocked';
+      }
+      state.walking = true;
+      navigateTo(ctx, ally, dest.x, dest.z, dest.y, dt, true, state.faceTravel, null, state.speedOverride);
+      state.walking = false;
+      return 'moving';
+    },
+    resetWalk: () => {
+      ally.path.length = 0;
+      ally.pathGoal = null;
+      ally.stalled = 0;
+      ally.stuckStage = 0;
+    },
+  });
+  allyDoorPushes.set(ally, state);
+  return state;
+}
+
 export function navigateTo(
   ctx: SquadContext,
   ally: AllyUnit,
@@ -220,6 +310,26 @@ export function navigateTo(
   const body = ally.body;
   ally.navThisFrame = true;
   const moveSpeed = speedOverride ?? ally.combat.moveSpeed;
+
+  // 開いた扉板にふさがれて進めないときは、閉めてから進む
+  const push = allyDoorPush(ctx, ally);
+  if (!push.walking) {
+    if (!canPushDoors(ally)) {
+      push.pusher.abort();
+    } else {
+      push.faceTravel = faceTravel;
+      push.speedOverride = speedOverride;
+      const arrive = Math.max(ctx.cfg.arriveDistance, 0.25);
+      if (push.pusher.step({ x: goalX, y: destY, z: goalZ }, moveSpeed, dt, allowOpenUnlockedDoors, arrive)) {
+        // 手をかけて待つ間を停滞と数えない
+        ally.stalled = 0;
+        ally.stuckStage = 0;
+        ally.anchor = { x: body.px, z: body.pz };
+        if (push.pusher.handling) ally.vel.x = ally.vel.z = 0;
+        return;
+      }
+    }
+  }
   let routeDest: XZ = { x: goalX, z: goalZ };
   let onStairRun = false;
   let runStair: StairMark | null = null;
