@@ -119,7 +119,8 @@ export function addMotifDecals(
       if (addWallDecal(buckets, room, map, motif, rng, matOfWall)) placed++;
     }
   }
-  addFacadeSign(buckets, map, motif, matOfWall);
+  // ホテルは玄関の庇に光る看板を出すので、外壁の貼り札は付けない
+  if (map.motif !== 'hotel') addFacadeSign(buckets, map, motif, matOfWall);
 
   for (const [mat, bucket] of buckets) {
     let geo: GFX.BufferGeometry | null;
@@ -269,9 +270,11 @@ function addWallDecal(
   rng: Rng,
   matOf: (kind: DecalKind) => GFX.Material,
 ): boolean {
-  const kind = pickWallKind(motif, rng);
-  if (!kind) return false;
-  const wide = kind === 'stripe' || kind === 'hazard' || kind === 'sign' || kind === 'poster';
+  const picked = pickWallKind(motif, rng);
+  if (!picked) return false;
+  // 客用のポスター・看板は従業員エリアに出さず、注意書きの札にする
+  const kind: DecalKind = room.zone === 'staff' && (picked === 'poster' || picked === 'sign') ? 'notice' : picked;
+  const wide = kind === 'stripe' || kind === 'hazard' || kind === 'sign' || kind === 'poster' || kind === 'notice';
   const w = wide ? 0.7 + rng.next() * 0.4 : 0.55 + rng.next() * 0.35;
   const h = kind === 'stripe' || kind === 'hazard' ? 0.22 : 0.7 + rng.next() * 0.35;
 

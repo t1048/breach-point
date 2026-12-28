@@ -1,7 +1,7 @@
 import type { BoxDef, GeneratedMapRaw, HotelGeneratorTemplate, WindowDef, ZonedRoomDef } from '../../core/types';
 import { RetryGeneration } from './GraphPlanner';
-import { EPS, MAX_FURNITURE_TRIES, buildWalls, round3, subtractRects, type LineAxis, type Opening, type Rect } from './Layout';
-import { PlacementGrid } from './Placement';
+import { EPS, MAX_FURNITURE_TRIES, buildWalls, inset, round3, subtractRects, type LineAxis, type Opening, type Rect } from './Layout';
+import { PROP_PASS_GAP, PlacementGrid, makesTightWallSlot } from './Placement';
 import { Rng } from './Rng';
 import { computeSiteFrame, lotSize, mapBox, mapDoor, mapFacing, mapPoint, mapSpawn, mapStair, mapWindow, pickSiteTransform, swapsAxes } from './SiteTransform';
 import { OPENING_SIDE_PAD } from './SpatialSolver';
@@ -90,6 +90,75 @@ function roomFrom(def: ZonedRoomDef, id: string, rect: Rect, floorY: number): DR
 
 function plainRoom(id: string, name: string, rect: Rect, floorY: number, zone: 'guest' | 'staff', spawnWeight: number, floorMaterial: string): DRoom {
   return { id, name, floorY, rect, outdoor: false, spawnWeight, floorMaterial, zone, furniture: [] };
+}
+
+/**
+ * ソファと、その前のローテーブルを 1 組にして壁際へ置く。置けた組の数を返す。
+ * 2 つの隙間は通れない幅（0.3m）にし、組の外側には他の家具との通路幅を残す。
+ */
+function placeLoungeSets(rng: Rng, grid: PlacementGrid, room: DRoom, wallT: number, gap: number): number {
+  const sofa = room.furniture.find((f) => f.id === 'sofa');
+  const table = room.furniture.find((f) => f.id === 'coffee_table');
+  if (!sofa || !table) return 0;
+  const it = inset(room.rect, wallT / 2 + 0.04);
+  const link = 0.3;
+  const deep = sofa.depth + link + table.depth;
+  const want = rng.intInRange(sofa.count);
+  let placed = 0;
+  for (let k = 0; k < want * MAX_FURNITURE_TRIES && placed < want; k++) {
+    const side = rng.int(0, 3);
+    const alongX = side < 2;
+    const sign = side % 2 === 0 ? 1 : -1;
+    const wall = side === 0 ? it.z0 : side === 1 ? it.z1 : side === 2 ? it.x0 : it.x1;
+    const at = rng.range((alongX ? it.x0 : it.z0) + sofa.width / 2, (alongX ? it.x1 : it.z1) - sofa.width / 2);
+    const rect = (from: number, depth: number, width: number): Rect => {
+      const a = wall + sign * from;
+      const b = wall + sign * (from + depth);
+      const c: [number, number] = [Math.min(a, b), Math.max(a, b)];
+      return alongX ? { x0: at - width / 2, x1: at + width / 2, z0: c[0], z1: c[1] } : { x0: c[0], x1: c[1], z0: at - width / 2, z1: at + width / 2 };
+    };
+    const whole = rect(0, deep, sofa.width);
+    if (makesTightWallSlot(it, whole)) continue;
+    // 背を壁へ向ける。yaw を付けた箱は幅・奥行きを家具の向きのまま持つ（当たりと敷地変換が yaw を見る）
+    const yaw = [0, 180, 90, 270][side]!;
+    const asBox = (from: number, f: { width: number; depth: number; height: number; id?: string }): BoxDef => {
+      const r = rect(from, f.depth, f.width);
+      return { x: round3((r.x0 + r.x1) / 2), z: round3((r.z0 + r.z1) / 2), width: f.width, depth: f.depth, height: f.height, yaw, ...(f.id ? { prop: f.id } : {}) };
+    };
+    // 組の全体を 1 つの枠として予約し、家具は 2 個を出力する
+    if (!grid.placeBox(whole, asBox(0, sofa), room.floorY, gap)) continue;
+    grid.covers.push(asBox(sofa.depth + link, table));
+    placed++;
+  }
+  return placed;
+}
+
+/**
+ * 宴会場は、ビュッフェ台と演台を先に壁際へ置いてから、テーブルを端から詰めて並べる。
+ * 乱数で置くと狭い奥行きに 1 列しか入らないため。残りの家具は後で配る。置けたテーブルの数を返す。
+ */
+function furnishBanquet(rng: Rng, grid: PlacementGrid, room: DRoom, wallT: number, gap: number, wallClearance: number): number {
+  const table = room.furniture.find((f) => f.id === 'banquet_table');
+  if (!table) return 0;
+  const it = inset(room.rect, wallT / 2 + 0.04);
+  const first = new Set(['buffet_counter', 'podium']);
+  for (const f of room.furniture) {
+    if (!first.has(f.id ?? '') || !rng.chance(f.chance)) continue;
+    grid.placeFurniture(rng, f, it, gap, wallClearance, MAX_FURNITURE_TRIES, room.floorY);
+  }
+  room.furniture = room.furniture.filter((f) => f !== table && !first.has(f.id ?? ''));
+  const want = rng.intInRange(table.count);
+  let placed = 0;
+  const step = 0.1;
+  for (let x = it.x0 + PROP_PASS_GAP; x + table.width <= it.x1 - PROP_PASS_GAP + EPS; x += step) {
+    for (let z = it.z0 + PROP_PASS_GAP; z + table.depth <= it.z1 - PROP_PASS_GAP + EPS; z += step) {
+      if (placed >= want) return placed;
+      const r = { x0: x, x1: x + table.width, z0: z, z1: z + table.depth };
+      const box = { x: round3(x + table.width / 2), z: round3(z + table.depth / 2), width: table.width, depth: table.depth, height: table.height, prop: 'banquet_table' };
+      if (grid.placeBox(r, box, room.floorY, gap)) placed++;
+    }
+  }
+  return placed;
 }
 
 function buildOnce(
@@ -336,6 +405,15 @@ function buildOnce(
   const yardSide = rearDoorX > W / 2 ? -1 : 1;
   pushBox(rearDoorX + yardSide * 3.2, -1.4, 1.2, 0.85, 1.0, 'crates');
   pushBox(rearDoorX + yardSide * 4.8, -1.4, 1.2, 0.85, 0.16, 'pallet');
+  // 搬入ヤードの荷台・パレット・ドラム缶（裏口の動線は空ける）
+  pushBox(rearDoorX - yardSide * 3.2, -1.4, 1.5, 0.8, 1.0, 'flatbed_cart');
+  pushBox(rearDoorX + yardSide * 3.2, -3.4, 1.0, 1.0, 1.1, 'drums');
+  pushBox(rearDoorX - yardSide * 5.2, -1.4, 1.2, 0.85, 0.45, 'pallet');
+  pushBox(rearDoorX - yardSide * 4.0, -3.4, 1.0, 1.0, 1.1, 'drums');
+  if (placeLoungeSets(rng, grid, lobby, t, tpl.furnitureGap) < 2 && !isLastAttempt) throw new RetryGeneration('ロビーにソファの組を置けません');
+  // ロビーのソファとテーブルは組で置いたので、残りの家具だけを配る
+  lobby.furniture = lobby.furniture.filter((f) => f.id !== 'sofa' && f.id !== 'coffee_table');
+  if (furnishBanquet(rng, grid, banquet, t, tpl.furnitureGap, tpl.wallClearance) < 2 && !isLastAttempt) throw new RetryGeneration('宴会テーブルを置けません');
   furnishRooms(rng, grid, rooms, t, tpl.furnitureGap, tpl.wallClearance, MAX_FURNITURE_TRIES);
 
   // 9. 人物（各階に 1 人ずつ容疑者を置いてから散らす）
