@@ -51,6 +51,8 @@ export interface DoorDef {
   y?: number;
   /** true = 両開きドア（観音開き）。省略時 false */
   double?: boolean;
+  /** true = 関係者以外立入禁止の扉（客用／従業員用の境界扉など）。省略時 false */
+  restricted?: boolean;
 }
 
 /** 階段。yaw 0 は -Z 方向へ上る。段の寸法は JSON、段コライダはワールド生成時に展開する。 */
@@ -138,6 +140,8 @@ export interface RoomDef {
   outdoor?: boolean;
   /** 部屋個別の天井高さ(m)。平屋ウイング等で map.ceilingHeight と異なる場合に使用 */
   ceilingY?: number;
+  /** 客用／従業員用のゾーン区分。省略時は従来の共通内装・照明 */
+  zone?: 'guest' | 'staff';
 }
 
 export interface BriefingRange {
@@ -160,6 +164,12 @@ export type MotifId = (typeof MOTIF_IDS)[number];
 
 /** 専用生成器が間取りごと決めるモチーフ。モジュラー建物の飾り・allowedMotifs には使わない。 */
 export const DEDICATED_MOTIF_IDS: ReadonlySet<MotifId> = new Set<MotifId>(['air_force_one', 'supermarket', 'cargo_ship', 'ferry', 'cruise_liner', 'hotel']);
+
+/** 船舶モチーフ（貨物船・客船・豪華客船）。海面描画・屋上降下無効・CREW ONLY 判定の基準。 */
+export const SHIP_MOTIF_IDS: ReadonlySet<MotifId> = new Set<MotifId>(['cargo_ship', 'ferry', 'cruise_liner']);
+
+/** 部屋ゾーンごとの壁面・床スラブ塗り分け（buildRoomAwareWalls / buildFloorSlabs）を使う専用モチーフ。 */
+export const ZONED_MOTIF_IDS: ReadonlySet<MotifId> = new Set<MotifId>(['ferry', 'cruise_liner', 'hotel']);
 
 /**
  * 後から追加したモチーフ。既存シードの建物（共有 URL・お気に入り）を変えないよう、

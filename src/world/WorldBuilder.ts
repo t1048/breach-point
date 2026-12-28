@@ -1,5 +1,6 @@
 import * as GFX from '../gfx';
 import type { BoxDef, MapData, RoomDef, StairDef } from '../core/types';
+import { ZONED_MOTIF_IDS } from '../core/types';
 import { disposeObject } from '../core/dispose';
 import type { TextureLibrary, TextureName } from './Materials';
 import { addMotifDecals } from './Decals';
@@ -164,8 +165,9 @@ export class WorldBuilder {
     this.motif = map.motif && map.motif !== 'residence' ? motifById(map.motif) : null;
     this.root.name = `world:${map.id}`;
     this.buildFloorAndCeiling();
-    // 専用生成器（機内・スーパー・貨物船）は外板・内装・床材を生成器が箱ごとに決めているので 1 箱 1 材質
-    const perBox = map.motif !== undefined && DEDICATED_MOTIF_IDS.has(map.motif);
+    // 専用生成器（機内・スーパー・貨物船）は外板・内装・床材を生成器が箱ごとに決めているので 1 箱 1 材質。
+    // ただしゾーン別塗り分けモチーフ（客船・豪華客船・ホテル）は部屋ごとの壁面・スラブ下面塗り分けを使う。
+    const perBox = map.motif !== undefined && DEDICATED_MOTIF_IDS.has(map.motif) && !ZONED_MOTIF_IDS.has(map.motif);
     if (perBox) this.buildBoxes(map.walls, 'wall', this.motif?.interiorTex ?? 'plaster', 0xc8c0b0);
     else this.buildRoomAwareWalls();
     this.buildCovers();
@@ -386,9 +388,14 @@ export class WorldBuilder {
       };
       const cutouts = this.ceilingCutouts(base, floorY, ceilY);
       const prevCeils = placedCeilings.get(levelKey) ?? [];
+      const roomCeilMat = this.isBasement(room)
+        ? this.basementCeilingMat()
+        : room.zone === 'staff' && this.motif?.staffCeilingTex
+          ? this.staffCeilingMat(true)
+          : ceilMat;
       for (const piece of subtractRects(base, [...cutouts, ...prevCeils])) {
         if (piece.x1 - piece.x0 < 0.02 || piece.z1 - piece.z0 < 0.02) continue;
-        this.addCeilingMesh(room.id, piece, ceilY, this.isBasement(room) ? this.basementCeilingMat() : ceilMat);
+        this.addCeilingMesh(room.id, piece, ceilY, roomCeilMat);
         prevCeils.push(piece);
       }
       placedCeilings.set(levelKey, prevCeils);
@@ -515,10 +522,12 @@ export class WorldBuilder {
 
   private interiorWallTex(room: RoomDef): TextureName {
     if (this.isBasement(room)) return this.motif?.basementWallTex ?? 'concrete';
+    if (room.zone === 'staff' && this.motif?.staffWallTex) return this.motif.staffWallTex;
     const role = roleOf(room.id) === 'wet' || WET_NAME.test(room.name ?? '') ? 'wet' : roleOf(room.id);
     const byRole = this.motif?.wallTex?.[role];
     if (byRole) return byRole;
     if (role === 'wet') return 'tile';
+    if (room.zone === 'guest' && this.motif?.guestWallTex) return this.motif.guestWallTex;
     return this.motif?.interiorTex ?? 'plaster';
   }
 
@@ -537,6 +546,11 @@ export class WorldBuilder {
   private basementCeilingMat(doubleSide = true): GFX.MeshStandardMaterial {
     const name = this.motif?.basementCeilingTex ?? 'concrete';
     return this.material(name, this.colorFor(name, 0x8a8c8e), doubleSide);
+  }
+
+  private staffCeilingMat(doubleSide = true): GFX.MeshStandardMaterial {
+    const name = this.motif?.staffCeilingTex ?? this.motif?.ceilingTex ?? 'plaster';
+    return this.material(name, this.colorFor(name, 0xd5d0c6), doubleSide);
   }
 
   /**
@@ -734,7 +748,13 @@ export class WorldBuilder {
       const y0 = def.y ?? 0;
       const raised = this.isRaisedFloorBox(def, y0);
       const below = raised ? null : this.roomUnderSlab(def, y0);
-      const underMat = below ? (this.isBasement(below) ? this.basementCeilingMat(false) : ceilMat) : topMat;
+      const underMat = below
+        ? this.isBasement(below)
+          ? this.basementCeilingMat(false)
+          : below.zone === 'staff' && this.motif?.staffCeilingTex
+            ? this.staffCeilingMat(false)
+            : ceilMat
+        : topMat;
       const geometry = new GFX.BoxGeometry(def.width, def.height, def.depth);
       alignBoxTexture(geometry, def.x, y0 + def.height / 2, def.z, yaw);
       this.addBoxFaces(geometry, [underMat, underMat, topMat, underMat, underMat, underMat], def.x, y0 + def.height / 2, def.z, yaw, 'floor');
@@ -972,13 +992,16 @@ export class WorldBuilder {
         room.ceilingY ??
         (this.map.ceilingHeight > floorY + 0.5 ? this.map.ceilingHeight : floorY + story);
       const lightY = Math.min(floorY + story, roomCeilY) - 0.35;
+      const isStaff = room.zone === 'staff' && atm.staffLights !== undefined && atm.staffLights.length > 0;
+      const roomTints = isStaff ? atm.staffLights! : tints;
+      const tint = roomTints[idx % roomTints.length] ?? 0xffebcc;
+      const intensity = isStaff ? (atm.staffIntensity ?? roomIntensity * 0.7) : roomIntensity;
       spots.push({
         x: room.x, y: lightY, z: room.z,
-        color: tints[idx % tints.length]!, intensity: roomIntensity, distance: Math.max(room.width, room.depth) * 2.1, decay: 1.7,
+        color: tint, intensity, distance: Math.max(room.width, room.depth) * 2.1, decay: 1.7,
       });
       const housing = new GFX.Mesh(this.housingGeo ??= new GFX.BoxGeometry(1.05, 0.09, 0.27), this.housingMat ??= this.material('metal', this.colorFor('metal', 0x74767a)));
       housing.position.set(room.x, lightY + 0.24, room.z);
-      const tint = tints[idx % tints.length] ?? 0xffebcc;
       const dimmed = (((tint >> 16) & 255) * 0.82 << 16) | (((tint >> 8) & 255) * 0.82 << 8) | ((tint & 255) * 0.82);
       let diffuserMat = this.diffuserCache.get(dimmed);
       if (!diffuserMat) {

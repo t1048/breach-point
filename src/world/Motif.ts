@@ -70,6 +70,10 @@ export interface MotifAtmosphere {
   sunIntensity: number;
   roomLights: readonly number[];
   roomIntensity: number;
+  /** zone === 'staff' の部屋の点光源・拡散板の色（省略時は roomLights） */
+  staffLights?: readonly number[];
+  /** zone === 'staff' の部屋の照明強度（省略時は roomIntensity * 0.7） */
+  staffIntensity?: number;
   exposure: number;
 }
 
@@ -95,6 +99,14 @@ export interface MotifDef {
   /** 地下階（floorY < 0）の内壁材と天井材。未指定は打放しコンクリート。 */
   basementWallTex?: TextureName;
   basementCeilingTex?: TextureName;
+  /** zone === 'guest' の部屋に面する内壁材（省略時は interiorTex） */
+  guestWallTex?: TextureName;
+  /** zone === 'staff' の部屋に面する内壁材（省略時は interiorTex） */
+  staffWallTex?: TextureName;
+  /** zone === 'staff' の部屋の天井材・直上スラブ下面材（省略時は ceilingTex） */
+  staffCeilingTex?: TextureName;
+  /** 立入禁止扉のプレート文言（省略時は 'STAFF ONLY'） */
+  restrictedSign?: 'CREW ONLY' | 'STAFF ONLY';
   props: { vehicle: TextureName; tall: TextureName; low: TextureName; counter: TextureName; misc: TextureName };
   roomNames: Record<RoomRole, string | readonly [string, ...string[]]>;
   decals: readonly DecalKind[];
@@ -1743,8 +1755,10 @@ export const MOTIFS: readonly MotifDef[] = [
       hemiIntensity: 0.54,
       sunColor: 0xd8e6f6,
       sunIntensity: 1.35,
-      roomLights: [0xfff0d8, 0xe8f2fa, 0xfff0d8, 0xe4eef8],
-      roomIntensity: 9.8,
+      roomLights: [0xffd49e, 0xffe2b8],
+      roomIntensity: 10.5,
+      staffLights: [0xd4e6f2, 0xc8dce8],
+      staffIntensity: 6.8,
       exposure: 1.04,
     },
     palette: {
@@ -1774,7 +1788,7 @@ export const MOTIFS: readonly MotifDef[] = [
       doorA: 0xd0dae4,
       doorB: 0xa6b8ca,
       frame: 0x3b5878,
-      wallStyle: 'plaster',
+      wallStyle: 'wood',
       ceilingStyle: 'acoustic',
       signText: 'FERRY',
     },
@@ -1785,6 +1799,10 @@ export const MOTIFS: readonly MotifDef[] = [
     roofTex: 'metal',
     groundTex: 'concrete',
     stairTex: 'metal',
+    guestWallTex: 'panel',
+    staffWallTex: 'metal',
+    staffCeilingTex: 'metal',
+    restrictedSign: 'CREW ONLY',
     floorTex: {
       wet: 'tile',
       service: 'metal',
@@ -1833,8 +1851,10 @@ export const MOTIFS: readonly MotifDef[] = [
       hemiIntensity: 0.5,
       sunColor: 0xffe0b2,
       sunIntensity: 1.25,
-      roomLights: [0xffdfa8, 0xffeed0, 0xffdfa8, 0xf2e4cc],
-      roomIntensity: 10.4,
+      roomLights: [0xffcf90, 0xffe0b0],
+      roomIntensity: 10.8,
+      staffLights: [0xd0e2ee, 0xc4d8e6],
+      staffIntensity: 6.6,
       exposure: 1.05,
     },
     palette: {
@@ -1864,7 +1884,7 @@ export const MOTIFS: readonly MotifDef[] = [
       doorA: 0x7c4f30,
       doorB: 0x583620,
       frame: 0x9c7c3e,
-      wallStyle: 'stone',
+      wallStyle: 'wood',
       ceilingStyle: 'coffer',
       signText: 'GRAND LINER',
     },
@@ -1875,6 +1895,10 @@ export const MOTIFS: readonly MotifDef[] = [
     roofTex: 'metal',
     groundTex: 'concrete',
     stairTex: 'marble',
+    guestWallTex: 'panel',
+    staffWallTex: 'metal',
+    staffCeilingTex: 'metal',
+    restrictedSign: 'CREW ONLY',
     floorTex: {
       wet: 'marble',
       service: 'metal',
@@ -1923,8 +1947,10 @@ export const MOTIFS: readonly MotifDef[] = [
       hemiIntensity: 0.52,
       sunColor: 0xffd6a4,
       sunIntensity: 1.35,
-      roomLights: [0xffd8a4, 0xffe8c6, 0xffd8a4, 0xf4e8d8],
-      roomIntensity: 10.0,
+      roomLights: [0xffd69e, 0xffe4bc],
+      roomIntensity: 10.5,
+      staffLights: [0xdce8f0, 0xcfdde8],
+      staffIntensity: 6.8,
       exposure: 1.04,
     },
     palette: {
@@ -1965,6 +1991,10 @@ export const MOTIFS: readonly MotifDef[] = [
     roofTex: 'concrete',
     groundTex: 'concrete',
     stairTex: 'carpet',
+    guestWallTex: 'panel',
+    staffWallTex: 'concrete',
+    staffCeilingTex: 'concrete',
+    restrictedSign: 'STAFF ONLY',
     floorTex: {
       wet: 'tile',
       service: 'concrete',

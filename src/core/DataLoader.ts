@@ -262,6 +262,7 @@ export function validateMap(raw: unknown, source = 'map'): MapData {
     const y = r.optNum(e, 'y', p);
     if (y !== undefined) door.y = y;
     if (e.double !== undefined) door.double = r.bool(e, 'double', p);
+    if (e.restricted !== undefined) door.restricted = r.bool(e, 'restricted', p);
     return door;
   });
   r.uniqueIds(doors, 'doors');
@@ -301,6 +302,7 @@ export function validateMap(raw: unknown, source = 'map'): MapData {
     const floorY = r.optNum(e, 'floorY', p);
     if (floorY !== undefined) room.floorY = floorY;
     if (e.outdoor !== undefined) room.outdoor = r.bool(e, 'outdoor', p);
+    if (e.zone !== undefined) room.zone = r.oneOf(e, 'zone', p, ['guest', 'staff'] as const);
     // ceilingY は絶対高さ（地下室では負になり得る）。有効天井高 = (ceilingY ?? ceilingHeight) - (floorY ?? 0)
     const ceilingY = r.optNum(e, 'ceilingY', p);
     if (ceilingY !== undefined) room.ceilingY = ceilingY;

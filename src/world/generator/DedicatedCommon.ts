@@ -23,6 +23,8 @@ export interface DRoom {
   isStair?: boolean;
   /** 床から天井までの有効高（屋内のみ） */
   clear?: number;
+  /** 客用／従業員用のゾーン区分 */
+  zone?: 'guest' | 'staff';
   furniture: readonly ModularFurnitureDef[];
 }
 
@@ -35,6 +37,8 @@ export interface DOpening extends Opening {
   locked: boolean;
   /** 扉板の無い開口（アーチ・自動ドア跡）。扉を生成せず施錠対象にもしない */
   open?: boolean;
+  /** true = 関係者以外立入禁止の境界扉 */
+  restricted?: boolean;
 }
 
 export const ceilTo = (v: number, s: number): number => round3(Math.ceil(v / s - 1e-9) * s);
@@ -130,6 +134,7 @@ export function openingsToDoors(rng: Rng, openings: readonly DOpening[], maxAngl
     const yaw = o.axis === 'x' ? (flip ? 180 : 0) : flip ? 270 : 90;
     const d: DoorDef = { id, x: p.x, z: p.z, yaw, locked: o.locked, maxAngle, width: o.width };
     if (o.floorY !== 0) d.y = o.floorY;
+    if (o.restricted) d.restricted = true;
     return d;
   });
 }
@@ -174,6 +179,7 @@ export function toRoomDefs(rooms: readonly DRoom[], defaultClear: number): RoomD
     };
     if (r.outdoor) def.outdoor = true;
     else def.ceilingY = round3(r.floorY + (r.clear ?? defaultClear));
+    if (r.zone !== undefined) def.zone = r.zone;
     return def;
   });
 }
