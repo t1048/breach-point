@@ -1025,6 +1025,151 @@ export interface DowntownGeneratorTemplate {
   entities: ModularEntitiesDef;
 }
 
+// ---------- Zoned generators (passenger ship / hotel) ----------
+
+/** 客用／従業員用のどちらかに属する部屋候補 */
+export interface ZonedRoomDef extends DedicatedRoomDef {
+  zone: 'guest' | 'staff';
+  /** 省略時はゾーン既定の床材（guest: carpet / wood, staff: metal / tile） */
+  floorMaterial?: string;
+}
+
+/** 客船（ferry。2〜3 層）と豪華客船（cruise_liner。3 層 + 吹き抜け大広間）の生成テンプレート */
+export interface PassengerShipGeneratorTemplate {
+  type: 'passenger_ship';
+  id: 'ferry' | 'cruise_liner';
+  motif: 'ferry' | 'cruise_liner';
+  name: string;
+  summaries: string[];
+  wallThickness: number;
+  slabThickness: number;
+  /** 室内の有効高。階高 − スラブ厚以下 */
+  ceilingHeight: number;
+  snap: ModularSnap;
+  maxAttempts: number;
+  stairs: {
+    steps: number;
+    rise: number;
+    run: number;
+    /** 従業員階段・左舷の外階段の幅 */
+    width: number;
+    /** 客用階段の幅 */
+    guestWidth: number;
+    /** タラップの幅 */
+    gangwayWidth: number;
+    /** 階段室の両端の踊り場の長さ（階段室の長さ = steps × run + landing × 2） */
+    landing: number;
+    railHeight: number;
+  };
+  hull: {
+    beam: NumRange;
+    /** 前部甲板の長さ。左舷の外階段と、その手前の踊り場が入ること */
+    foreDeckLength: NumRange;
+    /** 両舷の側廊の幅。外階段の幅 + 0.6 以上 */
+    promenadeWidth: NumRange;
+    /** 客用帯の長さ（cruise_liner は吹き抜け大広間の後ろの中央帯） */
+    guestLength: NumRange;
+    /** 従業員帯の長さ（階段室 + 前室） */
+    staffLength: NumRange;
+  };
+  /** true で 1〜2 層貫通の吹き抜け大広間を生成（cruise_liner のみ true） */
+  atrium: boolean;
+  /** 3 層目の生成確率（ferry: 0.5、cruise_liner: 1.0） */
+  thirdDeckChance: number;
+  corridorWidth: { guest: number; staff: number };
+  names: {
+    pier: string;
+    foreDeck: string;
+    atrium: string;
+    atriumFoyer: string;
+    atriumGallery: string;
+    guestCorridor: string;
+    staffCorridor: string;
+    staffVestibule: string;
+    staffLanding: string;
+    guestStair: string;
+    staffStair: string;
+    promenadeStarboard: string;
+    promenadePort: string;
+  };
+  decks: {
+    deck1Guest: { count: NumRange; defs: ZonedRoomDef[] };
+    deck1Staff: { count: NumRange; defs: ZonedRoomDef[] };
+    deck2Guest: { count: NumRange; defs: ZonedRoomDef[] };
+    deck2Staff: { count: NumRange; defs: ZonedRoomDef[] };
+    deck3Guest: { count: NumRange; defs: ZonedRoomDef[] };
+    deck3Staff: { count: NumRange; defs: ZonedRoomDef[] };
+  };
+  pier: { depth: number; bollards: NumRange };
+  window: { width: number; height: number; sill: number; spacing: number };
+  site: DedicatedSiteDef;
+  door: DedicatedDoorDef;
+  furnitureGap: number;
+  wallClearance: number;
+  entities: ModularEntitiesDef;
+}
+
+/** ホテル（3 層）の生成テンプレート。2・3 層の客室の奥行は、建物の奥行から廊下と従業員帯を引いて前後 2 列に配分する */
+export interface HotelGeneratorTemplate {
+  type: 'hotel';
+  id: 'hotel';
+  motif: 'hotel';
+  name: string;
+  summaries: string[];
+  wallThickness: number;
+  slabThickness: number;
+  /** 室内の有効高。階高 − スラブ厚以下 */
+  ceilingHeight: number;
+  snap: ModularSnap;
+  maxAttempts: number;
+  stairs: {
+    steps: number;
+    rise: number;
+    run: number;
+    guestWidth: number;
+    staffWidth: number;
+    /** 階段室の両端の踊り場の長さ（階段室の長さ = steps × run + landing × 2） */
+    landing: number;
+    railHeight: number;
+  };
+  building: {
+    width: NumRange;
+    depth: NumRange;
+    /** 裏側の従業員帯の奥行（従業員通路を含む） */
+    staffBandDepth: NumRange;
+    guestCorridorWidth: number;
+    staffCorridorWidth: number;
+    /** 2・3 層で従業員通路と客室廊下を結ぶ連絡通路の幅 */
+    serviceLinkWidth: number;
+    /** 正面アプローチの奥行 */
+    frontPorticoDepth: number;
+    /** 裏手の搬入ヤードの奥行 */
+    rearYardDepth: number;
+  };
+  names: {
+    frontApproach: string;
+    rearYard: string;
+    lobby: string;
+    guestCorridor: string;
+    staffCorridor: string;
+    serviceLink: string;
+    guestStair: string;
+    staffStair: string;
+  };
+  floors: {
+    f1Guest: { count: NumRange; defs: ZonedRoomDef[] };
+    f1Staff: { count: NumRange; defs: ZonedRoomDef[] };
+    upperGuest: { roomsPerSide: NumRange; defs: ZonedRoomDef[] };
+    upperStaff: { count: NumRange; defs: ZonedRoomDef[] };
+  };
+  window: { width: number; height: number; sill: number; spacing: number };
+  site: DedicatedSiteDef;
+  door: DedicatedDoorDef & { entranceWidth: number; dockWidth: number };
+  furnitureGap: number;
+  wallClearance: number;
+  entities: ModularEntitiesDef;
+}
+
 /** 生成テンプレート（validateGeneratorTemplate の戻り値・generator/index.ts の generateMap の入力）。 */
 export type GeneratorTemplate =
   | HouseGeneratorTemplate
