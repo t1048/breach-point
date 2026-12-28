@@ -24,14 +24,14 @@ SWAT モードで交渉が終わって突入に入るとき、6〜9 秒の場面
 | `InsertionKind` | `src/insertion/InsertionPlan.ts`（新規） | `'heli' \| 'truck'`。船の甲板は `heli` の変種 |
 | `InsertionPlan` | 同上 | 場面 1 回分の、時間割・カメラ・人物の道筋。作った後は変えない |
 | `INSERTION` | 同上 | 秒・速さ・距離の定数を集めた唯一の場所（§3.6） |
-| `lastPlayedKey: string \| null` | `src/insertion/InsertionScene.ts` のモジュール変数 | 直前に突入したマップ。`localStorage` には保存しない |
+| `seenKeys: Set<string>` | `src/insertion/InsertionScene.ts` のモジュール変数 | 最後まで見たか、飛ばした場面。ページを開いている間だけ覚え、`localStorage` には保存しない |
 | `insertionScene: boolean` | `Settings.ts` の `GameSettings` | 既定 `true`。`cqb.settings.v1` に入る |
 | `zone?: 'deck'` | `EntryPointDef`（`types.ts:219`） | 船の甲板の突入口だけに付く。文言の切り替えに使う |
 | `'insertion'` | `App.ts:102` の `AppPhase` | `negotiation` と `playing` の間の段階 |
 
 - 単位は秒・メートル・ラジアン。`PlayerSpawn.yaw` だけは度・時計回りなので、`PlayerController.yawRad`（`-yaw × π/180`）を使う。
 - 旧い設定に `insertionScene` が無い、または真偽値でないときは `true` にする（`sanitize`、`Settings.ts:79`）。版は上げない。
-- やり直しの判定キーは `mode|map.id|seed|motif`。**突入口は含めない**（同じマップで突入口だけ変えたやり直しでも流さない。§12 の Q2）。
+- やり直しの判定キーは `mode|map.id|seed|motif|activeEntryId`。**突入口を含める**。突入口を選び直すと `main.ts` の `restart()` で同じシードのミッションが作り直されるので、マップだけで判定すると、ヘリを選んだ人が場面を見られないことがある。
 
 ## 3. 公開インターフェース
 
@@ -107,9 +107,10 @@ export class InsertionScene {
   /** 冪等。人物・ロープ・字幕の DOM・音を片付け、ヘリと扉を最終の状態へ渡す */
   dispose(): void;
 }
-export function insertionKey(mode: string, map: Pick<MapData, 'id' | 'seed' | 'motif'>): string;
-/** 直前と同じマップなら false。呼ぶたびに記憶を更新する */
-export function claimInsertion(key: string): boolean;
+export function insertionKey(mode: string, map: Pick<MapData, 'id' | 'seed' | 'motif' | 'activeEntryId'>): string;
+export function insertionSeen(key: string): boolean;
+/** 最後まで流したか、飛ばしたときだけ呼ぶ */
+export function markInsertionSeen(key: string): void;
 ```
 
 ```ts
@@ -123,8 +124,8 @@ private finishInsertion(): void;            // 完走・スキップ・固定解
 `beginInsertion` の順序:
 
 1. `phase !== 'negotiation'` なら戻る。
-2. `const first = claimInsertion(key)` を必ず呼ぶ。設定で切っていても「突入した」と記憶する。
-3. `mode !== 'swat'`、`!first`、`!getSettings().insertionScene`、`plan === null` のどれかなら `startMission()` を呼んで戻る。
+2. キーを作る。ここではまだ記憶しない。
+3. `mode !== 'swat'`、`insertionSeen(key)`、`!getSettings().insertionScene`、`plan === null` のどれかなら `startMission()` を呼んで戻る。
 4. `negotiationPhase.hide()`、`phase = 'insertion'`、`squad.root.visible = false`、`powerChip` を隠して `powerChipText = ''`（空にしないと、`refreshPowerChip` が同じ文言とみなして再表示しない）。
 5. `input.allowAutoPointerLock = true`、`input.suppressSquadShortcuts = true`、`audio.unlock()`、`lockPointer()`。**固定の要求は必ずここで出す**。場面の後では、操作の直後という条件が切れてブラウザに拒まれる。
 6. `InsertionScene` を作る。例外が出たら片付けて `startMission()` へ進む。
@@ -133,7 +134,7 @@ private finishInsertion(): void;            // 完走・スキップ・固定解
 
 `finishInsertion` の順序:
 
-1. `const s = this.insertion; if (!s) return; this.insertion = null; s.dispose()`。
+1. `const s = this.insertion; if (!s) return; this.insertion = null; s.dispose()`。エラーで抜けるときを除き、`markInsertionSeen(key)`。
 2. `squad.root.visible = true`、`input.suppressSquadShortcuts = false`、`input.flushForHandoff()`。
 3. カメラを `player.getEyePosition()` と `rotation.set(pitchRad, yawRad, 0)` に置き、`player.setBaseFov(getSettings().fov)` で画角を戻す。固定が取れていないと `player.update` が呼ばれず、カメラが途中の位置に残るため。
 4. `world.lights.snap(camera.position)`、`world.markSunShadowDirty()`。
@@ -261,7 +262,7 @@ export interface InsertionRigs { heli: HeliRig | null; trucks: readonly TruckRig
 | D2 | 甲板へファストロープ降下 | Fast-roping onto the deck |
 | S1 | 何かキーを押すとスキップ | Press any key to skip |
 | 設定の行 | 突入の演出 | Insertion Scene |
-| 設定の注 | 同じマップのやり直しでは流れません | Not shown when you retry the same map |
+| 設定の注 | 同じマップ・同じ突入口のやり直しでは流れません | Not shown when you retry the same map and entry point |
 | 甲板の突入口 | ヘリで甲板へ降下 | Helicopter insertion (deck) |
 | 甲板の説明 | 甲板に降りて、船内の扉へ直行する | Fast-rope onto the deck, right by the doors |
 
@@ -280,9 +281,9 @@ export interface InsertionRigs { heli: HeliRig | null; trucks: readonly TruckRig
 | **P-07** | 飛ばす操作は、ゲームの操作にならない | `flushForHandoff` が押下を消し、左ボタンは離すまで発砲させない |
 | **P-08** | `startMission()` は場面 1 回につき 1 回だけ動く | `finishInsertion` は `insertion` を先に `null` にする。`startMission` は段階で二重の開始を防ぐ（今と同じ） |
 | **P-09** | 長さは 6〜9 秒（時間は `dt` の積み上げ。1 フレームは最大 0.05 秒） | 時間割は 6.5・7.0・8.0・8.5 秒だけ。人物の到着を待たない |
-| **P-10** | 同じマップのやり直しでは流さない | `claimInsertion`。突入口を選び直しただけ（まだ突入していない）では記憶しない |
+| **P-10** | 同じマップ・同じ突入口の場面は、最後まで見たか飛ばした後のやり直しでは流さない | `finishInsertion` でだけ記憶する。別の突入口を選べば流れる |
 | **P-11** | 片付けた後に、人物・ロープ・DOM・音が残らない | `dispose` が 1 か所で消す。人物は `body.dispose()` と `disposeObject(root)`。`destroy()` からも呼ぶ |
-| **P-12** | 船の甲板の突入口は、既存の玄関・車両・地形・乱数の列を変えない | `deckEntry` は乱数を引かず、`entryPoints` の末尾に足すだけ |
+| **P-12** | 船の甲板の突入口は、既存の玄関・車両・間取り・乱数の列を変えない。貨物船と客船は、生成結果に突入口が 1 つ増えるだけ。豪華客船は、前部甲板に波よけの列が加わる | `deckEntry` と `addForeDeckBreakwater` は乱数を引かず、`entryPoints` と `covers` の末尾に足すだけ |
 | **P-13** | 甲板の 8 か所は、立てて、甲板の扉まで歩いて行けて、タラップ・外階段・扉の前をふさがない | §7.2 の条件で候補を絞る。8 か所そろわなければ付けない |
 | **P-14** | 容疑者モードでは場面を流さない | `beginInsertion` の手順 3 |
 
@@ -310,9 +311,11 @@ export interface InsertionRigs { heli: HeliRig | null; trucks: readonly TruckRig
 | B-18 | 交渉で電気を止めてある | 停電のまま流す |
 | B-19 | 「突入と同時に停電」を選んである | 場面の間は明るいまま。`startMission()` の瞬間に落ちる |
 | B-20 | 音がまだ使えない、ミュート | 無音で流す。使えるようになったらローターを鳴らす |
-| B-21 | 設定を切って突入し、入れ直して同じマップをやり直す | 流さない（突入の記憶は設定と関係なく更新する） |
+| B-21 | 設定を切って突入し、入れ直して同じマップをやり直す | 流す（まだ見ていないため） |
 | B-22 | ページを再読み込みして同じマップを始める | 流す（記憶はページの中だけ） |
-| B-23 | 豪華客船で、窓から見えない場所が 6 か所そろわない | 甲板の突入口を付けない（§12 の Q1。暫定） |
+| B-23 | 豪華客船で、波よけの列を置いても窓から見える位置が残る | 見える位置が最も少ない置き方で、突入口を付ける（膠着があるので、開始時は撃たれない）。数えた 348 件には無かった |
+| B-24 | 屋上で突入した後、玄関に選び直してやり直し、また屋上に戻す | 玄関の場面は流れる。2 回目の屋上は流れない |
+| B-25 | 場面の途中でエラーか `destroy()` になる | 見たことにしない。次は流す |
 
 ## 6. 時間・予算の意味論
 
@@ -333,7 +336,7 @@ export interface InsertionRigs { heli: HeliRig | null; trucks: readonly TruckRig
 | 共有 URL・お気に入り | なし。どちらもブリーフィングから始まり、初めて突入するときに場面が流れる |
 | 初回の案内 | なし。Z キーの案内は `startMission` で出る |
 | 味方の指示 | なし。場面の間は `suppressSquadShortcuts` で止め、終わりに戻す |
-| 突入口の選び直し | `restart()` で App を作り直すが、突入前なので記憶は残らず、初回の場面が流れる |
+| 突入口の選び直し | `restart()` で App を作り直す。キーに突入口が入るので、その突入口の場面をまだ見ていなければ流れる。`main.ts` の変更は要らない |
 | 結果画面・一時停止からのやり直し | 同じキーなので流れない |
 | HUD | 場面の間は `body.cqb-insertion .cqb-hud { display: none }` で隠す。スタイルは `InsertionScene` が入れ、`dispose` でクラスを外す |
 
@@ -349,23 +352,39 @@ export interface InsertionRigs { heli: HeliRig | null; trucks: readonly TruckRig
    - タラップの上端から歩いて届かない所（0.25m の升目、体の半径 0.35m の塗りつぶし）
 3. 各候補の頭（+1.55m）が、どの外窓からも見えないかを調べる。`windowEyes` の目線を使い、壁・床・手すり以外の什器を遮るものとして数える。
 4. 候補を 1 つずつ開始位置とみなし、半径 5m 以内から、見えない所を先・近い順に 8 か所取る。点数は `見えない数 × 10 − 最も遠い距離 + 開始位置が見えなければ 5`。最も高いものを使う。同点は座標の順。
-5. 8 か所そろわない、または先頭の 6 か所（自分 + 隊員の上限 5）に窓から見える所があれば `null`。
+5. 貨物船と客船は、8 か所そろわない、または先頭の 6 か所（自分 + 隊員の上限 5）に窓から見える所があれば `null`。豪華客船は、2〜5 の代わりに次の「波よけの列」で決める。
 6. `id: 'roof'`、`kind: 'roof'`、`method: 'heli'`、`zone: 'deck'`。`target` は最も近い甲板の扉。`spawn.yaw` はその扉の向き。
+
+**豪華客船の波よけの列（`addForeDeckBreakwater(map): { map: MapData; slots: Pt[] }`）**
+
+2・3 層の広間の窓が前部甲板を見下ろすので、船首側に背の高い物を一列に並べ、その船首側の陰に隊員を並べる。実際の船の前部甲板にある波よけに見立てる。
+
+- 物: 通風筒 `vent_cowl`（1.0 × 0.9m）、救命いかだの架台 `raft_rack`（1.8 × 0.9m）3 台、通風筒 1 本を、この順に隙間なく並べる。長さ 7.4m、高さ 2.3m。どちらも新しい `prop` で、`SceneryShip.ts` に今の箱と円柱の部品で描く。当たりは箱そのものなので、向こうが見える隙間を作らない。
+- 位置: 船首の縁から列の手前の面まで 1.4m。甲板の中央に置く。タラップの上・外階段の前・扉から 1.7m の範囲に掛かるときだけ、0.45m ずつ左右へずらす。
+- 船首は、甲板の扉がある辺の反対側として決める（8 通りの向きに対応するため）。
+- 待機位置は、縁から 0.75m の一列。列の中心から `±0.4`、`±1.2`、`±2.0`、`±2.8` m の 8 か所を、この順に使う。先頭が自分。
+- `spawn.yaw` は、扉に近い方の列の端へ向ける。扉へ向けると、目の前の架台だけが見えるため。
+- 全部が隠れる置き方があればそれを使い、無ければ、先頭 6 か所のうち見える数が最も少ないものを使う（B-23）。
+- 空く通路: 列と船首の手すりの間が 1.3m、列と上部構造の間が 4.2m 以上、列の両端が 5.5m 以上。
+- `expandLot` の後、車両を置く前に呼ぶ。高さが違うので、岸壁の待機位置の計算には影響しない（`stagingSlots` は `y < 1.8` の物だけを見る）。
+- 列は、どの突入口・どちらのモードでも置かれる。
 
 **数えた結果**（一時スクリプト。シード 1〜3000 の中・大マップで船に当たった全 1,098 件。スクリプトは入れていない）
 
-| 船 | 件数 | 甲板の大きさ | 条件 1〜4 で 8 か所 | 窓から見えない 6 か所 | 隊員 8 人とも見えない | ロープの長さ |
+| 船 | 件数 | 甲板の大きさ | 8 か所そろう | 先頭 6 か所とも窓から見えない | 8 か所とも見えない | ロープの長さ |
 |---|---|---|---|---|---|---|
 | 貨物船 | 351 | 20〜28 × 12〜15m | 351（100%） | **351（100%）** | 351（100%） | 8.3〜11.6m |
 | 客船 | 399 | 6.5〜7.5 × 13.5〜15m | 399（100%） | **399（100%）** | 399（100%） | 8.6〜11.6m |
-| 豪華客船 | 348 | 6.5〜7.5 × 18.5〜21m | 348（100%） | **168（48%）** | 100（29%） | 8.8〜11.6m |
+| 豪華客船（列なし） | 348 | 6.5〜7.5 × 18.5〜21m | 348（100%） | 168（48%） | 100（29%） | 8.8〜11.6m |
+| **豪華客船（列あり）** | 348 | 同じ | 348（100%） | **348（100%）** | **348（100%）** | 8.3〜8.8m |
 
-- 豪華客船は、2・3 層の広間の窓が前部甲板を見下ろすため、隠れる所が少ない。選んだ 8 か所がすべて窓から見える船も 36 件（10%）ある。
+- 列を置いた後に、**窓から見える位置が残る船は 0 件、見えている位置の数も 0**。348 件のすべてで、列は甲板の中央に置けた。
+- 列を置くとロープが短くなるのは、降下点が船首へ寄り、ヘリが上部構造の真上を避けられるため。
 - 船の全件で、外からのカメラの候補は 12 点以上見つかった。
 - 屋上・テラス（小・中・大のシード 1〜300、900 件中 303 件）も全件で見つかった。ロープは 8.3m。
 - 装甲車（船の全件と、小・中・大のシード 1〜300 の船以外。玄関・裏口の 2,484 か所）は、外からのカメラが全件で見つかった。降車の道筋は 2,460 か所（99.0%）で通り、残る 24 か所は `fade` になる。車の裏へ回って開始位置までの道は 6.5〜7.1m。
 
-**容疑者モード**: 敵 SWAT も甲板へ来る。「両モードの SWAT は同じ突入口を使う」という今の決まりに合わせ、`suspectModeWeights` の値は変えない。船には裏口が無いので、甲板が選ばれる割合は `0.2 / (0.45 + 0.2) = 31%`。条件 2 で甲板の扉まで歩いて行けることを確かめているため、玄関から来た SWAT が甲板に着いた後と同じ道になる。到達の時間は未確認なので、公開前の回帰で `suspect_progress` の船の例を `entry: 'roof'` でも確かめる。
+**容疑者モード**: 敵 SWAT も甲板へ来る。「両モードの SWAT は同じ突入口を使う」という今の決まりに合わせ、`suspectModeWeights` の値は変えない。船には裏口が無いので、甲板が選ばれる割合は `0.2 / (0.45 + 0.2) = 31%`。貨物船と客船は条件 2 で甲板の扉まで歩いて行けることを確かめ、豪華客船は列の周りに 1.3m 以上の通路を残しているため、玄関から来た SWAT が甲板に着いた後と同じ道になる。到達の時間は未確認なので、公開前の回帰で `suspect_progress` の船の例を `entry: 'roof'` でも確かめる。
 
 ### 7.3 実ブラウザのテストが止まらないこと
 
@@ -413,10 +432,10 @@ export interface InsertionRigs { heli: HeliRig | null; trucks: readonly TruckRig
 |---|---|---|
 | A-1 | 屋上の突入口で、ヘリが入り、ロープが落ち、隊員が順に降り、最後に自分の目線で着地して、そのまま動ける | 1 |
 | A-2 | キー・クリック 1 回で飛ばせて、発砲・指示が起きない | 1 |
-| A-3 | 同じマップのやり直しでは流れない。突入口を選び直しただけなら流れる | 1 |
+| A-3 | 同じマップ・同じ突入口のやり直しでは流れない。別の突入口に変えると流れる | 1 |
 | A-4 | 玄関・裏口で、扉が開き、隊員が降りて車両の裏へ並び、自分の目線で開始位置に着く | 2 |
 | A-5 | 設定で切れる。動きの少ない表示では、カメラが動かない | 2 |
-| A-6 | 貨物船・客船・条件を満たす豪華客船で「ヘリで甲板へ降下」を選べる | 3 |
+| A-6 | 貨物船・客船・豪華客船のすべてで「ヘリで甲板へ降下」を選べる。豪華客船では、波よけの列の陰に降りる | 3 |
 | A-7 | 各段の後に `npx tsc --noEmit` と `npm run build` が終了 0 | 全 |
 
 **未確認**（実装後にディレクターのプレイで確かめる）: 場面の見栄え、滑り降りる速さの気持ちよさ、酔い、音の大きさ、荷室の中の見え方、低い画質での滑らかさ。敵 SWAT が甲板から来たときの到達時間も未確認。
@@ -434,8 +453,8 @@ export interface InsertionRigs { heli: HeliRig | null; trucks: readonly TruckRig
 - [ ] `setRopeSlide(false)` の後、足が前の場所に残らないか
 - [ ] 足した光に届く距離と `outdoor` が付いているか
 - [ ] 装甲車の扉だけが静的バッチから外れ、車体は今のままか
-- [ ] `deckEntry` が乱数を引かず、`entryPoints` の末尾に足すだけか
-- [ ] §5 の B-01〜B-23 が、コードのどこで成り立つかを言えるか
+- [ ] `deckEntry` と `addForeDeckBreakwater` が乱数を引かず、`entryPoints` と `covers` の末尾に足すだけか。貨物船と客船の `covers` は変わらないか
+- [ ] §5 の B-01〜B-25 が、コードのどこで成り立つかを言えるか
 
 ### 製造の順序
 
@@ -443,7 +462,7 @@ export interface InsertionRigs { heli: HeliRig | null; trucks: readonly TruckRig
 |---|---|---|---|
 | **1. 土台とヘリ** | 段階 `insertion`、計画、実行、飛ばす処理、引き渡し、屋上・テラスの場面 | `src/insertion/InsertionPlan.ts`（新規）、`src/insertion/InsertionScene.ts`（新規）、`src/App.ts`、`src/core/InputManager.ts`、`src/core/Audio.ts`、`src/ai/shared/HumanoidBody.ts`、`src/world/SiegePerimeter.ts`、`src/world/WorldBuilder.ts`（**8**） | A-1〜A-3・A-7。玄関・裏口は今の開始のまま |
 | **2. 装甲車と設定** | 扉と荷室、降車の場面、設定の行、動きの少ない表示 | `InsertionPlan.ts`、`InsertionScene.ts`、`SiegePerimeter.ts`、`WorldBuilder.ts`、`Audio.ts`、`src/core/Settings.ts`、`src/ui/PauseMenu.ts`、`tests/unit/settingsAndI18n.test.ts`（期待値 1 行）（**8**） | A-4・A-5・A-7 |
-| **3. 船の甲板** | `deckEntry`、船の時間割と文言、突入口の説明、文書 | `src/core/types.ts`、`src/world/EntryStaging.ts`、`src/ui/BriefingScreen.ts`、`InsertionPlan.ts`、`InsertionScene.ts`、`docs/design/entry-points.md`、`docs/design/guest-staff-zones.md`（§5 の「屋上突入口」の行）、`AGENTS.md`（構成と突入口の説明）（**8**） | A-6・A-7。シード 1〜3000 の件数が §7.2 の表と合う |
+| **3. 船の甲板** | `deckEntry`、豪華客船の波よけの列、船の時間割と文言、突入口の説明、文書 | `src/core/types.ts`、`src/world/EntryStaging.ts`、`src/world/Scenery.ts`、`src/world/SceneryShip.ts`、`src/ui/BriefingScreen.ts`、`InsertionPlan.ts`、`InsertionScene.ts`、`docs/design/entry-points.md`、`docs/design/guest-staff-zones.md`（§5 の「屋上突入口」の行）、`AGENTS.md`（構成と突入口の説明）（**10**） | A-6・A-7。シード 1〜3000 の件数が §7.2 の表と合う |
 
 段 1 が終わるまで、段 2 と 3 は始めない（`InsertionPlan.ts` と `InsertionScene.ts` を共有するため）。段 1 と 2 の間に公開しない（設定で切れるのは段 2 から）。`src/insertion/` を足すので、`AGENTS.md` の構成の更新は段 3 でまとめて行う。
 
@@ -457,12 +476,14 @@ export interface InsertionRigs { heli: HeliRig | null; trucks: readonly TruckRig
 | 窓越しに見える敵が止まっている | 不自然に見える | 建物から離れたカメラと 5 秒前後の短さで目立たせない。気になれば、外からの場面の向きを変える |
 | 荷室の内側と外の車体が重なって見える | 絵が壊れる | 荷室は目線の場面でだけ見せ、車体の内側は裏面なので描かれない |
 
-**未決事項**（PL に質問中。決まるまでは「暫定」で書いてある）
+**決まったこと**（2026-12-28、PL の回答）
 
-| ID | 質問 | 暫定 |
+| ID | 決定 | 理由 |
 |---|---|---|
-| Q1 | 豪華客船は、窓から見えない 6 か所がそろう船が 48%。そろわない船にも甲板の突入口を付けるか | 付けない（48% の船だけ） |
-| Q2 | 同じマップを、突入口だけ変えてやり直したときに場面を流すか | 流さない |
+| Q1 | 豪華客船は全件に甲板の突入口を付ける。前部甲板に遮蔽物を置いて隠し、それでも見える位置が残る船は、最も少ない並びで付ける。貨物船の生成結果は変えない | 船へのヘリ降下は要望の中心で、半分の船で出ないのは避けたい |
+| Q2 | 同じマップ・同じ突入口の場面を、最後まで見たか飛ばした後のやり直しでは流さない。覚えるのはページを開いている間だけ | 突入口の選び直しも作り直しになるため、マップだけで数えるとヘリの場面を見られない人が出る |
+
+未決事項は無い。
 
 **容疑者モードの候補**（今回は作らない）
 
