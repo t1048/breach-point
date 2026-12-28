@@ -119,6 +119,17 @@ export function stairKeepRect(st: StairDef): Rect {
   return { x0: base.x0 - ex, z0: base.z0 - ez, x1: base.x1 + ex, z1: base.z1 + ez };
 }
 
+/** 人物の体の半径（0.28m）と従来の中心間距離（0.7 / 0.9 / 1.7m）から決めた、箱の矩形からの最小間隔。 */
+const ENTITY_CLEAR = 0.45;
+const ALLY_CLEAR = 0.65;
+const SPAWN_CLEAR = 1.4;
+
+function distPointToRect(px: number, pz: number, r: Rect): number {
+  const dx = px < r.x0 ? r.x0 - px : px > r.x1 ? px - r.x1 : 0;
+  const dz = pz < r.z0 ? r.z0 - pz : pz > r.z1 ? pz - r.z1 : 0;
+  return Math.hypot(dx, dz);
+}
+
 export function blocked(covers: readonly BoxDef[], box: BoxDef, map: ClearanceMap, gap: number, stageRects: readonly FloorRect[] = []): boolean {
   const r = xzOf(box);
   const y = box.y ?? 0;
@@ -147,12 +158,12 @@ export function blocked(covers: readonly BoxDef[], box: BoxDef, map: ClearanceMa
     if (rectsOverlap(r, stairKeepRect(st))) return true;
   }
   const spawn = map.playerSpawn;
-  if (sameFloor(spawn.y, y) && Math.hypot(spawn.x - box.x, spawn.z - box.z) < 1.7) return true;
+  if (sameFloor(spawn.y, y) && distPointToRect(spawn.x, spawn.z, r) < SPAWN_CLEAR) return true;
   for (const a of map.allies) {
-    if (sameFloor(a.y ?? 0, y) && Math.hypot(a.x - box.x, a.z - box.z) < 0.9) return true;
+    if (sameFloor(a.y ?? 0, y) && distPointToRect(a.x, a.z, r) < ALLY_CLEAR) return true;
   }
   for (const e of map.entities) {
-    if (sameFloor(e.y ?? 0, y) && Math.hypot(e.x - box.x, e.z - box.z) < 0.7) return true;
+    if (sameFloor(e.y ?? 0, y) && distPointToRect(e.x, e.z, r) < ENTITY_CLEAR) return true;
   }
   return false;
 }

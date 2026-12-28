@@ -1540,19 +1540,6 @@ function withoutRoomFurniture(covers: readonly BoxDef[], room: RoomDef): BoxDef[
   return covers.filter((c) => !sameFloor(c.y ?? 0, y) || UNIVERSITY_KEEP.has(c.prop ?? '') || !inside(rect, c, -0.05));
 }
 
-/** 長い什器は中心からの距離だけでは人に重なるので、箱の範囲でも確かめる。 */
-function coversPerson(map: GeneratedMapRaw, box: BoxDef): boolean {
-  const r = xzOf(box);
-  const y = box.y ?? 0;
-  const people = [map.playerSpawn, ...map.allies, ...map.entities];
-  return people.some((p) => sameFloor(p.y ?? 0, y) && pointInExpandedRect(r, p.x, p.z, 0.45));
-}
-
-/** 追加した什器（covers の from 番目以降）が人に重なっていないか。 */
-function peopleClear(map: GeneratedMapRaw, covers: readonly BoxDef[], from: number): boolean {
-  return covers.slice(from).every((c) => !coversPerson(map, c));
-}
-
 /**
  * 黒板の壁を 1 面決めて、黒板・教壇の机・黒板を向いた机の列を 1 組置く。
  * 4 面を試して机の列がいちばん長く取れる面を使う。置けなければ covers を変えずに false。
@@ -1603,7 +1590,6 @@ function placeLectureSet(covers: BoxDef[], map: GeneratedMapRaw, room: RoomDef, 
       const before = trial.length;
       // 座る人（ローカル +Z）が黒板の壁を向く
       if (placeRows(trial, map, room, rng, LECTURE_ROWS, LECTURE_ROWS.maxRows, { region, alongX, yaw: (yaw + 180) % 360 }) === 0) continue;
-      if (!peopleClear(map, trial, before - 2)) continue;
       const score = trial.slice(before).reduce((n, r) => n + r.width, 0);
       if (score > bestScore) {
         bestScore = score;
@@ -1620,11 +1606,8 @@ function placeLectureSet(covers: BoxDef[], map: GeneratedMapRaw, room: RoomDef, 
 /** 書架の列を並べる。置けなければ covers を変えずに false。 */
 function placeLibrary(covers: BoxDef[], map: GeneratedMapRaw, room: RoomDef, rng: Rng): boolean {
   const trial = withoutRoomFurniture(covers, room);
-  const before = trial.length;
   if (placeRows(trial, map, room, rng, LIBRARY_ROWS, LIBRARY_ROWS.maxRows) === 0) return false;
-  const kept = trial.filter((c, i) => i < before || !coversPerson(map, c));
-  if (kept.length === before) return false;
-  covers.splice(0, covers.length, ...kept);
+  covers.splice(0, covers.length, ...trial);
   return true;
 }
 
