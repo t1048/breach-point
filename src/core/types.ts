@@ -200,6 +200,24 @@ export interface MapData {
   vehicles?: StagingVehicleDef[];
   /** いま使っている突入口の id（applyEntryPoint が設定する） */
   activeEntryId?: string;
+  /** 立てこもりの家具配置の結果（world/SiegeDressing.ts が足す） */
+  dressing?: SiegeDressingInfo;
+}
+
+/** 立てこもりの盾の並べ方。semicircle = 拠点の半円、row = 入口に向いた列、stagger = 廊下の互い違い、single = 1 個 */
+export type SiegeFormationKind = 'semicircle' | 'row' | 'stagger' | 'single';
+export interface SiegeFormation {
+  kind: SiegeFormationKind;
+  roomId: string;
+  /** 盾の数 */
+  props: number;
+}
+export interface SiegeDressingInfo {
+  formations: SiegeFormation[];
+  /** 目標の陣形の数 */
+  target: number;
+  /** 突入口から最初に見える 1 か所を置いた部屋。置けなければ null */
+  entryRoomId: string | null;
 }
 
 /** 突入口の種類。front = メイン玄関、rear = 裏口・通用口、roof = ヘリで屋上へ降下 */
@@ -1990,6 +2008,24 @@ export interface SiegeConfig {
   standoff: SiegeStandoffConfig;
   /** SWAT の待機エリアと突入口の候補（両モード共通） */
   entry: SiegeEntryConfig;
+  /** 立てこもりの家具配置（両モード共通） */
+  dressing: SiegeDressingConfig;
+}
+
+export type SiegeScale = 'small' | 'medium' | 'large';
+/** 立てこもりの家具配置（siege.json の dressing）。world/SiegeDressing.ts が使う。 */
+export interface SiegeDressingConfig {
+  enabled: boolean;
+  /** マップの規模ごとの、陣形（盾のまとまり）の数 */
+  formations: Record<SiegeScale, NumRange>;
+  /** 廊下の互い違いの上限 */
+  maxStagger: Record<SiegeScale, number>;
+  /** 窓にマットレスを立てかける確率（0〜1） */
+  mattressChance: number;
+  /** 盾の裏で構える容疑者の割合の上限（0〜1） */
+  postShare: number;
+  /** 盾の裏を守る最長の秒数 */
+  postHoldSec: number;
 }
 
 /**

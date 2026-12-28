@@ -70,7 +70,11 @@ EntityDef.post?: SiegePostDef;
 | `crates` | `stacked_boxes` |
 | `bed`（**取り除かない**。同じ部屋にあることが条件） | `propped_mattress` |
 
-元の家具が足りないときは、何も取り除かずに `stacked_boxes` か `stacked_chairs` を足す（陣形ごとに乱数で 1 種を選ぶ）。
+元の家具は盾の中心に近い順（同点は `covers` の並び順）に試し、使った家具は次の盾の候補から外す。足りないときは、何も取り除かずに `stacked_boxes` か `stacked_chairs` を足す（最初の 1 種は陣形ごとに乱数で選び、2 個目から交互にする。廊下の `stagger` は箱だけ）。
+
+**近くの部屋から運び込んだ机・棚:** 次の 2 か所では、同じ部屋の家具の次に、近くの部屋の机・棚に合う盾（`tipped_*` と `toppled_shelf`）を使う。近くの部屋の家具は取り除かない。
+- 講義室（`lecture_desk_row` か `blackboard` がある部屋）: 隣の部屋の家具。
+- 突入口の正面（§6.3 の①）: 2 部屋先までの家具。玄関には家具が無く盾も 1 個しか入らないことが多く、箱の山だけでは立てこもりに見えなかったため（画面で確認）。
 
 **色（`BoxDef.material`。必ず入れる）:** 部品の色は `material` で 3 系統に分かれる（`SceneryBarricade.ts` の `familyOf`）。鋼 = `metal` `corrugated`、事務所 = `panel` `plaster` `linoleum` `ceiling` `concrete` `marble` `tile`、木 = それ以外と省略。省略すると病院や船でも木になるので、`shieldMaterial(prop, source, map.motif)` で次の順に決める。
 
@@ -81,7 +85,7 @@ EntityDef.post?: SiegePostDef;
 
 例: 病院の机は `metal`（鋼）、病院の椅子は `linoleum`（事務所）、銀行の机は `marble`（事務所）、オフィスの机は `wood`、貨物船はすべて `metal`。
 
-**動かさない:** 上の表に無い prop はすべて。主なもの: `reception_desk` `nurse_station` `teller` `teller_line` `order_counter` `kitchen_counter` `counter` `island` `security_desk` `console_bank` `noc_console` `helm_console` `server_rack` `cooling_unit` `lab_bench` `fume_hood` `bio_tank` `display_case` `pedestal` `gallery_wall` `pallet_rack` `gondola_shelf` `checkout_lane` `freezer_case` `cart_bay` `vault` `safe` `piano` `bar` `pool_table` `forklift` `container` `ship_bunk` `life_raft_box` `hbed` `booth_seat` `chair_row` `waiting_bench` `cubicle_row` `wardrobe` `fridge` `column` `post` `rail` `toilet` `sink` `stall`。未知の prop も動かさない。
+**動かさない:** 上の表に無い prop はすべて。主なもの: `reception_desk` `nurse_station` `teller` `teller_line` `order_counter` `kitchen_counter` `counter` `island` `security_desk` `console_bank` `noc_console` `helm_console` `server_rack` `cooling_unit` `lab_bench` `fume_hood` `bio_tank` `display_case` `pedestal` `gallery_wall` `pallet_rack` `gondola_shelf` `checkout_lane` `freezer_case` `cart_bay` `vault` `safe` `piano` `bar` `pool_table` `forklift` `container` `ship_bunk` `life_raft_box` `hbed` `booth_seat` `chair_row` `waiting_bench` `cubicle_row` `wardrobe` `fridge` `column` `post` `rail` `toilet` `sink` `stall` `lecture_desk_row` `blackboard` `lectern_desk` `library_stack`。未知の prop も動かさない。
 
 **必ず残す:**
 - `banquet_table`（大使館の目玉）は、マップで最後の 1 個を取り除かない（定数 `KEEP_ONE`）。
@@ -163,7 +167,8 @@ export function stairKeepRect(st: StairDef): Rect;
 export function doorKeepRect(d: DoorDef): Rect;
 export function roomOpenings(map: ClearanceMap, rect: Rect, y: number): DoorDef[];
 export function blocked(covers: readonly BoxDef[], box: BoxDef, map: ClearanceMap, gap: number, stageRects?: readonly FloorRect[]): boolean;
-export function roomReach(room: Rect, blockers: readonly Rect[], doors: readonly DoorDef[]): { connected: boolean; unreached: number };
+// labels = 扉ごとの、内側の自由域の番号（段 1-② で追加。立てる点が無ければ -1）
+export function roomReach(room: Rect, blockers: readonly Rect[], doors: readonly DoorDef[]): { connected: boolean; unreached: number; labels: number[] };
 export function doorsStayConnected(room: Rect, blockers: readonly Rect[], doors: readonly DoorDef[]): boolean;
 ```
 
@@ -204,7 +209,7 @@ export class SiegePost {
 | P6 | **隙間は 2 択:** 盾の 4 辺と部屋の内壁の隙間は、0.5 以下か 0.9 以上。盾と別の家具・盾の間は 0.9 以上 | C4 |
 | P7 | **裏に立てる:** `propped_mattress` 以外の盾は、裏面から 0.45 の点に半径 0.32 で立て、部屋の扉から歩いて行ける | C4 |
 | P8 | **人に重ならない:** 盾は、元の人物と `applyMissionRoster` 後の人物のどちらからも 0.45 以上離れる | C5 |
-| P9 | **寸法・向き・色:** 盾の寸法は §2.2 のとおり（廊下と狭い部屋だけ幅を縮める）。`material` は必ず入り、§2.3 の順で決まる。`yaw` は 0・90・180・270 のどれか | C2 |
+| P9 | **寸法・向き・色:** 盾の寸法は §2.2 のとおり（廊下・玄関の `gate`・狭い部屋だけ幅を縮める。最小 0.9）。`material` は必ず入り、§2.3 の順で決まる。`yaw` は 0・90・180・270 のどれか | C2 |
 | P10 | **数の上限:** 陣形の数は `target` 以下。`target` は設定の範囲内 | C6 |
 | P11 | **目玉を消さない:** §2.3 の動かさない prop の数は変わらず、`banquet_table` は 1 個以上残る（元が 1 個以上のとき） | C7 |
 | P12 | **持ち場:** 移した容疑者は元と同じ部屋・同じ階にいて、1 つの持ち場に 1 人。人数・id・順序・`profile`・`hp` は変わらない | C8 |
@@ -225,12 +230,12 @@ export class SiegePost {
 | B2 | `map.dressing` が既にある | `applySiegeDressing` は引数をそのまま返す |
 | B3 | `map.seed` が無い | `1` として扱う（`applyEntryStaging` の 782 行と同じ） |
 | B4 | `entryPoints` が無い（`generateMap` を直接使うテスト） | `playerSpawn` に近い外周ドアを正面とみなす（§6.1 の手順 2） |
-| B5 | 玄関ドアが無い（機内・貨物船。`front.doorId` なし。実測 6/300） | 同上 |
+| B5 | 玄関ドアが無い（機内のタラップ・貨物船の甲板。`front.doorId` なし） | 同上。地面の高さとは限らない |
 | B6 | 屋内へ通じるドアが 1 つも無い | 正面側と拠点を飛ばす。`formations: []`、`entryRoomId: null` で返す。例外は投げない |
 | B7 | 最初の部屋が狭くて置けない（実測は §6.3） | 次に近い部屋で試す。4 部屋先まで |
 | B8 | 目標の数に届かない | 置けた数で終える。再試行や間取りの作り直しはしない |
-| B9 | 幅 3.0 未満の廊下 | 幅 1.2 の `single` を中央に置くと両側が 0.5〜0.9 になるので P6 で落ちる。壁に寄せた `stagger` だけが残る |
-| B10 | 幅 2.4 未満の廊下 | `stagger` も置かない |
+| B9 | 幅 3.0 未満の廊下 | 幅 1.2 の `single` を中央に置くと両側が 0.5〜0.9 になるので P6 で落ちる。壁に寄せた `stagger` と `single`（§6.4）が残る |
+| B10 | 幅 2.4 未満の廊下 | `stagger` は置かない。壁に寄せた `single` は、幅 0.9 以上を取れるとき（幅 2.06 以上）だけ置く |
 | B11 | 上下階が XZ で重なる部屋 | 高さの差 0.6 未満だけを同じ階として比べる（`sameFloor`）。別の階の家具・人・ドアは無視 |
 | B12 | 部屋の中に手すり・腰壁・吹き抜けがある | 床から 0.3〜1.6 の帯にかかる `walls` を、内壁から 0.2 より内側にある分だけ障害物に数え、0.9 離す。床の無い所に置かない（§6.2 の 9） |
 | B13 | 屋上階段 `roof_access_stair` がある（実測 26〜29%） | ほかの階段と同じく `stairKeepRect` と階段の足元を避ける。屋上（`outdoor`）には置かない |
@@ -247,15 +252,15 @@ export class SiegePost {
 
 ## 6. 配置の手順と、時間・予算
 
-乱数は `new Rng((normalizeSeed(map.seed ?? 1) ^ 0x51e6e) >>> 0)`。持ち場は別の列 `^ 0x9057a`。既存の列（`0x3e7a7`・`0x2f00f`・`0x51e11e`）と重ねない。
+乱数は `new Rng((normalizeSeed(map.seed ?? 1) ^ 0x2d9c4b) >>> 0)`（`0x51e6e` は `SiegePerimeter.ts` が使っている）。持ち場は別の列 `^ 0x9057a`。既存の列（`0x3e7a7`・`0x2f00f`・`0x51e11e`）と重ねない。
 
 ### 6.1 準備
 
 1. **人物:** `people = [...map.entities, ...applyMissionRoster(map).entities]`。後者は部屋と人物だけから決まり乱数を使わないので、`App.ts:308` の結果と一致する（`covers` を見ないため、盾を足しても変わらない）。
-2. **正面ドア F:** `entryPoints[0].doorId` のドア。無ければ、片側だけが屋内のドアのうち `playerSpawn` に水平距離で最も近いもの（高さの差は 0.01 倍で足して同点を分ける）。
+2. **正面ドア F:** `entryPoints[0].doorId` のドア。無ければ、片側だけが屋内のドアのうち、開始位置から**屋外の区画だけ**を通って着く区画数が最も少ないもの、同数なら `playerSpawn` に水平距離で最も近いもの（高さの差は 0.01 倍で足して同点を分ける）。直線距離だけだと、貨物船で甲板の扉でなく 1 つ上の遊歩甲板の扉を選んでしまう。
 3. **開口の一覧:** ドア（中心から法線方向 ±0.35・0.6・0.9 の点で両側の部屋を決める）、連絡口（`buildOpeningKeepOuts` の矩形の中心）、階段（足元の両端から 0.4 先の点の部屋どうし）。
 4. **幅優先探索:** F の屋内側の部屋を 0 歩とし、開口をたどって各部屋の歩数 `hop` と、最初に入ってくる開口 `via` を決める。屋外の部屋は通らない。
-5. **敵の向き:** 部屋の `via` がある辺から部屋の内側へ向かう軸平行の向きを v とし、n = −v。`via` が階段なら、階段の向きに沿った軸で同じように決める。
+5. **敵の向き:** 部屋の `via` がある辺から部屋の内側へ向かう軸平行の向きを v とし、n = −v。`via` が階段なら、上り（下り）きった進行方向を v とする。その先が 2m 未満で反対側が 2m 以上なら、反対側を v とする。
 6. **使わない部屋:** `outdoor`、id が `stair` を含むか `core` で始まる、`isToiletId` に当たる、短辺 1.9 未満、探索で届かなかった部屋。
 7. **内壁の矩形:** 部屋の矩形は壁の中心線なので（壁厚 0.2〜0.26）、`inner = inset(rectOf(room), 0.12)` を使う。
 
@@ -270,7 +275,7 @@ export class SiegePost {
 5. `people` の全員から、箱の**矩形**までの距離が 0.45 以上、中心までが 0.7 以上（`blocked` は中心間の距離しか見ず、幅 1.8 の盾では足りない。§13 の K1 と同じ穴）。
 6. `items` から 0.3 以上。
 7. 持ち場の点 `中心 − n × (depth/2 + 0.45)` が `inner` の内側 0.3 にあり、`cov`・自分・部屋の中の壁から 0.32 以上（マットレスは除く）。
-8. `roomReach` を、障害物 = 同じ階の `cov` + 部屋の中の壁 + 階段の足元、で呼ぶ。`connected` が悪化せず、`unreached` が**何も取り除く前**の値より増えない。各開口の内側 1m 以内に立てる点が残る。階段口は、足元の点を `x` `z` に入れた仮の `DoorDef` として開口に加える（`roomReach` は `x` `z` だけを使う）。持ち場の点も届く側にある。
+8. `roomReach` を、障害物 = 同じ階の `cov` + 部屋の中の壁 + 階段の足元、で呼ぶ。元は行き来できた開口の組（`labels` が同じ）が切れず、`unreached` が**何も取り除く前**の値より増えない。各開口の内側 1m 以内に立てる点が残る。階段口は、足元の点を `x` `z` に入れた仮の `DoorDef` として開口に加える（`roomReach` は `x` `z` だけを使う）。持ち場の点も届く側にある。
 9. 箱の四隅と持ち場の下に、上面が部屋の床と同じ高さ（±0.1）の `floors` がある。`floors` が空のマップでは省く。
 
 どれかに落ちたら、次の元の家具、次に足す箱・椅子、で試す。
@@ -281,15 +286,15 @@ export class SiegePost {
 
 **① 正面側の 1 か所（必ず試す）**
 - 部屋の順: まず `hop` 0〜1 で容疑者がいる部屋（容疑者の多い順、`hop` の小さい順、広い順）。次に残りの部屋を `hop` 0〜4 の小さい順、広い順。
-- 1 部屋ごとに、`row` を 3 個 → 2 個 → 1 個、距離 2.5・2 の 1 個、`single` の順に試す。容疑者がいる部屋なら、最後に**狭い部屋用の `single`**（入口から 1.5 以上、足す椅子と元の家具の幅を 1.0 以下に縮める）も試す。1 つ置けたら終わり、`entryRoomId` に書く。
+- 1 部屋ごとに、`row` を 3 個 → 2 個 → `gate` → 1 個、距離 2.5・2 の 1 個、`single` の順に試す。1 個のものは、まず家具（近くの部屋のものを含む）だけで全部の場所を試し、だめなら箱・椅子で試す。容疑者がいる部屋なら、最後に**狭い部屋用の `single`**（入口から 1.5 以上、足す椅子と元の家具の幅を 1.0 以下に縮める）も試す。1 つ置けたら終わり、`entryRoomId` に書く。
 - 実測の `hop`: 0〜1 が 598/600、2 が 2/600。
 
 **② 容疑者のいる部屋（①の次に最優先）**
-- 容疑者の多い順、同数は `hop` の小さい順。上限は小 1・中 2・大 3 か所。
+- 容疑者の多い順、同数は `hop` の小さい順。上限は小 1・中 2・大 3 か所（①で置いた部屋は数えない）。
 - まだ半円を置いていなければ `semicircle` を先に試す（短辺 4.5 以上）。置けなければ `single`、だめなら狭い部屋用の `single`。どれも置けない部屋は数えず、次の部屋へ進む。
 
 **③ 拠点の半円（②で半円を置けなかったときだけ）**
-- 点数 = 人質 1.5 × 人数 + 容疑者 2 × 人数 + 0.4 × `hop` + min(2, 面積/20)。使っていない部屋の上位 4 つで `semicircle` を試す。
+- 点数 = 人質 1.5 × 人数 + 容疑者 2 × 人数 + 0.4 × `hop` + min(2, 面積/20)。使っていない部屋の上位 4 つで `semicircle` を試す。どこにも置けなければ、同じ順で `row`（3 個 → 2 個）か `single` に下げる。
 
 **④ 廊下の互い違い**
 - `hop` の小さい順に `stagger`。上限は `maxStagger`。
@@ -307,9 +312,10 @@ o = `via` の位置、v = 内向き、n = −v、t = v に直交する軸（v �
 | 陣形 | 盾の中心 | 試す順 | 成立 |
 |---|---|---|---|
 | `row`（ホールの列、k 個） | `o + v·d + t·(s + (i − (k−1)/2)·2.65)`。隙間は 0.85 以上空き、6.2 の検査で 0.9 以上に絞られる。向き n | d は 3〜6 を 0.5 刻みで 4 に近い順。s は 0、±0.6、±1.2、±1.8、±2.6、±3.4 | k 個全部 |
-| `semicircle`（半円、4 個） | 中心 A = v 方向に部屋の奥行の f、t 方向に部屋の中心 + u。前 2 個: `A + n·R ± t·1.3`（向き n）。脇 2 個: `A ± t·(R+0.6)`（向き ±t） | R は 2.4・2・1.6、f は 0.7・0.6・0.8・0.5、u は 0・±0.8・±1.6 | 3 個以上 |
+| `gate`（種類は `row`、2 個） | 列の幅が取れない玄関用。左右の内壁へ隙間 0.02 で寄せ、幅は 1.2 以下。間の通り道が 0.9〜2.6 の部屋だけ。向き n | d は `row` と同じ、続けて 2.5・2 | 2 個 |
+| `semicircle`（半円、4 個） | 中心 A = v 方向に部屋の奥行の f、t 方向に部屋の中心 + u。前 2 個: `A + n·R ± t·1.3`（向き n）。脇 2 個: `A ± t·(R+0.6)`（向き ±t） | R は 2.4・2（1.6 は前と脇の隙間が 0.9 に届かず必ず失敗する）、f は 0.7・0.6・0.8・0.5、u は 0・±0.8・±1.6 | 3 個以上 |
 | `stagger`（廊下、2〜3 個） | 長い軸に 2.4 間隔。左右の内壁へ交互に、隙間 0.02 で寄せる。幅 = min(1.2, 短辺 − 1.24)。`stacked_boxes` か、同じ部屋の元の家具。向きは長い軸で `via` の側 | 始点 1.8〜3.8 を 0.4 刻み、左右の始まり 2 通り | 2 個以上 |
-| `single` | 部屋を 0.4 格子（端から 0.5）で調べ、o から 2.2 以上（狭い部屋用は 1.5 以上）。`\|距離 − 4\| + 0〜0.3 の乱数` の小さい順に 160 点まで。向き n | 同左 | 1 個 |
+| `single` | 部屋を 0.4 格子（端から 0.5）で調べ、o から 2.2 以上（狭い部屋用は 1.5 以上）。`\|距離 − 4\| + 0〜0.3 の乱数` の小さい順に 160 点まで。**向き:** 入口が奥行方向より横方向に離れているときは、入口のある横側を向く（ほかは n）。箱・椅子の山になったら、隣（±2.15）に別の種類をもう 1 つ並べ、置けたら `row` の 2 個と数える。全滅したら、同じ順で左右の壁へ寄せ、幅を min(1.2, 内寸 − 0.92) に縮めて試す | 同左 | 1 個 |
 
 `stagger` は短辺 2.4〜4.0、長辺 6 以上の部屋だけ。
 
@@ -343,6 +349,17 @@ o = `via` の位置、v = 内向き、n = −v、t = v に直交する軸（v �
 | 半径 0.4 で通れなくなった開口の組 | 0 | 0 | 0 |
 
 残る 1 件は小の民家（シード 2594589）。容疑者のいる 2 部屋のどちらにも、検査を満たす場所が無かった。
+
+**段 1 の実装での実測**（同じ組 A・B の 600 マップ。`map:export` の検査つき）
+
+| 指標 | 小 | 中 | 大 |
+|---|---|---|---|
+| `SIEGE_*` の error・warning | 0 | 0 | 0 |
+| 陣形の数（最小・中央・最大） | 2・2・3 | 3・4・5 | 5・6・8 |
+| 目安の下限に届かない | 0/200 | 0/200 | 0/200 |
+| 容疑者のいる部屋に盾が 1 つも無い | 0/200 | 0/200 | 0/200 |
+
+貨物船だけを 20 マップ作ると、6 マップが目標に届かず最小は 4（船室と通路が狭いため）。
 
 ## 7. 既存コードとの接続
 

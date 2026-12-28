@@ -209,9 +209,10 @@ const POCKET_MIN_CELLS = 3;
 /**
  * 部屋 room の中で、blockers（吹き抜け・家具）を体の半径 + 余裕（WALK_CLEAR）だけ太らせて避けたときの動線。
  * - connected: 扉の内側どうしが格子上で繋がっているか（扉が 1 枚以下なら true）
+ * - labels: 扉ごとの、内側の自由域の番号（同じ番号なら歩いて行き来できる。1m 以内に立てる点が無ければ -1）
  * - unreached: 扉から（扉が無ければ最大の連結域から）歩いて行けない自由域のセル数（袋小路・閉じ込め）
  */
-export function roomReach(room: Rect, blockers: readonly Rect[], doors: readonly DoorDef[]): { connected: boolean; unreached: number } {
+export function roomReach(room: Rect, blockers: readonly Rect[], doors: readonly DoorDef[]): { connected: boolean; unreached: number; labels: number[] } {
   const nx = Math.max(1, Math.floor((room.x1 - room.x0) / WALK_GRID));
   const nz = Math.max(1, Math.floor((room.z1 - room.z0) / WALK_GRID));
   const cx = (i: number): number => room.x0 + (i + 0.5) * ((room.x1 - room.x0) / nx);
@@ -282,7 +283,7 @@ export function roomReach(room: Rect, blockers: readonly Rect[], doors: readonly
   for (let i = 0; i < sizes.length; i++) {
     if (!reached.has(i) && sizes[i]! >= POCKET_MIN_CELLS) unreached += sizes[i]!;
   }
-  return { connected, unreached };
+  return { connected, unreached, labels: seedLabels };
 }
 
 /**
