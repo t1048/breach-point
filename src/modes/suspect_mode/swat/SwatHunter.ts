@@ -212,6 +212,7 @@ export class SwatHunter implements HitTarget {
   private scanPhase = Math.random() * Math.PI * 2;
   private entryPhase: EntryRoute['phase'] | null = null;
   private entryRouteId: string | null = null;
+  private hasEntered = false;
   entryGroup: EntryGroup | null = null;
   slotIndex = -1;
   entryOrder = 0;
@@ -250,6 +251,7 @@ export class SwatHunter implements HitTarget {
     readonly shielded = false,
   ) {
     this.callsign = callsign;
+    this.hasEntered = isIndoorPoint(ctx.rooms ?? [], spawn.x, spawn.z, spawn.y);
     this.lastStepX = spawn.x;
     this.lastStepZ = spawn.z;
     this.combat = shielded ? team.shieldCombatProfile : team.combatProfile;
@@ -565,6 +567,10 @@ export class SwatHunter implements HitTarget {
     this.tickSkipDoors(dt);
     this.tickAbandoned(dt);
     if (this.state === 'staging') return;
+    if (!this.hasEntered && isIndoorPoint(this.ctx.rooms ?? [], this.body.px, this.body.pz, this.body.footY)) {
+      this.hasEntered = true;
+      this.assignedPortal = null;
+    }
     if (this.blindLeft > 0) {
       this.blindLeft = Math.max(0, this.blindLeft - dt);
       this.body.setPose('crouch');
@@ -1251,23 +1257,10 @@ export class SwatHunter implements HitTarget {
       return;
     }
     const speed = this.shielded ? SWAT_SHIELD_RUSH_SPEED : lerp(SWAT_RUSH_SPEED_MIN, SWAT_RUSH_SPEED_MAX, this.team.currentPressure);
-    const route = this.team.routeFrom(
-      this.body.px,
-      this.body.pz,
-      this.body.footY,
-      goal,
-      this.assignedPortal?.id,
-      'attack',
-      this.blockedPortals,
-      this.entryPhase,
-      this.entryRouteId,
-    );
-    if (route.phase !== 'direct') {
+    const route = this.initialEntryRoute(goal, 'attack');
+    if (route) {
       this.followEntry(route, dt, speed / this.combat.moveSpeed);
     } else {
-      if (this.assignedPortal && isIndoorPoint(this.ctx.rooms ?? [], this.body.px, this.body.pz, this.body.footY)) {
-        this.assignedPortal = null;
-      }
       if (this.entryPhase) {
         this.entryPhase = null;
         this.entryRouteId = null;
@@ -1316,18 +1309,8 @@ export class SwatHunter implements HitTarget {
       return;
     }
     if (!this.sees && !this.pepperThreat) this.team.tryShootBarricade(this, dt);
-    const route = this.team.routeFrom(
-      this.body.px,
-      this.body.pz,
-      this.body.footY,
-      t,
-      this.assignedPortal?.id,
-      'attack',
-      this.blockedPortals,
-      this.entryPhase,
-      this.entryRouteId,
-    );
-    if (route.phase !== 'direct') {
+    const route = this.initialEntryRoute(t, 'attack');
+    if (route) {
       this.followEntry(route, dt, HUNT_SPEED);
       if (this.stateTime > 45) {
         this.abandonTarget(t);
@@ -1335,9 +1318,6 @@ export class SwatHunter implements HitTarget {
         this.setState('sweep');
       }
       return;
-    }
-    if (this.assignedPortal && isIndoorPoint(this.ctx.rooms ?? [], this.body.px, this.body.pz, this.body.footY)) {
-      this.assignedPortal = null;
     }
     if (this.entryPhase) {
       this.entryPhase = null;
@@ -1424,6 +1404,22 @@ export class SwatHunter implements HitTarget {
       this.setState('sweep');
     }
     return true;
+  }
+
+  private initialEntryRoute(goal: Vec3, mode: 'hold' | 'attack'): EntryRoute | null {
+    if (this.hasEntered) return null;
+    const route = this.team.routeFrom(
+      this.body.px,
+      this.body.pz,
+      this.body.footY,
+      goal,
+      this.assignedPortal?.id,
+      mode,
+      this.blockedPortals,
+      this.entryPhase,
+      this.entryRouteId,
+    );
+    return route.phase !== 'direct' ? route : null;
   }
 
   private followEntry(route: EntryRoute, dt: number, speedScale: number): void {
@@ -1716,23 +1712,10 @@ export class SwatHunter implements HitTarget {
     const goal = { x: cell.x, y: cell.y, z: cell.z };
     if (this.advanceCellPursuit(cell, dt)) return;
     if (!this.sees && !this.pepperThreat) this.team.tryShootBarricade(this, dt);
-    const route = this.team.routeFrom(
-      this.body.px,
-      this.body.pz,
-      this.body.footY,
-      goal,
-      this.assignedPortal?.id,
-      'hold',
-      this.blockedPortals,
-      this.entryPhase,
-      this.entryRouteId,
-    );
-    if (route.phase !== 'direct') {
+    const route = this.initialEntryRoute(goal, 'hold');
+    if (route) {
       this.followEntry(route, dt, SWEEP_SPEED);
       return;
-    }
-    if (this.assignedPortal && isIndoorPoint(this.ctx.rooms ?? [], this.body.px, this.body.pz, this.body.footY)) {
-      this.assignedPortal = null;
     }
     if (this.entryPhase) {
       this.entryPhase = null;
