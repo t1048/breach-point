@@ -257,6 +257,40 @@ export function theaterSeatRow(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   }
 }
 
+/** 甲板の通風筒: 箱いっぱいの胴の上に、口を正面へ向けた大きな曲がり筒。 */
+export function ventCowl(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const white = mat('metal', 0xe4e8e6);
+  const band = mat('metal', 0x8a949a);
+  const red = mat('plaster', 0xb8352c);
+  const dark = mat('metal', 0x30363c);
+  box(g, band, w, h * 0.08, d, 0, h * 0.04, 0);
+  box(g, white, w * 0.96, h * 0.6, d * 0.9, 0, h * 0.38, 0);
+  for (const y of [0.3, 0.55]) box(g, band, w, h * 0.03, d * 0.94, 0, h * y, 0);
+  box(g, white, w, h * 0.32, d * 0.8, 0, h * 0.84, -d * 0.1);
+  const r = Math.min(w * 0.4, h * 0.15);
+  cyl(g, white, r, d * 0.2, 0, h * 0.84, d * 0.39, 'z');
+  cyl(g, red, r * 0.82, 0.02, 0, h * 0.84, d * 0.48, 'z');
+  cyl(g, dark, r * 0.35, 0.02, 0, h * 0.84, d / 2 - 0.01, 'z');
+}
+
+/** 救命いかだの架台: 背板の前の鋼の枠に、白い樽形の格納筒を 2 段。 */
+export function raftRack(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const frame = mat('metal', 0x5a6670);
+  const shell = mat('plaster', 0xeceae4);
+  const strap = mat('linen', 0xd86a30);
+  const plate = mat('metal', 0x7c8890);
+  box(g, plate, w, h, 0.06, 0, h / 2, -d * 0.1);
+  for (const x of [-1, 1]) box(g, frame, 0.08, h, d, x * (w / 2 - 0.04), h / 2, 0);
+  for (const y of [0.05, h * 0.5, h - 0.04]) box(g, frame, w, 0.08, d, 0, y, 0);
+  const r = Math.min(d * 0.46, h * 0.21);
+  for (const y of [h * 0.27, h * 0.73]) {
+    cyl(g, shell, r, w - 0.2, 0, y, 0, 'x');
+    for (const x of [-0.28, 0.28]) cyl(g, strap, r * 1.04, 0.07, x * w, y, 0, 'x');
+  }
+}
+
 /**
  * 吹き抜けの大きな吊り灯。ほかの什器と違い、箱（= 当たり）は吊り棒の途中の数 cm だけで、
  * 灯りはその上下へはみ出す見た目だけの部品。天井は箱の 0.8m 上にある。人・弾・視線を妨げない。光源は足さず、発光する材質で灯りに見せる。
