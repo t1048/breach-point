@@ -3,8 +3,7 @@ import { RetryGeneration } from './GraphPlanner';
 import { EPS, MAX_FURNITURE_TRIES, buildWalls, round3, subtractRects, type LineAxis, type Opening, type Rect } from './Layout';
 import { PlacementGrid } from './Placement';
 import { Rng } from './Rng';
-import { computeSiteFrame, lotSize, mapBox, mapDoor, mapFacing, mapPoint, mapSpawn, mapStair, mapWindow, mapWindowYaw, pickSiteTransform, swapsAxes } from './SiteTransform';
-import { OPENING_SIDE_PAD } from './SpatialSolver';
+import { computeSiteFrame, lotSize, mapBox, mapDoor, mapFacing, mapPoint, mapSpawn, mapStair, mapWindow, pickSiteTransform, swapsAxes } from './SiteTransform';
 import {
   OpeningList,
   assertReachable,
@@ -26,7 +25,11 @@ import {
   addHoleRailings,
   addStairCore,
   connectZoneBoundary,
+  doorKeepOutHalf,
+  hingeAwayFromOpposite,
   hingeStairDoors,
+  mapFurniture,
+  orientFurniture,
   pickZonedDefs,
   populateRoomRow,
   subtractFloorHoles,
@@ -267,7 +270,7 @@ function planFerry(ctx: ShipContext): ShipPlan {
   const fixtures: BoxDef[] = [];
   const nook = (x: number, w: number, depth: number, height: number, prop: string): void => {
     const z0 = round3(-hb + t / 2 + 0.03);
-    fixtures.push({ ...boxFromBounds(round3(x - w / 2), round3(x + w / 2), z0, round3(z0 + depth), y1, height), prop });
+    fixtures.push({ ...boxFromBounds(round3(x - w / 2), round3(x + w / 2), z0, round3(z0 + depth), y1, height), yaw: 0, prop });
   };
   for (const f of [0.3, 0.7]) {
     nook(round3(xG + coreL * f), 0.7, 0.7, 0.85, 'planter');
@@ -754,21 +757,20 @@ function buildOnce(
   for (const o of ops.list) {
     if (o.open && o.width > WIDE_OPENING) continue;
     const reach = o.width + door.swingClearance;
-    // 全開（90 度超）の扉板の先端は、蝶番より外へ振れる。その分も空ける
-    const overswing = o.width * Math.max(0, -Math.cos((door.maxAngle * Math.PI) / 180));
-    grid.addKeepOut(openingStrip(o, o.width / 2 + Math.max(OPENING_SIDE_PAD, overswing + 0.08), -reach, reach), o.floorY);
+    grid.addKeepOut(openingStrip(o, doorKeepOutHalf(o.width, door.maxAngle), -reach, reach), o.floorY);
   }
   for (const g of gangways) grid.addKeepOut({ x0: g.x - gw / 2 - 1.2, z0: hb, x1: g.x + gw / 2 + 1.2, z1: round3(spawn.z + 1.6) }, 0);
   for (const h of plan.holes) grid.addKeepOut({ x0: h.rect.x0 - 0.9, z0: h.rect.z0 - 0.9, x1: h.rect.x1 + 0.9, z1: h.rect.z1 + 0.9 }, h.floorY);
 
   // 6. 決まった場所の什器（操舵盤・側廊の救命いかだ・岸壁の係船柱）
-  const pushBox = (rect: Rect, prop: string, height: number, floorY: number, gap: number): boolean =>
-    grid.placeBox(rect, { ...boxFromBounds(rect.x0, rect.x1, rect.z0, rect.z1, 0, height), prop }, floorY, gap);
+  const pushBox = (rect: Rect, prop: string, height: number, floorY: number, gap: number, yaw: 0 | 180 = 0): boolean =>
+    grid.placeBox(rect, { ...boxFromBounds(rect.x0, rect.x1, rect.z0, rect.z1, 0, height), yaw, prop }, floorY, gap);
   const wheelhouse = rooms.find((r) => r.id === 'wheelhouse');
   if (wheelhouse) {
     const r = wheelhouse.rect;
     const cx = snapTo((r.x0 + r.x1) / 2 + rng.range(-1, 1), s);
-    pushBox({ x0: round3(cx - 1.3), x1: round3(cx + 1.3), z0: round3(r.z1 - t / 2 - 0.9), z1: round3(r.z1 - t / 2 - 0.05) }, 'helm_console', 1.2, wheelhouse.floorY, 0);
+    // 舵輪（正面）は室内側、計器の背は岸壁側の窓へ向ける
+    pushBox({ x0: round3(cx - 1.3), x1: round3(cx + 1.3), z0: round3(r.z1 - t / 2 - 0.9), z1: round3(r.z1 - t / 2 - 0.05) }, 'helm_console', 1.2, wheelhouse.floorY, 0, 180);
   }
   for (const side of [1, -1] as const) {
     const z0 = side === 1 ? round3(hb - RAIL_T - 0.95) : round3(-hb + RAIL_T + 0.05);
@@ -790,6 +792,7 @@ function buildOnce(
 
   // 7. 家具と人物（各層に 1 人ずつ容疑者を置いてから散らす）
   furnishRooms(rng, grid, rooms, t, tpl.furnitureGap, tpl.wallClearance, MAX_FURNITURE_TRIES);
+  orientFurniture(grid.covers, new Map(rooms.map((r) => [r, r.furniture])), t);
   const entities = placeEntities(tpl.entities, rng, grid, rooms, ops.list, spawn, indoorSq, t, isLastAttempt, { spreadFloors: levels });
 
   // 8. 到達性。左舷の外階段は数えない（屋内だけで全層がつながること）
@@ -862,8 +865,9 @@ function buildOnce(
     ...subtractFloorHoles(splitDecksByRoomsBelow(rooms.filter((r) => r.id !== PIER_ID), H), holesByFloor, slab, () => 'metal'),
   ];
 
-  // 境界の扉の蝶番は階段室の側（-Z）。扉板が、寄せて空けた通り道に掛からない
-  const doors = hingeStairDoors(openingsToDoors(rng, ops.list, door.maxAngle), plan.cores).map((d) => (d.restricted ? { ...d, yaw: 270 } : d));
+  // 境界の扉の蝶番は階段室と反対の側（+Z）。階段室の側に付けると、開いた扉板の先と階段室の扉の枠の間を通れない
+  const corridors = rooms.filter((r) => /corridor/.test(r.id));
+  const doors = hingeAwayFromOpposite(hingeStairDoors(openingsToDoors(rng, ops.list, door.maxAngle), plan.cores), corridors, plan.cores).map((d) => (d.restricted ? { ...d, yaw: 90 } : d));
   const nS = entities.filter((e) => e.type === 'suspect').length;
   const u = tpl.entities.briefingUncertainty;
   const est = (n: number): { min: number; max: number } => ({ min: Math.max(0, n - rng.int(0, u)), max: n + rng.int(0, u) });
@@ -885,8 +889,7 @@ function buildOnce(
     walls: walls.map((b) => mapBox(frame, b)),
     doors: doors.map((d) => mapDoor(frame, d)),
     windows: windows.map((w) => mapWindow(frame, w)),
-    // 向きのある什器は、鏡写しでも正面（局所 +Z）が同じ物を向くように、正面の向きで写す
-    covers: [...grid.covers, ...plan.fixtures, ...rails].map((b) => (b.yaw === undefined ? mapBox(frame, b) : { ...mapBox(frame, b), yaw: mapWindowYaw(frame, b.yaw) })),
+    covers: [...grid.covers, ...plan.fixtures, ...rails].map((b) => mapFurniture(frame, b)),
     entities: entities.map((e) => mapFacing(frame, e)),
     rooms: toRoomDefs(rooms, clear).map((r) => {
       const p = mapPoint(frame, r.x, r.z);

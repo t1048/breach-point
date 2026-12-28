@@ -48,7 +48,7 @@
   "thirdDeckChance": 0.5,
   "corridorWidth": {
     "guest": 2.4,
-    "staff": 2.0
+    "staff": 2.1
   },
   "names": {
     "pier": "岸壁",
