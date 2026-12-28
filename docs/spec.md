@@ -37,6 +37,7 @@
 |---|---|---|
 | `docs/design/siege-dressing.md` | 立てこもりの家具（部品・陣形・通行の検査・容疑者の位置） | 予定 |
 | `docs/design/guest-staff-zones.md` | 客用／従業員用の区割り（客船・ホテル共通） | 予定 |
+| [insertion-scenes.md](./design/insertion-scenes.md) | 突入の演出（ヘリ・装甲車・船の甲板への降下） | 製造済み（プレイ確認待ち） |
 
 ### 既存
 
