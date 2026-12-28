@@ -41,8 +41,8 @@ const STAGE_EN: Record<string, { name: string; size: string; tagline: string; de
   random_embassy: {
     name: 'Large',
     size: 'Large',
-    tagline: 'Embassies, downtown blocks, bank HQs, museums, labs, presidential jet, cargo ship and more',
-    description: 'A large facility — embassy, brick downtown building, bank headquarters, hospital, office tower, data center, art museum, research lab or warehouse compound — a hijacked presidential jumbo jet parked on the apron (up to 3 decks, airstair breach), or a cargo ship moored at the pier (3 decks, gangway breach, pincer entry from both side decks).',
+    tagline: 'Embassies, downtown blocks, bank HQs, museums, labs, presidential jet, cargo ship, hotel and more',
+    description: 'A large facility — embassy, brick downtown building, bank headquarters, hospital, office tower, data center, art museum, research lab or warehouse compound — a hijacked presidential jumbo jet parked on the apron (up to 3 decks, airstair breach), a cargo ship moored at the pier (3 decks, gangway breach, pincer entry from both side decks), or a city hotel split into guest floors and a back of house with kitchen and linen rooms (3 floors, front entrance and loading dock).',
   },
 };
 
@@ -759,7 +759,8 @@ const ROOM_NAME_EN: Record<string, string> = {
   '食堂': 'Dining Hall',
   '厨房': 'Kitchen',
   '図書室': 'Library',
-  '客室': 'Guest Suite',
+  '客室': 'Guest Room',
+  '屋上': 'Rooftop',
   // Presidential Jet (Air Force One)
   '大統領私室': 'Presidential Stateroom',
   '大統領執務室': 'Presidential Office',

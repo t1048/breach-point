@@ -48,7 +48,7 @@ const PARAPET_H = 1.05;
 const PARAPET_T = 0.22;
 const RAIL_T = 0.08;
 /** 屋上へ上がる階段（急勾配の点検用階段） */
-const ROOF_STAIR = { targetRise: 0.205, run: 0.245, width: 1.1, landing: 0.9, wallInset: 0.2, exitDepth: 1.0, sideClear: 1.7 };
+const ROOF_STAIR = { targetRise: 0.205, run: 0.245, width: 1.1, landing: 0.9, wallInset: 0.2, exitDepth: 1.0, sideClear: 1.7, escape: 0.7 };
 const NO_ROOF_MOTIFS = new Set<string>(['air_force_one', ...SHIP_MOTIF_IDS]);
 const QUAY_APRON_RAIL_MOTIFS = new Set<string>(['ferry', 'cruise_liner']);
 const QUAY_RAIL_T = 0.12;
@@ -518,6 +518,10 @@ interface StairPick {
   exit: { x: number; z: number };
   removeCovers: Set<number>;
   score: number;
+  /** 下端の踊り場、階段と踊り場を合わせた範囲、置いた部屋 */
+  land: Rect;
+  both: Rect;
+  room: Rect;
 }
 
 /** 最上階の部屋の壁沿いに、屋上へ上がる階段を置ける場所を探す */
@@ -599,14 +603,56 @@ function pickRoofStair(map: MapData, tops: readonly RoomDef[], topRects: readonl
             run,
           };
           if (Math.abs(floorY) > 1e-6) stair.y = r3(floorY);
-          picks.push({ stair, hole: foot, exit: exitPt, removeCovers, score: removeCovers.size * 3 + rng.next() });
+          picks.push({ stair, hole: foot, exit: exitPt, land, both, room: rc, removeCovers, score: removeCovers.size * 3 + rng.next() });
         }
       }
     }
   }
-  if (picks.length === 0) return null;
   picks.sort((a, b) => a.score - b.score);
-  return picks[0]!;
+  // 下端が家具に囲まれて部屋から出られない置き方は、周りの家具をどけるか次の候補にする。
+  // 出られる置き方には手を付けないので、他のマップの結果は変わらない
+  for (const pick of picks) {
+    if (leavesRoom(map, pick, floorY)) return pick;
+    const removeCovers = new Set(pick.removeCovers);
+    for (const c of covers) if (map.covers[c.i]!.prop !== 'rail' && overlaps(c.rc, pick.both, ROOF_STAIR.escape)) removeCovers.add(c.i);
+    const widened = { ...pick, removeCovers };
+    if (leavesRoom(map, widened, floorY)) return widened;
+  }
+  return null;
+}
+
+/** 屋上階段を下りた所から、半径 0.3m の体で部屋の外へ歩いて出られるか */
+function leavesRoom(map: MapData, pick: StairPick, floorY: number): boolean {
+  const radius = 0.3;
+  const step = 0.1;
+  const room = pick.room;
+  const solid: Rect[] = [...map.walls, ...map.covers.filter((_, i) => !pick.removeCovers.has(i))]
+    // 床に立つ高さ 0.3m 超の箱だけが妨げになる
+    .filter((b) => (b.y ?? 0) < floorY + 1.5 && (b.y ?? 0) + b.height > floorY + 0.3)
+    .map(boxRect);
+  // 屋上階段の胴体と、下の階から上がってくる階段の穴には入れない
+  solid.push(pick.hole);
+  for (const s of map.stairs) {
+    if (Math.abs((s.y ?? 0) + s.steps * s.rise - floorY) < 0.3) solid.push(boxRect({ x: s.x, z: s.z, width: s.width, depth: s.steps * s.run, height: 1, yaw: s.yaw }));
+  }
+  const free = (x: number, z: number): boolean => !solid.some((r) => distToRect(r, x, z) < radius - 1e-6);
+  const start = { x: (pick.land.x0 + pick.land.x1) / 2, z: (pick.land.z0 + pick.land.z1) / 2 };
+  const seen = new Set<string>(['0,0']);
+  const queue: [number, number][] = [[0, 0]];
+  for (let head = 0; head < queue.length; head++) {
+    const [i, j] = queue[head]!;
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const key = `${i + di},${j + dj}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const x = start.x + (i + di) * step;
+      const z = start.z + (j + dj) * step;
+      if (!free(x, z)) continue;
+      if (!inRect(room, x, z, -0.3)) return true;
+      queue.push([i + di, j + dj]);
+    }
+  }
+  return false;
 }
 
 /** 屋上階を足す。最上階の天井の上に屋上の床・縁の手すり・最上階から上がる階段を置く。置けなければ null */

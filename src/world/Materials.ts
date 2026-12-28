@@ -159,7 +159,7 @@ export class TextureLibrary {
     paintDecal(kind, ctx, canvas.width, canvas.height, this.palette);
     const tex = new GFX.CanvasTexture(canvas);
     tex.colorSpace = GFX.SRGBColorSpace;
-    tex.wrapS = GFX.ClampToEdgeWrapping;
+    tex.wrapS = kind === 'wall_stripe' ? GFX.RepeatWrapping : GFX.ClampToEdgeWrapping;
     tex.wrapT = GFX.ClampToEdgeWrapping;
     tex.anisotropy = TEX_ANISO;
     tex.userData.shared = true;
@@ -847,6 +847,13 @@ function paintDecal(kind: DecalKind, ctx: CanvasRenderingContext2D, w: number, h
     ctx.fillStyle = rgba(accent, 0.5);
     ctx.font = 'bold 42px sans-serif';
     ctx.fillText(sign.slice(0, 4), 28, h * 0.45);
+    return;
+  }
+  if (kind === 'wall_stripe') {
+    ctx.fillStyle = '#e0b020';
+    ctx.fillRect(0, 0, w / 2, h);
+    ctx.fillStyle = '#222224';
+    ctx.fillRect(w / 2, 0, w / 2, h);
     return;
   }
   if (kind === 'notice') {

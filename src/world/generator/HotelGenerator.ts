@@ -3,7 +3,7 @@ import { RetryGeneration } from './GraphPlanner';
 import { EPS, MAX_FURNITURE_TRIES, buildWalls, inset, round3, subtractRects, type LineAxis, type Opening, type Rect } from './Layout';
 import { PROP_PASS_GAP, PlacementGrid, makesTightWallSlot } from './Placement';
 import { Rng } from './Rng';
-import { computeSiteFrame, lotSize, mapBox, mapDoor, mapFacing, mapPoint, mapSpawn, mapStair, mapWindow, pickSiteTransform, swapsAxes } from './SiteTransform';
+import { computeSiteFrame, lotSize, mapBox, mapDoor, mapFacing, mapPoint, mapSpawn, mapStair, mapWindow, mapWindowYaw, pickSiteTransform, swapsAxes } from './SiteTransform';
 import { OPENING_SIDE_PAD } from './SpatialSolver';
 import {
   OpeningList,
@@ -92,6 +92,32 @@ function plainRoom(id: string, name: string, rect: Rect, floorY: number, zone: '
   return { id, name, floorY, rect, outdoor: false, spawnWeight, floorMaterial, zone, furniture: [] };
 }
 
+/** 壁の 4 辺（z0, z1, x0, x1）に背を付けた家具の、正面が部屋の内側を向く yaw */
+const INWARD_YAW = [0, 180, 90, 270] as const;
+
+/**
+ * 壁際・隅に置いた家具を、背が壁になる向きへ回す（正面はローカル +Z）。
+ * 箱は幅・奥行きを家具の向きのまま持ち直すので、当たりの範囲は変わらない。
+ */
+function faceWallFurniture(covers: BoxDef[], furnitureOf: ReadonlyMap<DRoom, DRoom['furniture']>, wallT: number): void {
+  const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.005;
+  for (const [room, furniture] of furnitureOf) {
+    if (room.outdoor) continue;
+    const it = inset(room.rect, wallT / 2 + 0.04);
+    for (let i = 0; i < covers.length; i++) {
+      const c = covers[i]!;
+      if (c.yaw !== undefined || Math.abs((c.y ?? 0) - room.floorY) > EPS) continue;
+      if (c.x < room.rect.x0 || c.x > room.rect.x1 || c.z < room.rect.z0 || c.z > room.rect.z1) continue;
+      const f = furniture.find((d) => d.id === c.prop && d.place !== 'center');
+      if (!f) continue;
+      const touches = [near(c.z - c.depth / 2, it.z0), near(c.z + c.depth / 2, it.z1), near(c.x - c.width / 2, it.x0), near(c.x + c.width / 2, it.x1)];
+      // 隅では 2 辺に接するので、箱の寸法が合う辺を背にする
+      const side = touches.findIndex((hit, k) => hit && near(c.width, k < 2 ? f.width : f.depth) && near(c.depth, k < 2 ? f.depth : f.width));
+      if (side >= 0) covers[i] = { ...c, width: f.width, depth: f.depth, yaw: INWARD_YAW[side]! };
+    }
+  }
+}
+
 /**
  * ソファと、その前のローテーブルを 1 組にして壁際へ置く。置けた組の数を返す。
  * 2 つの隙間は通れない幅（0.3m）にし、組の外側には他の家具との通路幅を残す。
@@ -120,7 +146,7 @@ function placeLoungeSets(rng: Rng, grid: PlacementGrid, room: DRoom, wallT: numb
     const whole = rect(0, deep, sofa.width);
     if (makesTightWallSlot(it, whole)) continue;
     // 背を壁へ向ける。yaw を付けた箱は幅・奥行きを家具の向きのまま持つ（当たりと敷地変換が yaw を見る）
-    const yaw = [0, 180, 90, 270][side]!;
+    const yaw = INWARD_YAW[side]!;
     const asBox = (from: number, f: { width: number; depth: number; height: number; id?: string }): BoxDef => {
       const r = rect(from, f.depth, f.width);
       return { x: round3((r.x0 + r.x1) / 2), z: round3((r.z0 + r.z1) / 2), width: f.width, depth: f.depth, height: f.height, yaw, ...(f.id ? { prop: f.id } : {}) };
@@ -405,6 +431,7 @@ function buildOnce(
   const yardSide = rearDoorX > W / 2 ? -1 : 1;
   pushBox(rearDoorX + yardSide * 3.2, -1.4, 1.2, 0.85, 1.0, 'crates');
   pushBox(rearDoorX + yardSide * 4.8, -1.4, 1.2, 0.85, 0.16, 'pallet');
+  const furnitureOf = new Map(rooms.map((r) => [r, r.furniture]));
   // 搬入ヤードの荷台・パレット・ドラム缶（裏口の動線は空ける）
   pushBox(rearDoorX - yardSide * 3.2, -1.4, 1.5, 0.8, 1.0, 'flatbed_cart');
   pushBox(rearDoorX + yardSide * 3.2, -3.4, 1.0, 1.0, 1.1, 'drums');
@@ -415,6 +442,8 @@ function buildOnce(
   lobby.furniture = lobby.furniture.filter((f) => f.id !== 'sofa' && f.id !== 'coffee_table');
   if (furnishBanquet(rng, grid, banquet, t, tpl.furnitureGap, tpl.wallClearance) < 2 && !isLastAttempt) throw new RetryGeneration('宴会テーブルを置けません');
   furnishRooms(rng, grid, rooms, t, tpl.furnitureGap, tpl.wallClearance, MAX_FURNITURE_TRIES);
+
+  faceWallFurniture(grid.covers, furnitureOf, t);
 
   // 9. 人物（各階に 1 人ずつ容疑者を置いてから散らす）
   const entities = placeEntities(tpl.entities, rng, grid, rooms, ops.list, spawn, indoorSq, t, isLastAttempt, { spreadFloors: floorYs });
@@ -473,7 +502,12 @@ function buildOnce(
     walls: walls.map((x) => mapBox(frame, x)),
     doors: doors.map((d) => mapDoor(frame, d)),
     windows: windows.map((w) => mapWindow(frame, w)),
-    covers: [...grid.covers, ...rails].map((x) => mapBox(frame, x)),
+    covers: [...grid.covers, ...rails].map((x) => {
+      if (x.yaw === undefined) return mapBox(frame, x);
+      // 家具の yaw は正面の向き（(sin, cos)、窓と同じ決まり）。扉の接線の決まりを使う mapBox で写すと反転で逆を向く
+      const p = mapPoint(frame, x.x, x.z);
+      return { ...x, x: p.x, z: p.z, yaw: mapWindowYaw(frame, x.yaw) };
+    }),
     entities: entities.map((e) => mapFacing(frame, e)),
     rooms: roomDefs.map((r) => {
       const p = mapPoint(frame, r.x, r.z);
