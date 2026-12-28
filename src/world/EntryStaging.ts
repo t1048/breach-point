@@ -517,6 +517,9 @@ interface StairPick {
   score: number;
 }
 
+/** 屋上階段のためにできるだけ消さない什器（大学の講義室・図書室） */
+const ROOF_KEEP_FIXTURES = ['blackboard', 'lectern_desk', 'lecture_desk_row', 'library_stack'] as const;
+
 /** 最上階の部屋の壁沿いに、屋上へ上がる階段を置ける場所を探す */
 function pickRoofStair(map: MapData, tops: readonly RoomDef[], topRects: readonly Rect[], floorY: number, roofY: number, rng: Rng): StairPick | null {
   const h = roofY - floorY;
@@ -530,6 +533,21 @@ function pickRoofStair(map: MapData, tops: readonly RoomDef[], topRects: readonl
   const windows = map.windows.filter((d) => sameLevel(d.y));
   const people = [...map.entities, ...map.items].filter((e) => sameLevel(e.y));
   const covers = map.covers.map((c, i) => ({ i, rc: boxRect(c), y: c.y ?? 0 })).filter((c) => sameLevel(c.y));
+  // 大学の黒板・書架などを消す候補は後回し。マップに残り 1 つも無くなる候補は最後にする
+  const fixtureCost = (removed: ReadonlySet<number>): number => {
+    let cost = 0;
+    for (const prop of ROOF_KEEP_FIXTURES) {
+      let total = 0;
+      let lost = 0;
+      map.covers.forEach((c, i) => {
+        if (c.prop !== prop) return;
+        total++;
+        if (removed.has(i)) lost++;
+      });
+      if (lost > 0) cost += lost === total ? 1000 : 30 * lost;
+    }
+    return cost;
+  };
   const innerWalls = map.walls.filter((b) => (b.y ?? 0) < floorY + 1 && (b.y ?? 0) + b.height > floorY + 0.3);
   const backWalls = map.walls.filter((b) => (b.y ?? 0) <= floorY + 0.3 && (b.y ?? 0) + b.height >= floorY + 2);
   const insideUnion = (x: number, z: number): boolean => topRects.some((rc) => inRect(rc, x, z, -0.01));
@@ -596,7 +614,7 @@ function pickRoofStair(map: MapData, tops: readonly RoomDef[], topRects: readonl
             run,
           };
           if (Math.abs(floorY) > 1e-6) stair.y = r3(floorY);
-          picks.push({ stair, hole: foot, exit: exitPt, removeCovers, score: removeCovers.size * 3 + rng.next() });
+          picks.push({ stair, hole: foot, exit: exitPt, removeCovers, score: removeCovers.size * 3 + rng.next() + fixtureCost(removeCovers) });
         }
       }
     }

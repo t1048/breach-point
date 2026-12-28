@@ -1,4 +1,4 @@
-import type { AllyDef, BoxDef, DoorDef, EntityDef, PlayerSpawn, RoomDef, StairDef } from '../core/types';
+import type { AllyDef, BoxDef, DoorDef, EntityDef, PlayerSpawn, RoomDef, StairDef, WindowDef } from '../core/types';
 import type { Rect } from './generator/Layout';
 import { rectsOverlap, sharedEdge } from './generator/Layout';
 
@@ -171,6 +171,38 @@ export function blocked(covers: readonly BoxDef[], box: BoxDef, map: ClearanceMa
     if (crowdsPerson(e, r, y)) return true;
   }
   return false;
+}
+
+/**
+ * 壁付けの什器（黒板・掲示板・壁際の書架）の背面が使えるか。部屋の辺 side に沿う箱の横幅全体が高さ 1.5m 以上の壁に付き、
+ * 外窓・室内窓に重ならなければ true。
+ */
+export function wallSpanClear(
+  map: Pick<ClearanceMap, 'walls'> & { readonly windows: readonly WindowDef[] },
+  room: Rect,
+  box: BoxDef,
+  side: 's' | 'n' | 'w' | 'e',
+): boolean {
+  const y = box.y ?? 0;
+  const alongX = side === 's' || side === 'n';
+  const c = side === 's' ? room.z0 : side === 'n' ? room.z1 : side === 'w' ? room.x0 : room.x1;
+  const mid = alongX ? box.x : box.z;
+  const half = box.width / 2;
+  const walls = map.walls
+    .filter((w) => sameFloor(w.y ?? 0, y) && w.height >= 1.5)
+    .map((w) => xzOf(w))
+    .filter((r) => (alongX ? r.z0 - 0.25 <= c && c <= r.z1 + 0.25 : r.x0 - 0.25 <= c && c <= r.x1 + 0.25));
+  const steps = Math.ceil(box.width / 0.1);
+  for (let i = 0; i <= steps; i++) {
+    const u = mid - half + (box.width * i) / steps;
+    if (!walls.some((r) => (alongX ? r.x0 - 0.02 <= u && u <= r.x1 + 0.02 : r.z0 - 0.02 <= u && u <= r.z1 + 0.02))) return false;
+  }
+  return !map.windows.some((w) => {
+    if (!sameFloor(w.y ?? 0, y)) return false;
+    const along = alongX ? w.x : w.z;
+    const perp = alongX ? w.z : w.x;
+    return Math.abs(perp - c) < 0.45 && Math.abs(along - mid) < half + w.width / 2 + 0.08;
+  });
 }
 
 export function isToiletId(id: string): boolean {

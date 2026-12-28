@@ -17,6 +17,7 @@ import {
   sameFloor,
   stairKeepRect,
   subtractIntervals,
+  wallSpanClear,
   xzOf,
   type FloorRect,
   type Interval,
@@ -1540,19 +1541,76 @@ function withoutRoomFurniture(covers: readonly BoxDef[], room: RoomDef): BoxDef[
   return covers.filter((c) => !sameFloor(c.y ?? 0, y) || UNIVERSITY_KEEP.has(c.prop ?? '') || !inside(rect, c, -0.05));
 }
 
+/** 大学の屋内に残さない乗り物と、置き換える家具（住宅テンプレート由来。寸法はそのまま）。 */
+const UNIVERSITY_INDOOR_REMAP: Readonly<Record<string, string | null>> = {
+  car: null,
+  suv: null,
+  patrol_car: null,
+  sink: null,
+  counter: 'table',
+  kitchen_counter: 'table',
+  order_counter: 'table',
+  island: 'table',
+  gear_locker: 'file_cabinet',
+  server_rack: 'bookshelf',
+  console_bank: 'desk',
+  comm_desk: 'desk',
+  security_desk: 'desk',
+  noc_console: 'desk',
+};
+
+/** 屋内の生成器由来の家具を大学向けにする（屋外の駐車車両はそのまま）。 */
+function dressUniversityFurniture(covers: BoxDef[], rooms: readonly RoomDef[]): void {
+  const indoor = rooms.filter((r) => !r.outdoor);
+  for (let i = covers.length - 1; i >= 0; i--) {
+    const c = covers[i]!;
+    const next = UNIVERSITY_INDOOR_REMAP[c.prop ?? ''];
+    if (next === undefined) continue;
+    if (!indoor.some((r) => sameFloor(c.y ?? 0, r.floorY ?? 0) && inside(rectOf(r), c, -0.3))) continue;
+    if (next === null) covers.splice(i, 1);
+    else c.prop = next;
+  }
+}
+
+/** 壁付けの什器を、横幅の全体が窓の無い壁に付く位置へ置く。壁沿いを 0.25m 刻みで探す。 */
+function placeWallFixture(covers: BoxDef[], map: GeneratedMapRaw, room: RoomDef, spec: Spec, rng: Rng, gap = PROP_PASS_GAP): boolean {
+  const rect = rectOf(room);
+  const y = room.floorY ?? 0;
+  const off = spec.depth / 2 + 0.1;
+  const options: { side: 's' | 'n' | 'w' | 'e'; yaw: number; x: number; z: number }[] = [];
+  for (const side of ['s', 'n', 'w', 'e'] as const) {
+    const alongX = side === 's' || side === 'n';
+    const lo = (alongX ? rect.x0 : rect.z0) + spec.width / 2 + 0.18;
+    const hi = (alongX ? rect.x1 : rect.z1) - spec.width / 2 - 0.18;
+    for (let u = lo; u <= hi + 1e-6; u += 0.25) {
+      if (side === 's') options.push({ side, yaw: 0, x: u, z: rect.z0 + off });
+      else if (side === 'n') options.push({ side, yaw: 180, x: u, z: rect.z1 - off });
+      else if (side === 'w') options.push({ side, yaw: 90, x: rect.x0 + off, z: u });
+      else options.push({ side, yaw: 270, x: rect.x1 - off, z: u });
+    }
+  }
+  rng.shuffle(options);
+  for (const o of options) {
+    const box: BoxDef = { x: round3(o.x), z: round3(o.z), y, width: spec.width, depth: spec.depth, height: spec.height, yaw: o.yaw, prop: spec.prop };
+    if (!wallSpanClear(map, rect, box, o.side)) continue;
+    if (pushProp(covers, map, room, spec, o.x, o.z, o.yaw, gap)) return true;
+  }
+  return false;
+}
+
 /**
  * 黒板の壁を 1 面決めて、黒板・教壇の机・黒板を向いた机の列を 1 組置く。
  * 4 面を試して机の列がいちばん長く取れる面を使う。置けなければ covers を変えずに false。
+ * compact は通常で置けないとき用（小さい黒板と教壇、短い列）。教員の立ち幅はどちらも通れる幅。
  */
 function placeLectureSet(covers: BoxDef[], map: GeneratedMapRaw, room: RoomDef, rng: Rng, compact: boolean): boolean {
   const rect = rectOf(room);
   const base = withoutRoomFurniture(covers, room);
   const wallGap = 0.1;
   const boardDepth = 0.14;
-  const lecternDepth = 0.75;
-  // 通常は教員が通れる幅、狭いときは立てるだけの幅（どちらも pushProp の間隔より少し広く）
-  const gap = compact ? PROP_CLOSED_GAP : PROP_PASS_GAP;
-  const teacher = gap + 0.05;
+  const lecternDepth = compact ? 0.6 : 0.75;
+  const teacher = PROP_PASS_GAP + 0.05;
+  const rowsLayout: RowLayout = compact ? { ...LECTURE_ROWS, endClear: 0.92, unit: 0.6, minLen: 1.2 } : LECTURE_ROWS;
   let best: BoxDef[] | null = null;
   let bestScore = 0;
   for (const side of ['s', 'n', 'w', 'e'] as const) {
@@ -1564,38 +1622,46 @@ function placeLectureSet(covers: BoxDef[], map: GeneratedMapRaw, room: RoomDef, 
     const yaw = side === 's' ? 0 : side === 'n' ? 180 : side === 'w' ? 90 : 270;
     /** 壁からの距離 v と、壁に沿う位置 u から x, z を作る */
     const at = (u: number, v: number): { x: number; z: number } => (alongX ? { x: u, z: wall + inward * v } : { x: wall + inward * v, z: u });
-    const boardW = round3(Math.min(3.2, Math.max(2.0, wallLen - 2.0)));
-    if (wallLen < boardW + 0.3) continue;
+    const full = round3(Math.min(3.2, Math.max(2.0, wallLen - 2.0)));
+    const widths = compact ? [2.4, 2.0] : [full];
     const mid = alongX ? room.x : room.z;
-    const slack = Math.max(0, (wallLen - boardW) / 2 - 0.95);
-    for (const shift of [0, -slack, slack]) {
-      const trial = base.slice();
-      const board: Spec = { prop: 'blackboard', width: boardW, depth: boardDepth, height: 2.1, place: 'wall' };
-      const b = at(mid + shift, wallGap + boardDepth / 2);
-      const probe: BoxDef = { ...b, y: room.floorY ?? 0, width: board.width, depth: board.depth, height: board.height, yaw, prop: board.prop };
-      if (!hasBackingWall(map, room, probe, side)) continue;
-      if (!pushProp(trial, map, room, board, b.x, b.z, yaw, gap)) continue;
-      const lecternV = wallGap + boardDepth + teacher + lecternDepth / 2;
-      const lectern: Spec = { prop: 'lectern_desk', width: 1.6, depth: lecternDepth, height: 1.1, place: 'center' };
-      const l = at(mid + shift, lecternV);
-      if (!pushProp(trial, map, room, lectern, l.x, l.z, yaw, gap)) continue;
-      const v0 = lecternV + lecternDepth / 2 + 0.95;
-      const v1 = roomDepth - PROP_PASS_GAP - 0.05;
-      const u0 = (alongX ? rect.x0 : rect.z0) + LECTURE_ROWS.endClear;
-      const u1 = (alongX ? rect.x1 : rect.z1) - LECTURE_ROWS.endClear;
-      if (v1 - v0 < LECTURE_ROWS.depth || u1 - u0 < LECTURE_ROWS.minLen) continue;
-      const a = at(u0, v0);
-      const c = at(u1, v1);
-      const region: Rect = { x0: Math.min(a.x, c.x), z0: Math.min(a.z, c.z), x1: Math.max(a.x, c.x), z1: Math.max(a.z, c.z) };
-      const before = trial.length;
-      // 座る人（ローカル +Z）が黒板の壁を向く
-      if (placeRows(trial, map, room, rng, LECTURE_ROWS, LECTURE_ROWS.maxRows, { region, alongX, yaw: (yaw + 180) % 360 }) === 0) continue;
-      const score = trial.slice(before).reduce((n, r) => n + r.width, 0);
-      if (score > bestScore) {
-        bestScore = score;
-        best = trial;
+    const lecternV = wallGap + boardDepth + teacher + lecternDepth / 2;
+    const v0 = lecternV + lecternDepth / 2 + 0.95;
+    const v1 = roomDepth - PROP_PASS_GAP - 0.05;
+    const u0 = (alongX ? rect.x0 : rect.z0) + rowsLayout.endClear;
+    const u1 = (alongX ? rect.x1 : rect.z1) - rowsLayout.endClear;
+    if (v1 - v0 < rowsLayout.depth || u1 - u0 < rowsLayout.minLen) continue;
+    const a = at(u0, v0);
+    const c = at(u1, v1);
+    const region: Rect = { x0: Math.min(a.x, c.x), z0: Math.min(a.z, c.z), x1: Math.max(a.x, c.x), z1: Math.max(a.z, c.z) };
+    let placed = false;
+    for (const boardW of widths) {
+      if (placed || wallLen < boardW + 0.3) continue;
+      const slack = Math.max(0, (wallLen - boardW) / 2 - 0.15);
+      const shifts = [0];
+      for (let k = 0.3; k < slack; k += 0.3) shifts.push(-k, k);
+      shifts.push(-slack, slack);
+      for (const shift of shifts) {
+        const trial = base.slice();
+        const board: Spec = { prop: 'blackboard', width: boardW, depth: boardDepth, height: 2.1, place: 'wall' };
+        const b = at(mid + shift, wallGap + boardDepth / 2);
+        const probe: BoxDef = { ...b, y: room.floorY ?? 0, width: board.width, depth: board.depth, height: board.height, yaw, prop: board.prop };
+        if (!wallSpanClear(map, rect, probe, side)) continue;
+        if (!pushProp(trial, map, room, board, b.x, b.z, yaw)) continue;
+        const lectern: Spec = { prop: 'lectern_desk', width: compact ? 1.2 : 1.6, depth: lecternDepth, height: 1.1, place: 'center' };
+        const l = at(mid + shift, lecternV);
+        if (!pushProp(trial, map, room, lectern, l.x, l.z, yaw)) continue;
+        const before = trial.length;
+        // 座る人（ローカル +Z）が黒板の壁を向く。人や扉に当たる列は placeRows が短くする・ずらす
+        if (placeRows(trial, map, room, rng, rowsLayout, rowsLayout.maxRows, { region, alongX, yaw: (yaw + 180) % 360 }) === 0) continue;
+        const score = trial.slice(before).reduce((n, r) => n + r.width, 0);
+        if (score > bestScore) {
+          bestScore = score;
+          best = trial;
+        }
+        placed = true;
+        break;
       }
-      break;
     }
   }
   if (!best) return false;
@@ -1611,43 +1677,89 @@ function placeLibrary(covers: BoxDef[], map: GeneratedMapRaw, room: RoomDef, rng
   return true;
 }
 
+/** 列を置けない部屋しか無いときの図書室（壁際の書架 1 台）。 */
+function placeWallLibrary(covers: BoxDef[], map: GeneratedMapRaw, room: RoomDef, rng: Rng): boolean {
+  const trial = withoutRoomFurniture(covers, room);
+  const ok = [LIBRARY_STACK_WALL, { ...LIBRARY_STACK_WALL, width: 1.6 }].some(
+    (spec) => placeWallFixture(trial, map, room, spec, rng) || placeWallFixture(trial, map, room, spec, rng, PROP_CLOSED_GAP),
+  );
+  if (ok) covers.splice(0, covers.length, ...trial);
+  return ok;
+}
+
 /**
  * 大学の部屋割り。生成器の部屋の役割だけでは講義室や図書室が出ないマップがあるので、
- * 広い部屋から順に什器を置き、置けた部屋に名前を付ける。講義室の名前は黒板と机の列がある部屋だけ。
+ * 講義室・図書室・学生ラウンジ・事務室を先に 1 室ずつ確保してから、残りを広い順に割り当てる。
+ * 講義室の名前は黒板と机の列がある部屋だけ。廊下・ホール・階段・トイレは使わない。
  */
 function furnishUniversity(covers: BoxDef[], map: GeneratedMapRaw, rooms: readonly RoomDef[], rng: Rng): void {
-  const teaching = rooms
-    .filter((r) => !/corridor|hall|genkan|stair|^core/.test(r.id) && ['work', 'social', 'private'].includes(roleOf(r.id)))
-    .sort((a, b) => b.width * b.depth - a.width * a.depth);
+  const byArea = (a: RoomDef, b: RoomDef): number => b.width * b.depth - a.width * a.depth;
+  const usable = rooms.filter((r) => !/corridor|hall|genkan|stair|^core/.test(r.id));
+  const teaching = usable.filter((r) => ['work', 'social', 'private'].includes(roleOf(r.id))).sort(byArea);
+  // 倉庫や書庫。教室が足りないときだけ使う
+  const spare = usable.filter((r) => ['service', 'secure'].includes(roleOf(r.id))).sort(byArea);
+  const pool = [...teaching, ...spare];
+  const taken = new Set<RoomDef>();
+  const free = (): RoomDef[] => pool.filter((r) => !taken.has(r));
+  const claim = (room: RoomDef | undefined, name: string): boolean => {
+    if (!room) return false;
+    room.name = name;
+    taken.add(room);
+    return true;
+  };
+  const lectureName = (room: RoomDef, index: number): string => (room.width * room.depth >= 70 ? '大講義室' : index === 0 ? '講義室' : '演習室');
+
+  const first =
+    free().find((r) => placeLectureSet(covers, map, r, rng, false)) ?? free().find((r) => placeLectureSet(covers, map, r, rng, true));
+  if (first) claim(first, lectureName(first, 0));
+  claim(free().find((r) => placeLibrary(covers, map, r, rng)) ?? free().find((r) => placeWallLibrary(covers, map, r, rng)), '図書室');
+  claim(free()[0], '学生ラウンジ');
+  const rest = free();
+  claim(rest.find((r) => r.name.startsWith('事務室')) ?? rest.find((r) => spare.includes(r)) ?? rest[rest.length - 1], '事務室');
+
   const lectureTarget = Math.max(1, Math.floor(teaching.length / 3));
   const libraryTarget = teaching.length >= 9 ? 2 : 1;
   const others = ['研究室', '学生ラウンジ', '教授室', 'ゼミ室'];
-  let lectures = 0;
-  let libraries = 0;
-  let rest = 0;
+  let lectures = first ? 1 : 0;
+  let libraries = 1;
+  let n = 0;
   for (const room of teaching) {
+    if (taken.has(room)) continue;
     if (lectures < lectureTarget && lectures <= libraries && placeLectureSet(covers, map, room, rng, false)) {
-      const large = room.width * room.depth >= 70;
-      room.name = large ? '大講義室' : lectures === 0 ? '講義室' : '演習室';
+      claim(room, lectureName(room, lectures));
       lectures++;
     } else if (libraries < libraryTarget && placeLibrary(covers, map, room, rng)) {
-      room.name = '図書室';
+      claim(room, '図書室');
       libraries++;
     } else {
-      room.name = others[rest % others.length]!;
-      rest++;
+      claim(room, others[n++ % others.length]!);
     }
   }
-  if (!rooms.some((r) => r.name.startsWith('事務室'))) {
-    const office =
-      rooms.find((r) => roleOf(r.id) === 'service') ??
-      [...teaching].reverse().find((r) => r.name === '教授室' || r.name === 'ゼミ室');
-    if (office) office.name = '事務室';
-  }
-  if (!rooms.some((r) => r.name.startsWith('学生ラウンジ'))) {
-    const lounge =
-      teaching.find((r) => r.name === '教授室' || r.name === 'ゼミ室') ?? rooms.find((r) => roleOf(r.id) === 'service' && r.name !== '事務室');
-    if (lounge) lounge.name = '学生ラウンジ';
+}
+
+/** 扉の分断を解くときに消さないもの（構造物と、講義室・図書室の什器） */
+const UNIVERSITY_FIXED: ReadonlySet<string> = new Set([...UNIVERSITY_KEEP, 'blackboard', 'lectern_desk', 'lecture_desk_row', 'library_stack']);
+
+/**
+ * 生成器由来の家具や後から足した小物の組み合わせで扉どうしが分断された部屋は、原因の家具を取り除く。
+ * 1 つ消せばつながるものを優先し、無ければ大きいものから消す。
+ */
+function reconnectUniversityRooms(covers: BoxDef[], map: GeneratedMapRaw, rooms: readonly RoomDef[]): void {
+  for (const room of rooms) {
+    if (room.outdoor) continue;
+    const rect = rectOf(room);
+    const y = room.floorY ?? 0;
+    const doors = roomOpenings(map, rect, y);
+    if (!doorsStayConnected(rect, [], doors)) continue;
+    for (;;) {
+      const here = covers.filter((c) => sameFloor(c.y ?? 0, y) && rectsOverlap(xzOf(c), rect));
+      const connectedWithout = (skip?: BoxDef): boolean => doorsStayConnected(rect, here.filter((c) => c !== skip).map((c) => xzOf(c)), doors);
+      if (connectedWithout()) break;
+      const loose = here.filter((c) => !UNIVERSITY_FIXED.has(c.prop ?? '')).sort((a, b) => b.width * b.depth - a.width * a.depth);
+      const victim = loose.find((c) => connectedWithout(c)) ?? loose[0];
+      if (!victim) break;
+      covers.splice(covers.indexOf(victim), 1);
+    }
   }
 }
 
@@ -1671,6 +1783,7 @@ export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
   const rooms = map.rooms.map((r) => ({ ...r }));
   const floors = map.floors?.map((f) => ({ ...f }));
   activeStageRects = [];
+  if (motif.id === 'university') dressUniversityFurniture(covers, rooms);
   try {
 
   const hall = pickHall(rooms, map.doors);
@@ -1725,7 +1838,10 @@ export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
     furnishUniversity(covers, map, rooms.filter((r) => indoorFree(r) && r !== hall), rng);
     // 廊下とホールに掲示板
     const halls = rooms.filter((r) => indoorFree(r) && (r === hall || /corridor|hall_/.test(r.id)));
-    for (const room of halls) placeSpec(covers, map, room, NOTICE_BOARD, rng, 6);
+    for (const room of halls) {
+      if (countProp(covers, 'notice_board') >= 6) break;
+      placeWallFixture(covers, map, room, NOTICE_BOARD, rng);
+    }
   }
   if (motif.id === 'office') {
     // 執務フロア: 背中合わせの島型デスク列
@@ -1882,15 +1998,9 @@ export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
     placeFallback('lab_bench', hall ? [hall, ...rest] : rest, LAB_BENCH_WALL);
     placeFallback('lab_bench', hall ? [hall, ...rest] : rest, { ...LAB_BENCH_WALL, width: 1.4, depth: 0.8 });
   }
-  if (motif.id === 'university') {
-    const indoor = rooms.filter((r) => indoorFree(r)).sort((a, b) => b.width * b.depth - a.width * a.depth);
-    if (!covers.some((c) => c.prop === 'blackboard')) {
-      // 通常の寸法でどの部屋にも置けないときは、教員の立ち幅を詰めて置く
-      const room = indoor.find((r) => placeLectureSet(covers, map, r, rng, true));
-      if (room && room !== hall) room.name = '講義室';
-    }
-    placeFallback('library_stack', indoor, LIBRARY_STACK_WALL);
-    placeFallback('notice_board', indoor, NOTICE_BOARD);
+  if (motif.id === 'university' && !covers.some((c) => c.prop === 'notice_board')) {
+    // 廊下とホールに窓の無い壁が無いマップは、ほかの部屋の壁に掛ける
+    rooms.filter((r) => indoorFree(r)).some((r) => placeWallFixture(covers, map, r, NOTICE_BOARD, rng));
   }
   if (motif.id === 'japanese_house') {
     const bedrooms = rooms.filter((r) => !r.outdoor && r !== toilet && /bedroom|private/.test(r.id));
@@ -1919,6 +2029,7 @@ export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
     }
   }
   if (floors && hall) carveAtrium(rooms, floors, covers, map, hall);
+  if (motif.id === 'university') reconnectUniversityRooms(covers, map, rooms);
   renumberDuplicateRoomNames(rooms);
 
   return {
