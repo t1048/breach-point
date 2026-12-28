@@ -231,4 +231,4 @@ push は `develop` と `t1048/*` が、計画の承認で許可済み。
 - [x] TE-3 | game | 依存:TE-2 | 突入の演出: 演出の土台とヘリ | game
 - [x] TE-4 | asset | 依存:TE-3 | 突入の演出: 装甲車 | asset
 - [x] TE-5 | game | 依存:TE-3 | 突入の演出: 船の甲板への降下 | game
-- [~] TE-6 | review | 依存:TE-4,TE-5 | 突入の演出: 審査と直し | review
+- [x] TE-6 | review | 依存:TE-4,TE-5 | 突入の演出: 審査と直し | review
