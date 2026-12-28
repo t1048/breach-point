@@ -2,6 +2,9 @@ import * as GFX from '../gfx';
 import type { BoxDef } from '../core/types';
 import type { TextureName } from './Materials';
 import { blackboard, lecternDesk, lectureDeskRow, libraryStack, noticeBoard } from './SceneryUniversity';
+import {
+  proppedMattress, shovedSofa, stackedBoxes, stackedChairs, tippedDesk, tippedLowTable, tippedTable, toppledShelf,
+} from './SceneryBarricade';
 
 const DEG = Math.PI / 180;
 
@@ -25,9 +28,10 @@ export const SCENERY_PROPS: ReadonlySet<string> = new Set([
   'bollard', 'atm_kiosk', 'valet_stand', 'sign_board', 'generator_unit', 'flagpole', 'ice_machine',
   'mic_stand', 'speaker',
   'lecture_desk_row', 'blackboard', 'lectern_desk', 'library_stack', 'notice_board',
+  'tipped_table', 'tipped_desk', 'tipped_low_table', 'stacked_chairs', 'toppled_shelf', 'propped_mattress', 'shoved_sofa', 'stacked_boxes',
 ]);
 
-type Builder = (g: GFX.Group, def: BoxDef, mat: SceneMat) => void;
+export type Builder = (g: GFX.Group, def: BoxDef, mat: SceneMat) => void;
 
 export function box(g: GFX.Group, material: GFX.Material, w: number, h: number, d: number, x: number, y: number, z: number): void {
   if (w < 0.008 || h < 0.008 || d < 0.008) return;
@@ -1551,6 +1555,8 @@ const BUILDERS: Record<string, Builder> = {
   generator_unit: generatorUnit, flagpole, ice_machine: iceMachine,
   mic_stand: micStand, speaker,
   lecture_desk_row: lectureDeskRow, blackboard, lectern_desk: lecternDesk, library_stack: libraryStack, notice_board: noticeBoard,
+  tipped_table: tippedTable, tipped_desk: tippedDesk, tipped_low_table: tippedLowTable, stacked_chairs: stackedChairs,
+  toppled_shelf: toppledShelf, propped_mattress: proppedMattress, shoved_sofa: shovedSofa, stacked_boxes: stackedBoxes,
 };
 
 /** 小道具メッシュ。未知の prop は null（呼び出し側が箱のまま描く）。原点は足元中心。 */
