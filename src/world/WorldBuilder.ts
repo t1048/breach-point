@@ -1025,6 +1025,8 @@ export class WorldBuilder {
         x: room.x, y: lightY, z: room.z,
         color: tint, intensity, distance: Math.max(room.width, room.depth) * 2.1, decay: 1.7,
       });
+      // 吹き抜けの部屋では、器具が 1 層分の高さの宙に浮いてしまう。光源だけを残し、器具は作らない
+      if (roomCeilY > floorY + story + 0.5) return;
       const housing = new GFX.Mesh(this.housingGeo ??= new GFX.BoxGeometry(1.05, 0.09, 0.27), this.housingMat ??= this.material('metal', this.colorFor('metal', 0x74767a)));
       housing.position.set(room.x, lightY + 0.24, room.z);
       const dimmed = (((tint >> 16) & 255) * 0.82 << 16) | (((tint >> 8) & 255) * 0.82 << 8) | ((tint & 255) * 0.82);

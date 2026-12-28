@@ -376,3 +376,132 @@ export function doorKeepRect(d: DoorDef): Rect {
     ? { x0: d.x - along, z0: d.z - reach, x1: d.x + along, z1: d.z + reach }
     : { x0: d.x - reach, z0: d.z - along, x1: d.x + reach, z1: d.z + along };
 }
+
+/** 開いた扉板を避けて歩けるかを調べるときの、体の半径と格子 */
+const LEAF_BODY = 0.3;
+const LEAF_GRID = 0.1;
+/** 扉板の厚みの半分 */
+const LEAF_HALF = 0.025;
+
+interface Leaf {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+}
+
+/** 部屋の内側へ angle 度開いた扉板（蝶番 → 先端） */
+function leafInto(room: Rect, d: DoorDef, angle: number): Leaf {
+  const yaw = (d.yaw * Math.PI) / 180;
+  const u = { x: Math.cos(yaw), z: -Math.sin(yaw) };
+  const n = { x: Math.sin(yaw), z: Math.cos(yaw) };
+  const inward = ((room.x0 + room.x1) / 2 - d.x) * n.x + ((room.z0 + room.z1) / 2 - d.z) * n.z > 0 ? 1 : -1;
+  const w = d.width ?? 1.2;
+  const a = (angle * Math.PI) / 180;
+  const x0 = d.x - (u.x * w) / 2;
+  const z0 = d.z - (u.z * w) / 2;
+  return { x0, z0, x1: x0 + (u.x * Math.cos(a) + inward * n.x * Math.sin(a)) * w, z1: z0 + (u.z * Math.cos(a) + inward * n.z * Math.sin(a)) * w };
+}
+
+function distToLeaf(x: number, z: number, l: Leaf): number {
+  const vx = l.x1 - l.x0;
+  const vz = l.z1 - l.z0;
+  const t = Math.max(0, Math.min(1, ((x - l.x0) * vx + (z - l.z0) * vz) / (vx * vx + vz * vz)));
+  return Math.hypot(x - l.x0 - vx * t, z - l.z0 - vz * t);
+}
+
+/** 部屋の中で、体（LEAF_BODY）の中心を置ける格子点 */
+class LeafGrid {
+  private readonly nx: number;
+  private readonly nz: number;
+  private readonly free: Uint8Array;
+
+  constructor(private readonly room: Rect, blockers: readonly Rect[]) {
+    this.nx = Math.floor((room.x1 - room.x0) / LEAF_GRID) + 1;
+    this.nz = Math.floor((room.z1 - room.z0) / LEAF_GRID) + 1;
+    const { nx, nz } = this;
+    this.free = new Uint8Array(nx * nz);
+    // 壁の面（中心線から 0.1m）から体の半径だけ内側
+    const edge = Math.ceil((0.1 + LEAF_BODY) / LEAF_GRID - 1e-6);
+    for (let i = edge; i < nx - edge; i++) this.free.fill(1, i * nz + edge, i * nz + nz - edge);
+    for (const b of blockers) this.eachNear(b, LEAF_BODY, (k, x, z) => {
+      if (distPointToRect(x, z, b) < LEAF_BODY - 1e-6) this.free[k] = 0;
+    });
+  }
+
+  /** 矩形 r を pad 広げた範囲の格子点 */
+  private eachNear(r: Rect, pad: number, fn: (k: number, x: number, z: number) => void): void {
+    const { room, nx, nz } = this;
+    const i1 = Math.min(nx - 1, Math.floor((r.x1 + pad - room.x0) / LEAF_GRID));
+    const j1 = Math.min(nz - 1, Math.floor((r.z1 + pad - room.z0) / LEAF_GRID));
+    for (let i = Math.max(0, Math.ceil((r.x0 - pad - room.x0) / LEAF_GRID)); i <= i1; i++) {
+      for (let j = Math.max(0, Math.ceil((r.z0 - pad - room.z0) / LEAF_GRID)); j <= j1; j++) {
+        fn(i * nz + j, room.x0 + i * LEAF_GRID, room.z0 + j * LEAF_GRID);
+      }
+    }
+  }
+
+  /** 扉板を開いたときに、各開口の前（中心から 0.6m 以内）から行ける域の番号。前が分かれていればすべて返す */
+  areas(leaf: Leaf, openings: readonly DoorDef[]): Set<number>[] {
+    const { nx, nz } = this;
+    // 0 = 立てない、1 = まだ、2 以上 = 域の番号
+    const label = Int32Array.from(this.free);
+    const box = { x0: Math.min(leaf.x0, leaf.x1), z0: Math.min(leaf.z0, leaf.z1), x1: Math.max(leaf.x0, leaf.x1), z1: Math.max(leaf.z0, leaf.z1) };
+    this.eachNear(box, LEAF_BODY + LEAF_HALF, (k, x, z) => {
+      if (distToLeaf(x, z, leaf) < LEAF_BODY + LEAF_HALF) label[k] = 0;
+    });
+    let next = 2;
+    const stack: number[] = [];
+    const visit = (k: number): void => {
+      if (label[k] !== 1) return;
+      label[k] = next;
+      stack.push(k);
+    };
+    return openings.map((o) => {
+      const set = new Set<number>();
+      this.eachNear({ x0: o.x, z0: o.z, x1: o.x, z1: o.z }, 0.62, (k0, x, z) => {
+        if (label[k0] === 0 || Math.hypot(x - o.x, z - o.z) >= 0.62) return;
+        if (label[k0] === 1) {
+          visit(k0);
+          while (stack.length > 0) {
+            const k = stack.pop()!;
+            const j = k % nz;
+            if (k >= nz) visit(k - nz);
+            if (k < (nx - 1) * nz) visit(k + nz);
+            if (j > 0) visit(k - 1);
+            if (j < nz - 1) visit(k + 1);
+          }
+          next++;
+        }
+        set.add(label[k0]!);
+      });
+      return set;
+    });
+  }
+}
+
+/**
+ * 箱 added を足しても、扉が 1 枚ずつ部屋の内側へ開いた状態（90 度と全開）で、開口の間を半径 0.3m で歩けるか。
+ * もともと歩けなかった組は問わない。before / after は箱を足す前と後の障害物。
+ * openings にはアーチや階段の口（maxAngle = 0）も入れてよい。箱の脇を人が通れるだけ離れた扉板は調べない。
+ */
+export function passesOpenLeaves(room: Rect, before: readonly Rect[], after: readonly Rect[], added: Rect, openings: readonly DoorDef[]): boolean {
+  let was: LeafGrid | null = null;
+  let now: LeafGrid | null = null;
+  for (const d of openings) {
+    if (d.maxAngle <= 0 || d.double) continue;
+    for (const angle of [90, d.maxAngle]) {
+      const leaf = leafInto(room, d, angle);
+      let near = Infinity;
+      for (let i = 0; i <= 8; i++) near = Math.min(near, distPointToRect(leaf.x0 + ((leaf.x1 - leaf.x0) * i) / 8, leaf.z0 + ((leaf.z1 - leaf.z0) * i) / 8, added));
+      if (near > LEAF_BODY * 2 + 0.2) continue;
+      now ??= new LeafGrid(room, after);
+      was ??= new LeafGrid(room, before);
+      const a = was.areas(leaf, openings);
+      const b = now.areas(leaf, openings);
+      const joined = (s: readonly Set<number>[], i: number, j: number): boolean => [...s[i]!].some((l) => s[j]!.has(l));
+      for (let i = 0; i < openings.length; i++) for (let j = 0; j < i; j++) if (joined(a, i, j) && !joined(b, i, j)) return false;
+    }
+  }
+  return true;
+}
