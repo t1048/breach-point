@@ -204,23 +204,23 @@ push は `develop` と `t1048/*` が、計画の承認で許可済み。
 
 `[ ]` 未着手／`[~]` 作業中／`[x]` 完了
 
-- [~] S0 | doc | 独立 | 0: spec.md と test-report.md を新設 | doc
+- [x] S0 | doc | 独立 | 0: spec.md と test-report.md を新設 | doc
 - [x] S1 | plan | 独立 | 0: 設計書 siege-dressing.md（作成と審査） | plan
 - [x] S2 | plan | 独立 | 0: 設計書 guest-staff-zones.md（作成と審査） | plan
 - [x] M1 | impl | 独立 | 1: 4 モチーフの登録（types.ts・Motif.ts・MotifScenes.ts・Materials.ts・i18n.ts・index.ts） | impl
 - [x] 2A-1 | asset | 依存:M1 | 2A: 家具の部品 | asset
 - [x] 2A-2 | game | 依存:2A-1 | 2A: 家具の配置 | game
-- [~] 2A-3 | game | 依存:2A-2 | 2A: 容疑者の位置 | game
+- [x] 2A-3 | game | 依存:2A-2 | 2A: 容疑者の位置 | game
 - [x] 2B-1 | asset | 依存:M1 | 2B: 大学の什器 | asset
 - [x] 2B-2 | game | 依存:2B-1 | 2B: 大学の部屋への配置と出現 | game
-- [ ] 2C-1 | game | 依存:M1 | 2C: 区割りと客船 | game
-- [ ] 2C-2 | game | 依存:2C-1 | 2C: 豪華客船 | game
+- [~] 2C-1 | game | 依存:M1 | 2C: 区割りと客船 | game
+- [~] 2C-2 | game | 依存:2C-1 | 2C: 豪華客船 | game
 - [x] 2C-3 | asset | 依存:2C-2 | 2C: 船の部品と海面 | asset
-- [ ] 2D-1 | game | 依存:M1 | 2D: ホテルの間取り | game
-- [ ] 2D-2 | asset | 依存:2D-1 | 2D: ホテルの内装 | asset
+- [~] 2D-1 | game | 依存:M1 | 2D: ホテルの間取り | game
+- [~] 2D-2 | asset | 依存:2D-1 | 2D: ホテルの内装 | asset
 - [x] FX-1 | fix | 独立 | 直し: 人が家具に重なる | fix
 - [x] FX-2 | fix | 独立 | 直し: SWAT が甲板の扉で止まる | fix
-- [~] FX-3 | fix | 独立 | 直し: 容疑者の位置 | fix
+- [x] FX-3 | fix | 独立 | 直し: 容疑者の位置 | fix
 - [~] FX-4 | fix | 独立 | 直し: 客船・豪華客船・ホテルの統合 | fix
 - [ ] 3-1 | review | 依存:2A-3,2B-2,2C-2,2D-2 | 3: まとまりごとの審査 | review
 - [ ] 3-2 | fix | 依存:3-1 | 3: 審査の直し | fix
