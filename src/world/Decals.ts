@@ -119,7 +119,8 @@ export function addMotifDecals(
       if (addWallDecal(buckets, room, map, motif, rng, matOfWall)) placed++;
     }
   }
-  addFacadeSign(buckets, map, motif, matOfWall);
+  // ホテルは玄関の庇に光る看板を出すので、外壁の貼り札は付けない
+  if (map.motif !== 'hotel') addFacadeSign(buckets, map, motif, matOfWall);
 
   for (const [mat, bucket] of buckets) {
     let geo: GFX.BufferGeometry | null;
@@ -138,14 +139,18 @@ export function addMotifDecals(
   }
 }
 
-function pickFloorKind(motif: MotifDef, rng: Rng): DecalKind | undefined {
-  const pool = motif.decals.filter((k) => FLOOR_KINDS.has(k));
+/** 黄黒の警告の帯・シール。客用の部屋には出さない */
+const WARNING_KINDS: ReadonlySet<DecalKind> = new Set(['hazard', 'stripe']);
+const allowedIn = (room: RoomDef, kind: DecalKind): boolean => room.zone !== 'guest' || !WARNING_KINDS.has(kind);
+
+function pickFloorKind(motif: MotifDef, room: RoomDef, rng: Rng): DecalKind | undefined {
+  const pool = motif.decals.filter((k) => FLOOR_KINDS.has(k) && allowedIn(room, k));
   if (pool.length === 0) return undefined;
   return rng.pick(pool) ?? pool[0];
 }
 
-function pickWallKind(motif: MotifDef, rng: Rng): DecalKind | undefined {
-  const pool = motif.decals.filter((k) => WALL_KINDS.has(k));
+function pickWallKind(motif: MotifDef, room: RoomDef, rng: Rng): DecalKind | undefined {
+  const pool = motif.decals.filter((k) => WALL_KINDS.has(k) && allowedIn(room, k));
   if (pool.length === 0) return undefined;
   return rng.pick(pool) ?? pool[0];
 }
@@ -158,7 +163,7 @@ function addFloorDecal(
   rng: Rng,
   matOf: (kind: DecalKind) => GFX.Material,
 ): boolean {
-  const kind = pickFloorKind(motif, rng);
+  const kind = pickFloorKind(motif, room, rng);
   if (!kind) return false;
   const w = 0.4 + rng.next() * 0.5;
   const d = kind === 'stripe' || kind === 'hazard' ? 0.25 + rng.next() * 0.45 : 0.25 + rng.next() * 0.45;
@@ -269,9 +274,11 @@ function addWallDecal(
   rng: Rng,
   matOf: (kind: DecalKind) => GFX.Material,
 ): boolean {
-  const kind = pickWallKind(motif, rng);
-  if (!kind) return false;
-  const wide = kind === 'stripe' || kind === 'hazard' || kind === 'sign' || kind === 'poster';
+  const picked = pickWallKind(motif, room, rng);
+  if (!picked) return false;
+  // 客用のポスター・看板は従業員エリアに出さず、注意書きの札にする
+  const kind: DecalKind = room.zone === 'staff' && (picked === 'poster' || picked === 'sign') ? 'notice' : picked;
+  const wide = kind === 'stripe' || kind === 'hazard' || kind === 'sign' || kind === 'poster' || kind === 'notice';
   const w = wide ? 0.7 + rng.next() * 0.4 : 0.55 + rng.next() * 0.35;
   const h = kind === 'stripe' || kind === 'hazard' ? 0.22 : 0.7 + rng.next() * 0.35;
 

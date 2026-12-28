@@ -35,14 +35,14 @@ const STAGE_EN: Record<string, { name: string; size: string; tagline: string; de
   random_house: {
     name: 'Standard',
     size: 'Medium',
-    tagline: 'Mansions, downtown blocks, offices, banks, museums, universities, supermarkets · up to 3F',
-    description: 'A mid-size building with courtyards — a mansion, a brick downtown building on a police-cordoned street, office, bank branch, hospital, diner, data center, motel, art museum, research lab, university lecture hall, clubhouse or warehouse — or a single-story supermarket (shelf aisles, checkout lanes, rear loading dock). Multiple breach points and linked floors.',
+    tagline: 'Mansions, downtown blocks, offices, banks, museums, universities, supermarkets, ferries · up to 3F',
+    description: 'A mid-size building with courtyards — a mansion, a brick downtown building on a police-cordoned street, office, bank branch, hospital, diner, data center, motel, art museum, research lab, university lecture hall, clubhouse or warehouse — a single-story supermarket (shelf aisles, checkout lanes, rear loading dock), or a passenger ferry at the pier (guest and crew zones on 2-3 decks, two gangways). Multiple breach points and linked floors.',
   },
   random_embassy: {
     name: 'Large',
     size: 'Large',
-    tagline: 'Embassies, downtown blocks, bank HQs, museums, labs, universities, presidential jet, cargo ship and more',
-    description: 'A large facility — embassy, brick downtown building, bank headquarters, hospital, office tower, data center, art museum, research lab, university lecture building or warehouse compound — a hijacked presidential jumbo jet parked on the apron (up to 3 decks, airstair breach), or a cargo ship moored at the pier (3 decks, gangway breach, pincer entry from both side decks).',
+    tagline: 'Embassies, downtown blocks, bank HQs, museums, labs, universities, presidential jet, cargo ship, cruise liner, hotel and more',
+    description: 'A large facility — embassy, brick downtown building, bank headquarters, hospital, office tower, data center, art museum, research lab, university lecture building or warehouse compound — a hijacked presidential jumbo jet parked on the apron (up to 3 decks, airstair breach), a cargo ship moored at the pier (3 decks, gangway breach, pincer entry from both side decks), a luxury cruise liner (3 decks around a two-story atrium, theater, casino), or a city hotel split into guest floors and a back of house with kitchen and linen rooms (3 floors, front entrance and loading dock).',
   },
 };
 
@@ -759,7 +759,8 @@ const ROOM_NAME_EN: Record<string, string> = {
   '食堂': 'Dining Hall',
   '厨房': 'Kitchen',
   '図書室': 'Library',
-  '客室': 'Guest Suite',
+  '客室': 'Guest Room',
+  '屋上': 'Rooftop',
   // Presidential Jet (Air Force One)
   '大統領私室': 'Presidential Stateroom',
   '大統領執務室': 'Presidential Office',
@@ -819,6 +820,17 @@ const ROOM_NAME_EN: Record<string, string> = {
   '船員室': 'Crew Quarters',
   '売店': 'Ship Shop',
   '客席ラウンジ': 'Passenger Lounge',
+  '乗船ロビー': 'Boarding Lobby',
+  '船内売店': 'Ship Shop',
+  '客船船室': 'Passenger Cabin',
+  'VIP船室': 'VIP Cabin',
+  '展望ラウンジ': 'Observation Lounge',
+  '通信・海図室': 'Chart & Radio Room',
+  '前部甲板': 'Fore Deck',
+  '客用廊下': 'Guest Corridor',
+  '客用階段': 'Guest Stairs',
+  '従業員前室': 'Crew Vestibule',
+  '従業員乗降口': 'Crew Boarding Deck',
   // Cruise Liner
   '発電機室': 'Generator Room',
   '洗濯室': 'Laundry Room',
@@ -830,12 +842,22 @@ const ROOM_NAME_EN: Record<string, string> = {
   'プロムナード甲板': 'Promenade Deck',
   '吹き抜けの大広間': 'Grand Atrium',
   '劇場ラウンジ': 'Theater Lounge',
+  '大広間ホワイエ': 'Atrium Foyer',
+  '大広間回廊': 'Atrium Gallery',
+  'ブティック': 'Boutique',
+  'VIPバー': 'VIP Bar',
+  'スイート客室': 'Luxury Suite',
   '大階段': 'Grand Staircase',
   // Hotel
   'スイートルーム': 'Suite Room',
   'バー': 'Bar',
   '搬入口': 'Service Entrance',
   '宴会場': 'Banquet Hall',
+  'メインロビー': 'Main Lobby',
+  'バーラウンジ': 'Bar Lounge',
+  '主階段室': 'Main Stairwell',
+  '従業員階段室': 'Staff Stairwell',
+  '裏手搬入ヤード': 'Rear Loading Yard',
 };
 
 export function tRoomName(name: string): string {

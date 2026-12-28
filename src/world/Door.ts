@@ -4,7 +4,9 @@ import { disposeObject } from '../core/dispose';
 import { t as tr } from '../core/i18n';
 import { invalidateColliderIndex, rayHitAABB, raycastColliders } from './ColliderIndex';
 import { batchStaticMeshes } from './StaticBatcher';
-import type { DoorConfig, DoorDef, MapData } from '../core/types';
+import type { DoorConfig, DoorDef, MapData, MotifId } from '../core/types';
+import { SHIP_MOTIF_IDS } from '../core/types';
+import { motifById } from './Motif';
 import type { InputManager } from '../core/InputManager';
 import type { PlayerController } from '../player/PlayerController';
 import type { Interaction } from '../player/Interaction';
@@ -78,6 +80,72 @@ interface DoorMaterials {
 interface SharedDoorResources {
   materials: DoorMaterials;
   leafMaterialPool: Map<string, GFX.Material>;
+  restrictedPlate?: GFX.MeshStandardMaterial;
+  restrictedSign?: 'CREW ONLY' | 'STAFF ONLY';
+}
+
+function resolveRestrictedSign(motif: MotifId | undefined): 'CREW ONLY' | 'STAFF ONLY' {
+  if (motif === undefined) return 'STAFF ONLY';
+  const def = motifById(motif);
+  if (def.restrictedSign) return def.restrictedSign;
+  return SHIP_MOTIF_IDS.has(motif) ? 'CREW ONLY' : 'STAFF ONLY';
+}
+
+function createRestrictedSignMaterial(
+  text: 'CREW ONLY' | 'STAFF ONLY',
+  markShared = false,
+): GFX.MeshStandardMaterial {
+  let map: GFX.CanvasTexture | undefined;
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 96;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      // 黄黒の警告枠＋白地に濃色の警告文字
+      ctx.fillStyle = '#e5b82e';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#181a1d';
+      for (let x = -canvas.height; x < canvas.width + canvas.height; x += 24) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x + 12, 0);
+        ctx.lineTo(x + 12 - canvas.height, canvas.height);
+        ctx.lineTo(x - canvas.height, canvas.height);
+        ctx.closePath();
+        ctx.fill();
+      }
+      const pad = 10;
+      ctx.fillStyle = '#f5f4f0';
+      ctx.fillRect(pad, pad, canvas.width - pad * 2, canvas.height - pad * 2);
+      ctx.strokeStyle = '#181a1d';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(pad + 1.5, pad + 1.5, canvas.width - (pad + 1.5) * 2, canvas.height - (pad + 1.5) * 2);
+      ctx.fillStyle = '#b42318';
+      ctx.fillRect(pad + 3, pad + 3, canvas.width - (pad + 3) * 2, 18);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('AUTHORIZED PERSONNEL', canvas.width / 2, pad + 12);
+      ctx.fillStyle = '#181a1d';
+      ctx.font = 'bold 29px sans-serif';
+      ctx.fillText(text, canvas.width / 2, pad + 51);
+      map = new GFX.CanvasTexture(canvas);
+      map.colorSpace = GFX.SRGBColorSpace;
+      map.wrapS = GFX.ClampToEdgeWrapping;
+      map.wrapT = GFX.ClampToEdgeWrapping;
+      map.userData.shared = markShared;
+    }
+  }
+  const mat = new GFX.MeshStandardMaterial({
+    color: map ? 0xffffff : 0xe5b82e,
+    roughness: 0.48,
+    metalness: 0.12,
+    ...(map ? { map } : {}),
+  });
+  if (markShared) mat.userData.shared = true;
+  return mat;
 }
 
 function createDoorMaterials(textures?: TextureLibrary, markShared = false): DoorMaterials {
@@ -154,6 +222,7 @@ export class Door {
   readonly maxAngle: number;
   readonly peekAngle: number;
   readonly double: boolean;
+  readonly restricted: boolean;
   locked: boolean;
   /** 補強施錠（閂・ウェッジ）が施されているか。蹴破り回数 +2・キーピック時間 ×1.8・C2 優先対象。 */
   reinforced = false;
@@ -188,6 +257,8 @@ export class Door {
   private readonly pivot = new GFX.Group();
   private readonly rightPivot: GFX.Group | null;
   private readonly reinforceMat: GFX.Material;
+  private readonly restrictedPlateMat: GFX.MeshStandardMaterial | null;
+  private readonly ownsRestrictedPlateMat: boolean;
   private reinforceBuilt = false;
   private reinforceGroup: GFX.Group | null = null;
   private reinforceRightGroup: GFX.Group | null = null;
@@ -205,6 +276,7 @@ export class Door {
     this.locked = def.locked;
     this.width = def.width ?? DEFAULT_WIDTH;
     this.double = def.double === true;
+    this.restricted = def.restricted === true;
     this.maxAngle = def.maxAngle;
     this.peekAngle = Math.min(cfg.peekAngle, def.maxAngle);
     this.sillY = def.y ?? 0;
@@ -244,6 +316,18 @@ export class Door {
     }
     const mats = shared?.materials ?? createDoorMaterials(this.textures, false);
     this.reinforceMat = mats.hinge;
+    if (this.restricted) {
+      if (shared?.restrictedPlate) {
+        this.restrictedPlateMat = shared.restrictedPlate;
+        this.ownsRestrictedPlateMat = false;
+      } else {
+        this.restrictedPlateMat = createRestrictedSignMaterial(shared?.restrictedSign ?? 'STAFF ONLY', false);
+        this.ownsRestrictedPlateMat = true;
+      }
+    } else {
+      this.restrictedPlateMat = null;
+      this.ownsRestrictedPlateMat = false;
+    }
     this.buildMesh(mats);
     // 扉板の部材（木部・金物）はピボットごとに高々 2 ドロー（木 1 + 金属 1）へ統合し、全ドアでマテリアルを共有する
     batchStaticMeshes(this.pivot, 0, shared?.leafMaterialPool);
@@ -533,6 +617,21 @@ export class Door {
     // 7. 両開きドアの中央合わせ目当て縁（アストラガル）
     if (includeAstragal) {
       addBox(0.024, leafH, th + 0.008, dirSign * (leafW + 0.002), leafCy, 0, mats.frame, 'door-astragal');
+    }
+
+    // 8. 立入禁止プレート（扉板の両面に貼り、ピボットと一緒に回転する）
+    if (this.restricted && this.restrictedPlateMat) {
+      const plateW = Math.min(0.42, Math.max(0.18, panelW * 0.72));
+      const plateH = plateW * (0.14 / 0.42);
+      const plateY = Math.min(floorGap + leafH - topRailH - plateH / 2 - 0.04, Math.max(handleY + 0.28, 1.48));
+      const plateGeo = new GFX.PlaneGeometry(plateW, plateH);
+      for (const side of [-1, 1]) {
+        const plate = new GFX.Mesh(plateGeo, this.restrictedPlateMat);
+        plate.position.set(panelCx, plateY, side * (th / 2 + 0.004));
+        if (side < 0) plate.rotation.y = Math.PI;
+        plate.name = 'door-restricted-sign';
+        targetPivot.add(plate);
+      }
     }
   }
 
@@ -872,6 +971,10 @@ export class Door {
     if (this.disposed) return;
     this.disposed = true;
     disposeObject(this.root);
+    if (this.ownsRestrictedPlateMat && this.restrictedPlateMat) {
+      this.restrictedPlateMat.map?.dispose();
+      this.restrictedPlateMat.dispose();
+    }
   }
 }
 
@@ -892,6 +995,7 @@ export class DoorSystem {
   private readonly eye = new GFX.Vector3();
   private readonly dir = new GFX.Vector3();
   private readonly sharedMaterials: DoorMaterials;
+  private readonly sharedRestrictedPlate: GFX.MeshStandardMaterial | null;
   private readonly leafMaterialPool = new Map<string, GFX.Material>();
   private kickCooldown = 0;
   private pendingKick: { door: Door; timer: number } | null = null;
@@ -913,9 +1017,15 @@ export class DoorSystem {
   ) {
     this.root.name = 'doors';
     this.sharedMaterials = createDoorMaterials(this.textures, true);
+    const restrictedSign = resolveRestrictedSign(map.motif);
+    this.sharedRestrictedPlate = map.doors.some((d) => d.restricted)
+      ? createRestrictedSignMaterial(restrictedSign, true)
+      : null;
     const shared: SharedDoorResources = {
       materials: this.sharedMaterials,
       leafMaterialPool: this.leafMaterialPool,
+      restrictedSign,
+      ...(this.sharedRestrictedPlate ? { restrictedPlate: this.sharedRestrictedPlate } : {}),
     };
     const clearance = map.storyHeight ?? map.ceilingHeight;
     for (const def of map.doors) {
@@ -1064,6 +1174,10 @@ export class DoorSystem {
     this.doors.length = 0;
     disposeObject(this.root);
     for (const m of Object.values(this.sharedMaterials) as GFX.Material[]) m.dispose();
+    if (this.sharedRestrictedPlate) {
+      this.sharedRestrictedPlate.map?.dispose();
+      this.sharedRestrictedPlate.dispose();
+    }
     for (const m of this.leafMaterialPool.values()) m.dispose();
     this.leafMaterialPool.clear();
   }

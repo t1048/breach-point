@@ -54,7 +54,13 @@ export type DecalKind =
   | 'medcross'
   | 'vault'
   | 'sign'
-  | 'stripe';
+  | 'stripe'
+  /** 従業員エリアに貼る注意書き（客用の poster / sign の代わり） */
+  | 'notice'
+  /** ホテル正面の光る看板 */
+  | 'hotel_sign'
+  /** 従業員エリアの壁の下に貼る黄と黒の帯（横に繰り返す） */
+  | 'wall_stripe';
 
 export type RoomRole = 'wet' | 'service' | 'circ' | 'private' | 'work' | 'outdoor' | 'approach' | 'secure' | 'social' | 'stair';
 
@@ -70,6 +76,10 @@ export interface MotifAtmosphere {
   sunIntensity: number;
   roomLights: readonly number[];
   roomIntensity: number;
+  /** zone === 'staff' の部屋の点光源・拡散板の色（省略時は roomLights） */
+  staffLights?: readonly number[];
+  /** zone === 'staff' の部屋の照明強度（省略時は roomIntensity * 0.7） */
+  staffIntensity?: number;
   exposure: number;
 }
 
@@ -95,6 +105,18 @@ export interface MotifDef {
   /** 地下階（floorY < 0）の内壁材と天井材。未指定は打放しコンクリート。 */
   basementWallTex?: TextureName;
   basementCeilingTex?: TextureName;
+  /** zone === 'guest' の部屋に面する内壁材（省略時は interiorTex） */
+  guestWallTex?: TextureName;
+  /** zone === 'staff' の部屋に面する内壁材（省略時は interiorTex） */
+  staffWallTex?: TextureName;
+  /** zone === 'staff' の部屋の天井材・直上スラブ下面材（省略時は ceilingTex） */
+  staffCeilingTex?: TextureName;
+  /** 立入禁止扉のプレート文言（省略時は 'STAFF ONLY'） */
+  restrictedSign?: 'CREW ONLY' | 'STAFF ONLY';
+  /** 家具の見た目の差し替え（当たりと生成はそのまま） */
+  propStyle?: Readonly<Record<string, string>>;
+  /** ソファの張り地の色。指定すると木目に見えない織り地で描く */
+  upholstery?: number;
   props: { vehicle: TextureName; tall: TextureName; low: TextureName; counter: TextureName; misc: TextureName };
   roomNames: Record<RoomRole, string | readonly [string, ...string[]]>;
   decals: readonly DecalKind[];
@@ -1743,8 +1765,10 @@ export const MOTIFS: readonly MotifDef[] = [
       hemiIntensity: 0.54,
       sunColor: 0xd8e6f6,
       sunIntensity: 1.35,
-      roomLights: [0xfff0d8, 0xe8f2fa, 0xfff0d8, 0xe4eef8],
-      roomIntensity: 9.8,
+      roomLights: [0xffd49e, 0xffe2b8],
+      roomIntensity: 10.5,
+      staffLights: [0xd4e6f2, 0xc8dce8],
+      staffIntensity: 6.8,
       exposure: 1.04,
     },
     palette: {
@@ -1754,8 +1778,9 @@ export const MOTIFS: readonly MotifDef[] = [
       grout: 0x8ea2b8,
       tileA: 0xdce4ec,
       tileB: 0xb4c4d4,
-      carpetA: 0x2a4e7c,
-      carpetB: 0x1d385c,
+      // 絨毯の粗さは地の明るさから作られ、濃い色を地に塗ると濡れたように光る。地は明るくし、色は tint で付ける
+      carpetA: 0xf2f4f8,
+      carpetB: 0xb8c4d4,
       woodA: 0x9c744c,
       woodB: 0x6e4f32,
       metalA: 0xe6ecf2,
@@ -1774,17 +1799,22 @@ export const MOTIFS: readonly MotifDef[] = [
       doorA: 0xd0dae4,
       doorB: 0xa6b8ca,
       frame: 0x3b5878,
-      wallStyle: 'plaster',
+      wallStyle: 'wood',
       ceilingStyle: 'acoustic',
       signText: 'FERRY',
     },
-    tint: { wood: 0x9c744c, metal: 0xe4eaf0, fabric: 0x345c8a },
+    tint: { wood: 0x9c744c, metal: 0xe4eaf0, fabric: 0x345c8a, carpet: 0x2a4e7c },
     interiorTex: 'panel',
     exteriorTex: 'metal',
     ceilingTex: 'ceiling',
     roofTex: 'metal',
     groundTex: 'concrete',
     stairTex: 'metal',
+    guestWallTex: 'panel',
+    staffWallTex: 'metal',
+    staffCeilingTex: 'metal',
+    restrictedSign: 'CREW ONLY',
+    upholstery: 0x4a6c94,
     floorTex: {
       wet: 'tile',
       service: 'metal',
@@ -1833,19 +1863,22 @@ export const MOTIFS: readonly MotifDef[] = [
       hemiIntensity: 0.5,
       sunColor: 0xffe0b2,
       sunIntensity: 1.25,
-      roomLights: [0xffdfa8, 0xffeed0, 0xffdfa8, 0xf2e4cc],
-      roomIntensity: 10.4,
+      roomLights: [0xffcf90, 0xffe0b0],
+      roomIntensity: 10.8,
+      staffLights: [0xd0e2ee, 0xc4d8e6],
+      staffIntensity: 6.6,
       exposure: 1.05,
     },
     palette: {
       id: 'cruise_liner',
-      wall: 0xeae4d8,
+      wall: 0xf6f5f1,
       wallAlt: 0xd4c8b4,
       grout: 0xa89b84,
       tileA: 0xeee8dc,
       tileB: 0xd2c8b4,
-      carpetA: 0x7c1d28,
-      carpetB: 0x52121a,
+      // 絨毯の粗さは地の明るさから作られ、濃い色を地に塗ると濡れたように光る。地は明るくし、色は tint で付ける
+      carpetA: 0xf8f4f2,
+      carpetB: 0xd0b8b0,
       woodA: 0x8e5d38,
       woodB: 0x5c3a22,
       metalA: 0xe8e4dc,
@@ -1864,17 +1897,23 @@ export const MOTIFS: readonly MotifDef[] = [
       doorA: 0x7c4f30,
       doorB: 0x583620,
       frame: 0x9c7c3e,
-      wallStyle: 'stone',
+      wallStyle: 'wood',
       ceilingStyle: 'coffer',
       signText: 'GRAND LINER',
     },
-    tint: { wood: 0x8e5d38, metal: 0xd8c494, fabric: 0x84222e },
+    // 鋼板は従業員区画にも使うので色を付けない。金は扉枠・格天井・什器の金具で出す
+    tint: { wood: 0x8e5d38, metal: 0xe6e8ea, fabric: 0x84222e, carpet: 0x8a1c28 },
     interiorTex: 'marble',
-    exteriorTex: 'metal',
+    exteriorTex: 'plaster',
     ceilingTex: 'ceiling',
     roofTex: 'metal',
     groundTex: 'concrete',
     stairTex: 'marble',
+    guestWallTex: 'marble',
+    staffWallTex: 'metal',
+    staffCeilingTex: 'metal',
+    restrictedSign: 'CREW ONLY',
+    upholstery: 0xb89a62,
     floorTex: {
       wet: 'marble',
       service: 'metal',
@@ -1923,8 +1962,10 @@ export const MOTIFS: readonly MotifDef[] = [
       hemiIntensity: 0.52,
       sunColor: 0xffd6a4,
       sunIntensity: 1.35,
-      roomLights: [0xffd8a4, 0xffe8c6, 0xffd8a4, 0xf4e8d8],
-      roomIntensity: 10.0,
+      roomLights: [0xffd69e, 0xffe4bc],
+      roomIntensity: 10.5,
+      staffLights: [0xdce8f0, 0xcfdde8],
+      staffIntensity: 8.6,
       exposure: 1.04,
     },
     palette: {
@@ -1934,8 +1975,9 @@ export const MOTIFS: readonly MotifDef[] = [
       grout: 0x988a76,
       tileA: 0xe2dacb,
       tileB: 0xc4b8a4,
-      carpetA: 0x6c322c,
-      carpetB: 0x4c221e,
+      // 絨毯の粗さは地の明るさから作られ、濃い色を地に塗ると濡れたように光る。地は明るくし、色は tint で付ける
+      carpetA: 0xf8f4f2,
+      carpetB: 0xd0b8b0,
       woodA: 0x9c6a3e,
       woodB: 0x6b4528,
       metalA: 0xd0c2a4,
@@ -1950,7 +1992,7 @@ export const MOTIFS: readonly MotifDef[] = [
       linenA: 0xf2ece0,
       linenB: 0xd4cab8,
       accent: 0xc89644,
-      concrete: 0x767470,
+      concrete: 0x9a9ea2,
       doorA: 0x8c5c34,
       doorB: 0x664024,
       frame: 0x4a2e1a,
@@ -1958,13 +2000,19 @@ export const MOTIFS: readonly MotifDef[] = [
       ceilingStyle: 'coffer',
       signText: 'HOTEL',
     },
-    tint: { wood: 0x9c6a3e, metal: 0xc8ba9c, fabric: 0x7a3a32 },
+    tint: { wood: 0x9c6a3e, metal: 0xc8ba9c, fabric: 0x7a3a32, carpet: 0x742c28 },
     interiorTex: 'panel',
     exteriorTex: 'brick',
     ceilingTex: 'ceiling',
     roofTex: 'concrete',
     groundTex: 'concrete',
     stairTex: 'carpet',
+    guestWallTex: 'panel',
+    staffWallTex: 'concrete',
+    staffCeilingTex: 'plaster',
+    restrictedSign: 'STAFF ONLY',
+    propStyle: { banquet_table: 'banquet_set' },
+    upholstery: 0xa85a3c,
     floorTex: {
       wet: 'tile',
       service: 'concrete',

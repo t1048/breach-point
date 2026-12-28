@@ -11,8 +11,10 @@ import type {
   StagingVehicleKind,
   StairDef,
 } from '../core/types';
+import { SHIP_MOTIF_IDS } from '../core/types';
 import { Rng } from './generator/Rng';
 import { subtractRects, type Rect } from './generator/Layout';
+import { frontSideOf } from './frontSide';
 
 /**
  * SWAT の待機エリアと突入口（玄関・裏口・ヘリで屋上）。
@@ -47,8 +49,10 @@ const PARAPET_H = 1.05;
 const PARAPET_T = 0.22;
 const RAIL_T = 0.08;
 /** 屋上へ上がる階段（急勾配の点検用階段） */
-const ROOF_STAIR = { targetRise: 0.205, run: 0.245, width: 1.1, landing: 0.9, wallInset: 0.2, exitDepth: 1.0, sideClear: 1.7 };
-const NO_ROOF_MOTIFS = new Set(['air_force_one', 'cargo_ship', 'ferry', 'cruise_liner']);
+const ROOF_STAIR = { targetRise: 0.205, run: 0.245, width: 1.1, landing: 0.9, wallInset: 0.2, exitDepth: 1.0, sideClear: 1.7, escape: 0.7 };
+const NO_ROOF_MOTIFS = new Set<string>(['air_force_one', ...SHIP_MOTIF_IDS]);
+const QUAY_APRON_RAIL_MOTIFS = new Set<string>(['ferry', 'cruise_liner']);
+const QUAY_RAIL_T = 0.12;
 const MIN_ROOF_AREA = 30;
 
 interface Side {
@@ -150,19 +154,6 @@ function alongOf(side: Side, x: number, z: number): number {
 
 function sideKey(s: Side): string {
   return `${s.nx},${s.nz}`;
-}
-
-function nearestSide(sides: readonly Side[], x: number, z: number): Side {
-  let best = sides[0]!;
-  let bestD = Infinity;
-  for (const s of sides) {
-    const d = s.half - (x * s.nx + z * s.nz);
-    if (d < bestD) {
-      bestD = d;
-      best = s;
-    }
-  }
-  return best;
 }
 
 /** 線分 (x0,z0)-(x1,z1) が箱（腰より上の高さ帯）を横切るか */
@@ -515,6 +506,10 @@ interface StairPick {
   exit: { x: number; z: number };
   removeCovers: Set<number>;
   score: number;
+  /** 下端の踊り場、階段と踊り場を合わせた範囲、置いた部屋 */
+  land: Rect;
+  both: Rect;
+  room: Rect;
 }
 
 /** 屋上階段のためにできるだけ消さない什器（大学の講義室・図書室） */
@@ -614,14 +609,56 @@ function pickRoofStair(map: MapData, tops: readonly RoomDef[], topRects: readonl
             run,
           };
           if (Math.abs(floorY) > 1e-6) stair.y = r3(floorY);
-          picks.push({ stair, hole: foot, exit: exitPt, removeCovers, score: removeCovers.size * 3 + rng.next() + fixtureCost(removeCovers) });
+          picks.push({ stair, hole: foot, exit: exitPt, land, both, room: rc, removeCovers, score: removeCovers.size * 3 + rng.next() + fixtureCost(removeCovers) });
         }
       }
     }
   }
-  if (picks.length === 0) return null;
   picks.sort((a, b) => a.score - b.score);
-  return picks[0]!;
+  // 下端が家具に囲まれて部屋から出られない置き方は、周りの家具をどけるか次の候補にする。
+  // 出られる置き方には手を付けないので、他のマップの結果は変わらない
+  for (const pick of picks) {
+    if (leavesRoom(map, pick, floorY)) return pick;
+    const removeCovers = new Set(pick.removeCovers);
+    for (const c of covers) if (map.covers[c.i]!.prop !== 'rail' && overlaps(c.rc, pick.both, ROOF_STAIR.escape)) removeCovers.add(c.i);
+    const widened = { ...pick, removeCovers };
+    if (leavesRoom(map, widened, floorY)) return widened;
+  }
+  return null;
+}
+
+/** 屋上階段を下りた所から、半径 0.3m の体で部屋の外へ歩いて出られるか */
+function leavesRoom(map: MapData, pick: StairPick, floorY: number): boolean {
+  const radius = 0.3;
+  const step = 0.1;
+  const room = pick.room;
+  const solid: Rect[] = [...map.walls, ...map.covers.filter((_, i) => !pick.removeCovers.has(i))]
+    // 床に立つ高さ 0.3m 超の箱だけが妨げになる
+    .filter((b) => (b.y ?? 0) < floorY + 1.5 && (b.y ?? 0) + b.height > floorY + 0.3)
+    .map(boxRect);
+  // 屋上階段の胴体と、下の階から上がってくる階段の穴には入れない
+  solid.push(pick.hole);
+  for (const s of map.stairs) {
+    if (Math.abs((s.y ?? 0) + s.steps * s.rise - floorY) < 0.3) solid.push(boxRect({ x: s.x, z: s.z, width: s.width, depth: s.steps * s.run, height: 1, yaw: s.yaw }));
+  }
+  const free = (x: number, z: number): boolean => !solid.some((r) => distToRect(r, x, z) < radius - 1e-6);
+  const start = { x: (pick.land.x0 + pick.land.x1) / 2, z: (pick.land.z0 + pick.land.z1) / 2 };
+  const seen = new Set<string>(['0,0']);
+  const queue: [number, number][] = [[0, 0]];
+  for (let head = 0; head < queue.length; head++) {
+    const [i, j] = queue[head]!;
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const key = `${i + di},${j + dj}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const x = start.x + (i + di) * step;
+      const z = start.z + (j + dj) * step;
+      if (!free(x, z)) continue;
+      if (!inRect(room, x, z, -0.3)) return true;
+      queue.push([i + di, j + dj]);
+    }
+  }
+  return false;
 }
 
 /** 屋上階を足す。最上階の天井の上に屋上の床・縁の手すり・最上階から上がる階段を置く。置けなければ null */
@@ -791,6 +828,31 @@ function terraceEntry(map: MapData): EntryPointDef | null {
 
 // ---------------------------------------------------------------- 公開 API
 
+/** 客船・豪華客船のみ: 岸壁（pier）の海側の縁の延長線上にある左右エプロン幅へ高さ 1.05m の手すりの当たりを足す。 */
+function addQuayApronRailings(map: MapData, origSides: readonly Side[], apron: number, sp: PlayerSpawn): MapData {
+  if (!map.motif || !QUAY_APRON_RAIL_MOTIFS.has(map.motif)) return map;
+  const pier = map.rooms.find((r) => r.id === 'pier');
+  if (!pier || apron <= 0.05) return map;
+  const frontSide = frontSideOf(map, origSides, sp);
+  const span = frontSide.span;
+  const halfT = QUAY_RAIL_T / 2;
+  const walls = [...map.walls];
+  if (frontSide.nz !== 0) {
+    // 岸壁の海側の縁: z = quayEdge（X 方向に延びる）
+    const quayEdge = frontSide.nz > 0 ? pier.z - pier.depth / 2 : pier.z + pier.depth / 2;
+    const leftRect: Rect = { x0: -span - apron, x1: -span, z0: quayEdge - halfT, z1: quayEdge + halfT };
+    const rightRect: Rect = { x0: span, x1: span + apron, z0: quayEdge - halfT, z1: quayEdge + halfT };
+    walls.push(boxOfRect(leftRect, 0, PARAPET_H, 'metal'), boxOfRect(rightRect, 0, PARAPET_H, 'metal'));
+  } else {
+    // 岸壁の海側の縁: x = quayEdge（Z 方向に延びる）
+    const quayEdge = frontSide.nx > 0 ? pier.x - pier.width / 2 : pier.x + pier.width / 2;
+    const lowRect: Rect = { x0: quayEdge - halfT, x1: quayEdge + halfT, z0: -span - apron, z1: -span };
+    const highRect: Rect = { x0: quayEdge - halfT, x1: quayEdge + halfT, z0: span, z1: span + apron };
+    walls.push(boxOfRect(lowRect, 0, PARAPET_H, 'metal'), boxOfRect(highRect, 0, PARAPET_H, 'metal'));
+  }
+  return { ...map, walls };
+}
+
 /**
  * 生成済みマップに待機エリア・車両・突入口を足す（既定の突入口 = メイン玄関を適用済みで返す）。
  * 同じマップ・同じシードなら同じ結果になる。
@@ -813,9 +875,10 @@ export function applyEntryStaging(map: MapData, cfg: SiegeEntryConfig): MapData 
   const doors = exteriorGroundDoors(m, sides);
   const apron = cfg.apronDepth;
   m = expandLot(m, apron);
+  m = addQuayApronRailings(m, sides, apron, map.playerSpawn);
 
   const sp = map.playerSpawn;
-  const frontSide = nearestSide(sides, sp.x, sp.z);
+  const frontSide = frontSideOf(map, sides, sp);
   const frontDoors = doors.filter((d) => d.side === frontSide).sort((a, b) => Math.hypot(a.door.x - sp.x, a.door.z - sp.z) - Math.hypot(b.door.x - sp.x, b.door.z - sp.z));
   const frontDoor = frontDoors[0] ?? null;
   const vehicles: StagingVehicleDef[] = [];
