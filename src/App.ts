@@ -1367,7 +1367,8 @@ export class App {
         end,
         startHour: this.siegeCfg.startHour,
         lowQuality: getSettings().graphicsQuality === 'low',
-        night: isNightRaid(this.map),
+        // 空が暗い施設は、昼の設定でも照明の光の筋を見せる
+        night: isNightRaid(this.map) || this.baseFogColor.r + this.baseFogColor.g + this.baseFogColor.b < 0.12,
         shields: this.squad?.allies.map((a) => a.shielded) ?? [],
         uniform: SWAT_UNIFORM_COLOR,
       });
@@ -1426,6 +1427,9 @@ export class App {
     this.player.setBaseFov(getSettings().fov);
     this.world.lights.snap(this.camera.position);
     this.world.markSunShadowDirty();
+    // 操作に移る最初の 1 コマは更新より先に描かれるので、手元の銃を構えの位置に置いておく
+    this.viewModel.setStyle(this.weapons.weapon.id, this.weapons.weapon.stance);
+    this.viewModel.update(1 / 60, false);
   }
 
   private startMission(): void {

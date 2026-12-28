@@ -1770,8 +1770,8 @@ export class AudioEngine {
     src.stop(now + dur + 0.02);
   }
 
-  /** 降り立つ靴の音（突入の演出用）。level を下げると歩く靴音になる */
-  public playBootLanding(pos: Vec3, level = 1): void {
+  /** 降り立つ靴の音（突入の演出用）。level を下げると歩く靴音、metal で金属の甲板の音になる */
+  public playBootLanding(pos: Vec3, level = 1, metal = false): void {
     if (!isFiniteVec3(pos)) return;
     const ready = this.getReadyContext();
     if (!ready) return;
@@ -1780,8 +1780,8 @@ export class AudioEngine {
     const panner = this.createPanner(ctx, pos, 20);
     const thump = ctx.createOscillator();
     thump.type = 'sine';
-    thump.frequency.setValueAtTime(92, now);
-    thump.frequency.exponentialRampToValueAtTime(32, now + 0.14);
+    thump.frequency.setValueAtTime(metal ? 165 : 92, now);
+    thump.frequency.exponentialRampToValueAtTime(metal ? 70 : 32, now + 0.14);
     const thumpGain = ctx.createGain();
     thumpGain.gain.setValueAtTime(EPSILON, now);
     thumpGain.gain.linearRampToValueAtTime(0.42 * level, now + 0.006);
@@ -1791,8 +1791,8 @@ export class AudioEngine {
     const scuff = this.createNoiseSource(ctx, noiseBuffer);
     const band = ctx.createBiquadFilter();
     band.type = 'bandpass';
-    band.frequency.value = 760;
-    band.Q.value = 1;
+    band.frequency.value = metal ? 1500 : 760;
+    band.Q.value = metal ? 3 : 1;
     const scuffGain = ctx.createGain();
     scuffGain.gain.setValueAtTime(EPSILON, now);
     scuffGain.gain.linearRampToValueAtTime(0.2 * level, now + 0.005);

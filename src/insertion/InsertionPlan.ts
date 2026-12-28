@@ -1,5 +1,6 @@
 import type { MapData } from '../core/types';
 import type { AABB } from '../world/WorldBuilder';
+import { deckAxes } from '../world/deckAxes';
 
 /**
  * 突入の演出の計画（純粋関数）。時刻 t の機体・カメラ・人物の位置を、マップの寸法だけから決める。
@@ -52,7 +53,18 @@ export interface RopePlan {
   local: Pt;
   foot: Pt;
 }
+/** ヘリの場面の節目の時刻 */
+export interface HeliTimes {
+  arrive: number;
+  rope: number;
+  pov: number;
+  slideFrom: number;
+  touch: number;
+  settle: number;
+  total: number;
+}
 export interface HeliPlan {
+  at: HeliTimes;
   from: Pt;
   hover: Pt;
   yaw: number;
@@ -83,6 +95,8 @@ export interface InsertionPlan {
   anchor: Pt;
   actors: readonly ActorPlan[];
   exterior: { from: Pt; to: Pt };
+  /** 始めの引きの画（船だけ）。untilSec で exterior に切り替わる */
+  wide?: { from: Pt; to: Pt; look: Pt; untilSec: number };
   heli?: HeliPlan;
   truck?: TruckPlan;
 }
@@ -161,6 +175,17 @@ export const INSERTION = {
     fovFrom: 60,
     fovTo: 52,
   },
+  /** 船の甲板: 引きの画のぶん、節目をすべて遅らせる */
+  deck: {
+    leadSec: 0.5,
+    /** 引きの画のカメラの候補: 甲板の中心から、船首・海の向きへ、甲板からの高さ */
+    wide: [[23, 19, 5.5], [27, 15, 6.5], [18, 24, 6.5], [30, 20, 8], [24, 12, 9], [16, 16, 11]],
+    wideDolly: 3.5,
+    wideFov: 56,
+    /** 接近の始点（船首・海の向き） */
+    approachBow: 25,
+    approachSea: 17,
+  },
   /** 握ったロープと目・体の水平の間 */
   eyeToRope: 0.42,
   bodyToRope: 0.17,
@@ -185,6 +210,18 @@ export function clamp01(v: number): number {
 export function ease(t: number, a: number, b: number): number {
   const k = clamp01((t - a) / (b - a));
   return k * k * (3 - 2 * k);
+}
+/** 節目の時刻。lead だけ全体を遅らせる */
+function heliTimes(lead: number): HeliTimes {
+  return {
+    arrive: H.arriveSec + lead,
+    rope: H.ropeSec + lead,
+    pov: H.povSec + lead,
+    slideFrom: H.slideFromSec + lead,
+    touch: H.touchSec + lead,
+    settle: H.settleSec + lead,
+    total: H.totalSec + lead,
+  };
 }
 function mix(a: number, b: number, k: number): number {
   return a + (b - a) * k;
@@ -256,24 +293,24 @@ export function heliPoint(pose: HeliPose, local: Pt, out: Pt): Pt {
 /** 時刻 t の機体の姿勢 */
 export function heliPoseAt(plan: InsertionPlan, t: number, out: HeliPose): HeliPose {
   const h = plan.heli!;
-  const k = clamp01(t / H.arriveSec);
+  const k = clamp01(t / h.at.arrive);
   // 速く入って、止まる前に機首を上げて減速する
   const s = 1 - (1 - k) ** 2.4;
   const p = mixPt(h.from, h.hover, s);
   const sag = Math.sin(Math.PI * k) * 1.2;
   const travel = Math.atan2(-(h.hover.z - h.from.z), h.hover.x - h.from.x);
-  const turn = ease(t, H.arriveSec * 0.45, H.arriveSec + 0.35);
+  const turn = ease(t, h.at.arrive * 0.45, h.at.arrive + 0.35);
   // 止まっている間のごく小さい揺れ（ロープの上端も一緒に動く）
-  const idle = ease(t, H.arriveSec, H.arriveSec + 0.6);
+  const idle = ease(t, h.at.arrive, h.at.arrive + 0.6);
   out.pos.x = p.x;
   out.pos.y = p.y - sag + Math.sin(t * 2.1) * 0.05 * idle;
   out.pos.z = p.z;
   out.yaw = travel + angleDiff(h.yaw, travel) * turn;
-  const flare = ease(t, 0.35, 1.05) * (1 - ease(t, H.arriveSec - 0.25, H.arriveSec + 0.5));
+  const flare = ease(t, 0.35, 1.05) * (1 - ease(t, h.at.arrive - 0.25, h.at.arrive + 0.5));
   out.pitch = -0.14 * (1 - ease(t, 0.1, 0.7)) + 0.27 * flare + Math.sin(t * 1.3) * 0.012 * idle;
   out.roll = Math.sign(angleDiff(h.yaw, travel) || 1) * -0.2 * Math.sin(Math.PI * turn) + Math.sin(t * 1.7) * 0.014 * idle;
   // 自分が降りた後は、ロープを引き上げながら離れ始める
-  const leave = ease(t, H.touchSec, H.totalSec + 0.6);
+  const leave = ease(t, h.at.touch, h.at.total + 0.6);
   out.pos.y += leave * 1.4;
   return out;
 }
@@ -395,13 +432,13 @@ export function povYawAt(plan: InsertionPlan, end: EndPose, t: number): number {
   if (!h) return end.yaw;
   const toB = Math.atan2(-(h.ropeB.foot.x - end.eye.x), -(h.ropeB.foot.z - end.eye.z));
   const off = Math.max(-0.6, Math.min(0.6, angleDiff(toB, end.yaw)));
-  return end.yaw + off * (1 - ease(t, H.slideFromSec + 0.5, H.touchSec - 0.1));
+  return end.yaw + off * (1 - ease(t, h.at.slideFrom + 0.5, h.at.touch - 0.1));
 }
 
 /** 握っているロープ A の、目の高さでの水平の位置 */
 function ropeAAt(plan: InsertionPlan, t: number, y: number): Pt {
   const h = plan.heli!;
-  const top = heliPoint(heliPoseAt(plan, Math.min(t, H.touchSec), heliScratch), h.ropeA.local, ptScratch);
+  const top = heliPoint(heliPoseAt(plan, Math.min(t, h.at.touch), heliScratch), h.ropeA.local, ptScratch);
   const k = clamp01((top.y - y) / Math.max(0.1, top.y - h.ropeA.foot.y));
   return { x: mix(top.x, h.ropeA.foot.x, k), y, z: mix(top.z, h.ropeA.foot.z, k) };
 }
@@ -431,32 +468,40 @@ export function cameraAt(plan: InsertionPlan, end: EndPose, t: number, out: Came
     return out;
   }
   if (t < plan.povSec) {
-    const push = ease(t, H.arriveSec * 0.5, plan.povSec);
+    const w = plan.wide;
+    if (w && t < w.untilSec) {
+      Object.assign(out.pos, mixPt(w.from, w.to, t / w.untilSec));
+      const at = heliPoseAt(plan, t, heliScratch).pos;
+      lookAt(out, mixPt(w.look, at, 0.34));
+      out.fov = INSERTION.deck.wideFov;
+      return out;
+    }
+    const push = ease(t, h.at.arrive * 0.5, plan.povSec);
     Object.assign(out.pos, mixPt(plan.exterior.from, plan.exterior.to, push));
     const heli = heliPoseAt(plan, t, heliScratch).pos;
     // 機体が画面の外から入って来るよう、少し遅れて追う
     const follow = mixPt(h.hover, heli, 0.62);
-    const settle = ease(t, H.arriveSec - 0.45, H.ropeSec + 0.35);
-    const low = mix(0.62, 0.4, ease(t, H.ropeSec, plan.povSec));
+    const settle = ease(t, h.at.arrive - 0.45, h.at.rope + 0.35);
+    const low = mix(0.62, 0.4, ease(t, h.at.rope, plan.povSec));
     lookAt(out, mixPt(follow, mixPt(footMid, h.hover, low), settle));
-    out.fov = mix(E.fovFrom, E.fovTo, ease(t, H.ropeSec, plan.povSec));
+    out.fov = mix(E.fovFrom, E.fovTo, ease(t, h.at.rope, plan.povSec));
     return out;
   }
   const top = h.hover.y - 0.5;
-  const k = slideEase((t - H.slideFromSec) / (H.touchSec - H.slideFromSec));
-  const dip = t < H.touchSec ? 0 : Math.sin(Math.PI * clamp01((t - H.touchSec) / (H.settleSec - H.touchSec))) * INSERTION.landDip;
+  const k = slideEase((t - h.at.slideFrom) / (h.at.touch - h.at.slideFrom));
+  const dip = t < h.at.touch ? 0 : Math.sin(Math.PI * clamp01((t - h.at.touch) / (h.at.settle - h.at.touch))) * INSERTION.landDip;
   const y = mix(top, end.eye.y, k);
   const yaw = povYawAt(plan, end, t);
   const rope = ropeAAt(plan, t, y);
-  const land = ease(t, H.touchSec - 0.25, H.touchSec);
+  const land = ease(t, h.at.touch - 0.25, h.at.touch);
   out.pos.x = mix(rope.x + Math.sin(yaw) * INSERTION.eyeToRope, end.eye.x, land);
   out.pos.z = mix(rope.z + Math.cos(yaw) * INSERTION.eyeToRope, end.eye.z, land);
   out.pos.y = y - dip;
   out.yaw = yaw;
-  const down = mix(INSERTION.povPitchTop, INSERTION.povPitchFoot, ease(t, H.slideFromSec + 0.35, H.touchSec + 0.05));
-  out.pitch = mix(down, end.pitch, ease(t, H.touchSec, H.totalSec - 0.05));
+  const down = mix(INSERTION.povPitchTop, INSERTION.povPitchFoot, ease(t, h.at.slideFrom + 0.35, h.at.touch + 0.05));
+  out.pitch = mix(down, end.pitch, ease(t, h.at.touch, h.at.total - 0.05));
   // 滑っている間だけ、ロープのわずかなねじれ
-  out.roll = Math.sin((t - H.slideFromSec) * 5) * 0.018 * Math.sin(Math.PI * clamp01((t - H.slideFromSec) / (H.touchSec - H.slideFromSec)));
+  out.roll = Math.sin((t - h.at.slideFrom) * 5) * 0.018 * Math.sin(Math.PI * clamp01((t - h.at.slideFrom) / (h.at.touch - h.at.slideFrom)));
   out.fov = end.fov;
   return out;
 }
@@ -477,6 +522,8 @@ export function planInsertion(map: MapData, solids: readonly AABB[], end: EndPos
   const entry = map.entryPoints?.find((e) => e.id === map.activeEntryId);
   if (!entry) return null;
   if (entry.method === 'ground') return planTruck(map, solids, opts);
+  const axes = entry.zone === 'deck' ? deckAxes(map) : null;
+  const at = heliTimes(axes ? INSERTION.deck.leadSec : 0);
   const sp = map.playerSpawn;
   const a: Pt = { x: sp.x, y: sp.y, z: sp.z };
   // ロープ A は目の少し前に下ろす（着いたときに、目が開始位置に来る）
@@ -526,7 +573,8 @@ export function planInsertion(map: MapData, solids: readonly AABB[], end: EndPos
   // 外からのカメラ: 16 方位 × 高さのうち、降下点と機体が見通せる点。
   // 機体を斜め前から見る方位（真横だと 2 本のロープが重なる）を先に、次に敷地の正面側に近い方位から
   const front = map.entryPoints?.find((e) => e.kind === 'front')?.spawn ?? sp;
-  const frontAz = Math.atan2(front.z - hover.z, front.x - hover.x);
+  // 船は、岸壁の側ではなく、海と船首の側から見る
+  const frontAz = axes ? Math.atan2(axes.sea.z + axes.bow.z, axes.sea.x + axes.bow.x) : Math.atan2(front.z - hover.z, front.x - hover.x);
   const E = INSERTION.exterior;
   const chests: Pt[] = [{ ...a, y: a.y + 1.2 }, ...(alone ? [] : [{ ...footB, y: footB.y + 1.2 }])];
   const belly: Pt = { x: hover.x, y: hover.y - 1.1, z: hover.z };
@@ -538,9 +586,9 @@ export function planInsertion(map: MapData, solids: readonly AABB[], end: EndPos
     };
     const order = Array.from({ length: 16 }, (_, i) => (i * Math.PI) / 8).sort((p, q) => cost(p) - cost(q) || p - q);
     for (const az of order) {
-      const at = (d: number, y: number): Pt => ({ x: hover.x + Math.cos(az) * d, y: a.y + y, z: hover.z + Math.sin(az) * d });
-      const from = at(E.dist, h);
-      const to = at(E.dist - E.dolly, h - 0.6);
+      const spot = (d: number, y: number): Pt => ({ x: hover.x + Math.cos(az) * d, y: a.y + y, z: hover.z + Math.sin(az) * d });
+      const from = spot(E.dist, h);
+      const to = spot(E.dist - E.dolly, h - 0.6);
       if (!clear(solids, from, to, 0.35)) continue;
       if (![...chests, belly].every((p) => clear(solids, from, p) && clear(solids, to, p))) continue;
       ext = { from, to };
@@ -563,7 +611,25 @@ export function planInsertion(map: MapData, solids: readonly AABB[], end: EndPos
     ax /= an;
     az /= an;
   }
-  const from: Pt = { x: hover.x + ax * H.approachDist, y: hover.y + H.approachUp, z: hover.z + az * H.approachDist };
+  let from: Pt = { x: hover.x + ax * H.approachDist, y: hover.y + H.approachUp, z: hover.z + az * H.approachDist };
+
+  // 船: 海の上から船全体・海・岸壁の灯りを見渡す。ヘリは船首の側の海から入って来る
+  let wide: InsertionPlan['wide'];
+  if (axes) {
+    const D = INSERTION.deck;
+    const { bow, sea, centre: dc } = axes;
+    const off = (b: number, s: number, y: number): Pt => ({ x: dc.x + bow.x * b + sea.x * s, y: dc.y + y, z: dc.z + bow.z * b + sea.z * s });
+    from = { x: hover.x + bow.x * D.approachBow + sea.x * D.approachSea, y: hover.y + H.approachUp, z: hover.z + bow.z * D.approachBow + sea.z * D.approachSea };
+    const look = off(-axes.halfLong * 0.6, 0, 3.2);
+    for (const [b, s, y] of D.wide) {
+      const p = off(b, s, y);
+      const d = Math.hypot(look.x - p.x, look.z - p.z);
+      const q = mixPt(p, { ...look, y: p.y }, D.wideDolly / d);
+      if (!clear(solids, p, q, 0.5) || !clear(solids, p, belly) || !clear(solids, q, belly)) continue;
+      wide = { from: p, to: q, look, untilSec: at.arrive };
+      break;
+    }
+  }
 
   const slideSec = Math.max(1.3, Math.min(2, (hover.y - 2.1 - a.y) / H.slideSpeed));
 
@@ -573,6 +639,18 @@ export function planInsertion(map: MapData, solids: readonly AABB[], end: EndPos
     .filter((o) => o.i !== bi)
     .sort((p, q) => q.d - p.d || p.i - q.i)
     .map((o) => o.i);
+  /** 滑る人の体（ロープの外側）が、物に触れずに降りられるか */
+  const slideClear = (foot: Pt, z: number): boolean => {
+    const top = heliPoint({ pos: hover, yaw, pitch: 0, roll: 0 }, { ...H.ropeTop, z }, { x: 0, y: 0, z: 0 });
+    const d = Math.hypot(top.x - hover.x, top.z - hover.z) || 1;
+    const ox = ((top.x - hover.x) / d) * INSERTION.bodyToRope;
+    const oz = ((top.z - hover.z) / d) * INSERTION.bodyToRope;
+    return clear(solids, { x: top.x + ox, y: top.y, z: top.z + oz }, { x: foot.x + ox, y: foot.y + 0.3, z: foot.z + oz }, 0.22);
+  };
+  // 片方のロープの脇が狭ければ、隊員は全員もう片方から降りる
+  const clearA = slideClear(footA, H.ropeTop.z * side);
+  const clearB = slideClear(footB, -H.ropeTop.z * side);
+  const only = clearA === clearB ? null : clearA ? 'A' : 'B';
   const actors: ActorPlan[] = [];
   const movers: number[] = [];
   for (const i of others) {
@@ -583,11 +661,11 @@ export function planInsertion(map: MapData, solids: readonly AABB[], end: EndPos
   if (bi >= 0) movers.push(bi);
   movers.forEach((i, k) => {
     const s = slots[i]!;
-    const rope: 'A' | 'B' = (movers.length - 1 - k) % 2 === 0 ? 'B' : 'A';
+    const rope: 'A' | 'B' = only ?? ((movers.length - 1 - k) % 2 === 0 ? 'B' : 'A');
     const foot = rope === 'A' ? footA : footB;
-    const startSec = H.ropeSec + k * H.intervalSec;
+    const startSec = at.rope + k * H.intervalSec;
     const dist = Math.hypot(s.x - foot.x, s.z - foot.z);
-    const left = H.settleSec - 0.2 - (startSec + slideSec);
+    const left = at.settle - 0.2 - (startSec + slideSec);
     actors.push({
       allyIndex: i,
       startSec,
@@ -600,14 +678,16 @@ export function planInsertion(map: MapData, solids: readonly AABB[], end: EndPos
 
   return {
     kind: 'heli',
-    place: entry.doorId ? 'terrace' : 'roof',
-    totalSec: H.totalSec,
-    povSec: H.povSec,
+    place: axes ? 'deck' : entry.doorId ? 'terrace' : 'roof',
+    totalSec: at.total,
+    povSec: at.pov,
     povMode: opts.reducedMotion ? 'fade' : 'move',
     anchor: { x: a.x, y: a.y + 1.6, z: a.z },
     actors,
     exterior: ext,
+    ...(wide ? { wide } : {}),
     heli: {
+      at,
       from,
       hover,
       yaw,

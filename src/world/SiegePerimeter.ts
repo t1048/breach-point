@@ -5,6 +5,7 @@ import { subtractRects, type Rect } from './generator/Layout';
 import { Rng } from './generator/Rng';
 import type { TextureName } from './Materials';
 import { batchStaticMeshes } from './StaticBatcher';
+import { deckAxes } from './deckAxes';
 import { frontSideOf } from './frontSide';
 
 /**
@@ -203,6 +204,7 @@ export class SiegePerimeter {
   readonly rigs: InsertionRigs;
   private readonly truckRigs: TruckRig[] = [];
   private swatTex: GFX.Texture | null = null;
+  private seaTex: GFX.Texture | null = null;
 
   constructor(map: MapData, mat: MatFn, private readonly opts: { urban: boolean; lights: 0 | 1 | 2; night: boolean }) {
     this.root.name = 'siege-perimeter';
@@ -254,7 +256,15 @@ export class SiegePerimeter {
     this.spill.position.set(sp.x, 2.6, sp.z);
     this.root.add(this.spill);
     // ヘリ降下: 屋上の上でホバリングする SWAT ヘリ（見た目のみ）
-    if (active?.method === 'heli') this.buildHelicopter(active.target, mat);
+    if (active?.method === 'heli') {
+      // 船では、上部構造や煙突に重ならないよう、船首の先の海の上で待つ
+      const deck = active.zone === 'deck' ? deckAxes(map) : null;
+      const b = deck ? deck.halfLong + 5 : 0;
+      const wait = deck
+        ? { x: deck.centre.x + deck.bow.x * b + deck.sea.x * 6, z: deck.centre.z + deck.bow.z * b + deck.sea.z * 6 }
+        : { x: active.target.x + 7, z: active.target.z + 4 };
+      this.buildHelicopter(active.target, wait, mat);
+    }
 
     this.rigs = { heli: this.makeHeliRig(), trucks: this.truckRigs };
 
@@ -373,12 +383,35 @@ export class SiegePerimeter {
     if (seaTex) {
       seaTex.wrapS = seaTex.wrapT = GFX.RepeatWrapping;
       seaTex.repeat.set(Math.max(1, w / 6), Math.max(1, d / 6));
+      this.seaTex = seaTex;
+    }
+    // 波の凹凸。無いと水面が鏡のように平らで、日差しの反射が白い板に見える
+    const waves = canvasTexture(128, 128, (ctx) => {
+      const img = ctx.createImageData(128, 128);
+      const k = (Math.PI * 2) / 128;
+      for (let v = 0; v < 128; v++) {
+        for (let u = 0; u < 128; u++) {
+          const a = Math.sin(k * (v * 3 + u) + 0.9 * Math.sin(k * u * 2));
+          const b = Math.sin(k * (v * 5 - u * 3) + 1.7);
+          const c = Math.sin(k * (u * 7 + v * 6) + 0.6 * Math.sin(k * v * 3));
+          const h = 128 + 62 * a + 36 * b + 20 * c;
+          const i = (v * 128 + u) * 4;
+          img.data[i] = img.data[i + 1] = img.data[i + 2] = h;
+          img.data[i + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+    });
+    if (waves) {
+      waves.colorSpace = GFX.NoColorSpace;
+      waves.wrapS = waves.wrapT = GFX.RepeatWrapping;
     }
     const seaMat = new GFX.MeshStandardMaterial({
       color: 0xffffff,
       map: seaTex,
-      roughness: night ? 0.24 : 0.3,
-      metalness: night ? 0.26 : 0.2,
+      roughness: night ? 0.62 : 0.4,
+      metalness: night ? 0.2 : 0.12,
+      ...(waves ? { bumpMap: waves, bumpScale: night ? 0.34 : 0.22 } : {}),
     });
     const mesh = new GFX.Mesh(new GFX.PlaneGeometry(w, d), seaMat);
     mesh.rotation.x = -Math.PI / 2;
@@ -783,7 +816,7 @@ export class SiegePerimeter {
   }
 
   /** 屋上の降下点の上でホバリングする SWAT ヘリ（見た目のみ。当たりなし）。局所 +X が機首、+Z が右舷 */
-  private buildHelicopter(target: { x: number; y: number; z: number }, mat: MatFn): void {
+  private buildHelicopter(target: { x: number; y: number; z: number }, wait: { x: number; z: number }, mat: MatFn): void {
     const heli = new GFX.Group();
     heli.userData.dynamicHeli = true;
     heli.rotation.order = 'YZX';
@@ -904,7 +937,7 @@ export class SiegePerimeter {
       o.userData.dynamicHeli = true;
       if ((o as GFX.Mesh).isMesh && !o.userData.noShadow) (o as GFX.Mesh).castShadow = true;
     });
-    heli.position.set(target.x + 7, target.y + 11, target.z + 4);
+    heli.position.set(wait.x, target.y + 11, wait.z);
     heli.rotation.y = Math.atan2(-(target.z - heli.position.z), target.x - heli.position.x);
     this.heli = heli;
     this.heliBase = heli.position.clone();
@@ -980,6 +1013,8 @@ export class SiegePerimeter {
   /** 毎フレーム: 回転灯の点滅と外壁への照り返し。 */
   update(dt: number): void {
     this.time += dt;
+    // 波をゆっくり流す（凹凸も同じ座標で動く）
+    if (this.seaTex) this.seaTex.offset.set((this.time * 0.02) % 1, (this.time * 0.035) % 1);
     this.updateHeli(dt);
     let redSum = 0;
     let blueSum = 0;

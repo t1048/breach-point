@@ -99,7 +99,6 @@ export function markInsertionSeen(key: string): void {
   seenKeys.add(key);
 }
 
-const H = INSERTION.heli;
 const T = INSERTION.truck;
 const DOWN = new GFX.Vector3(0, -1, 0);
 const UP = new GFX.Vector3(0, 1, 0);
@@ -396,24 +395,36 @@ export class InsertionScene {
   private applyHeli(t: number, dt: number): void {
     const { plan, deps } = this;
     const h = plan.heli!;
+    const AT = h.at;
     const rig = deps.rigs.heli;
     const pose = heliPoseAt(plan, t, this.heli);
     const drop = { x: h.hover.x, y: h.ropeA.foot.y, z: h.hover.z };
+    if (plan.place === 'deck') {
+      // 船: 海面をなでてから、甲板へ光を移す
+      const onDeck = ease(t, AT.arrive * 0.5, AT.arrive + 0.05);
+      const bx = drop.x - pose.pos.x;
+      const bz = drop.z - pose.pos.z;
+      const bl = Math.hypot(bx, bz) || 1;
+      const ahead = Math.min(bl, 6);
+      drop.x = GFX.MathUtils.lerp(pose.pos.x + (bx / bl) * ahead, drop.x, onDeck);
+      drop.z = GFX.MathUtils.lerp(pose.pos.z + (bz / bl) * ahead, drop.z, onDeck);
+      drop.y = GFX.MathUtils.lerp(0, drop.y, onDeck);
+    }
     rig?.setPose(pose.pos, pose.yaw, pose.pitch, pose.roll);
     rig?.aimLamp(drop);
 
     if (!this.rotor && !this.rotorStopped) this.rotor = deps.audio.startRotorLoop(pose.pos);
     this.rotor?.setPos(pose.pos);
-    this.once('rotorOut', H.settleSec, () => {
+    this.once('rotorOut', AT.settle, () => {
       this.rotorStopped = true;
       this.rotor?.stop(1.5);
       this.rotor = null;
     });
 
     // ロープ: 上端は機体に付き、下端が落ちて届く。自分が降りた後は引き上げる
-    const fall = ((t - H.arriveSec) / (H.ropeSec - H.arriveSec)) ** 2;
-    const dropped = t <= H.arriveSec ? 0 : clamp01(fall);
-    const lift = ease(t, H.touchSec + 0.05, H.totalSec);
+    const fall = ((t - AT.arrive) / (AT.rope - AT.arrive)) ** 2;
+    const dropped = t <= AT.arrive ? 0 : clamp01(fall);
+    const lift = ease(t, AT.touch + 0.05, AT.total);
     for (const r of this.ropes) {
       const top = heliPoint(pose, r.plan.local, this.ropeTop);
       this.v.set(r.plan.foot.x - top.x, r.plan.foot.y - top.y, r.plan.foot.z - top.z);
@@ -425,7 +436,7 @@ export class InsertionScene {
       r.line.scale.set(1, Math.max(0.05, shown), 1);
       r.coil.visible = dropped >= 1 && lift <= 0;
     }
-    this.once('ropeDrop', H.arriveSec, () => deps.audio.playRopeSlide(h.ropeA.foot, H.ropeSec - H.arriveSec));
+    this.once('ropeDrop', AT.arrive, () => deps.audio.playRopeSlide(h.ropeA.foot, AT.rope - AT.arrive));
 
     if (this.beam) {
       const from = heliPoint(pose, { x: 1.8, y: -1.05, z: 0 }, this.ropeTop);
@@ -435,10 +446,11 @@ export class InsertionScene {
       this.beam.quaternion.setFromUnitVectors(DOWN, this.v.multiplyScalar(1 / len));
       this.beam.scale.set(1, len, 1);
       // 目線では光の筋の中に入って画面が白むので、外からの絵だけに使う
-      this.beam.visible = t < plan.povSec || plan.povMode === 'fade';
+      // 船の引きの画では、機体がカメラの頭上を過ぎるまで光の筋が目の前に出るので、過ぎてから見せる
+      this.beam.visible = (t < plan.povSec || plan.povMode === 'fade') && (!plan.wide || t > AT.arrive * 0.3);
     }
 
-    const wind = ease(t, H.arriveSec * 0.6, H.ropeSec + 0.4) * (1 - ease(t, H.touchSec, H.totalSec));
+    const wind = ease(t, AT.arrive * 0.6, AT.rope + 0.4) * (1 - ease(t, AT.touch, AT.total));
     for (const p of this.puffs) {
       p.phase = (p.phase + dt * 0.85) % 1;
       const r = 1 + p.phase * 6.5;
@@ -541,7 +553,7 @@ export class InsertionScene {
         a.landed = true;
         body.setPosition(x, z, rope.foot.y, false);
         body.setRopeSlide(false);
-        this.deps.audio.playBootLanding({ x, y: rope.foot.y, z });
+        this.deps.audio.playBootLanding({ x, y: rope.foot.y, z }, 1, this.plan.place === 'deck');
       }
       body.tick(dt);
       return;
@@ -562,19 +574,20 @@ export class InsertionScene {
 
   private applyHands(t: number): void {
     const hands = this.hands!;
-    hands.visible = t >= this.plan.povSec && t < H.totalSec - 0.02;
+    const AT = this.plan.heli!.at;
+    hands.visible = t >= this.plan.povSec && t < AT.total - 0.02;
     if (!hands.visible) return;
     const { pos, yaw } = this.pose;
     hands.position.set(pos.x, pos.y, pos.z);
     hands.rotation.set(0, yaw, 0);
-    const off = ease(t, H.touchSec, H.settleSec + 0.1);
-    const slip = ease(t, H.slideFromSec, H.slideFromSec + 0.25) * (1 - ease(t, H.touchSec - 0.2, H.touchSec));
+    const off = ease(t, AT.touch, AT.settle + 0.1);
+    const slip = ease(t, AT.slideFrom, AT.slideFrom + 0.25) * (1 - ease(t, AT.touch - 0.2, AT.touch));
     const shiver = Math.sin(t * 47) * 0.003 * slip;
     const [right, left] = hands.children as [GFX.Object3D, GFX.Object3D];
     right.position.set(off * 0.26, HAND_Y[0] - off * 0.5 + shiver, -INSERTION.eyeToRope + off * 0.1);
     left.position.set(-off * 0.26, HAND_Y[1] - off * 0.45 - shiver, -INSERTION.eyeToRope + off * 0.1);
-    this.once('ownSlide', H.slideFromSec, () => this.deps.audio.playRopeSlide(pos, H.touchSec - H.slideFromSec));
-    this.once('ownLand', H.touchSec, () => this.deps.audio.playBootLanding({ x: pos.x, y: pos.y - 1.5, z: pos.z }));
+    this.once('ownSlide', AT.slideFrom, () => this.deps.audio.playRopeSlide(pos, AT.touch - AT.slideFrom));
+    this.once('ownLand', AT.touch, () => this.deps.audio.playBootLanding({ x: pos.x, y: pos.y - 1.5, z: pos.z }, 1, this.plan.place === 'deck'));
   }
 
   private applyDom(t: number): void {
@@ -586,14 +599,19 @@ export class InsertionScene {
     this.skip.style.opacity = String(0.85 * ease(t, 0.35, 0.6) * (1 - ease(t, total - 0.4, total - 0.1)));
     const n = this.deps.startHour;
     const truck = this.plan.kind === 'truck';
-    const turn = truck ? T.actorFromSec : H.ropeSec;
+    const turn = truck ? T.actorFromSec : this.plan.heli!.at.rope;
+    const deck = this.plan.place === 'deck';
     const second = t >= turn;
     const text = truck
       ? second
         ? tr('降車、車両の裏へ', 'Dismount. Stack behind the truck')
         : tr(`通報から約 ${n} 時間 — 突入班、配置につく`, `About ${n} hours in — assault team moving into position`)
       : second
-        ? tr('ファストロープ降下', 'Fast-roping in')
+        ? deck
+          ? tr('甲板へファストロープ降下', 'Fast-roping onto the deck')
+          : tr('ファストロープ降下', 'Fast-roping in')
+        : deck
+          ? tr(`通報から約 ${n} 時間 — 突入班、甲板へ`, `About ${n} hours in — assault team inbound to the deck`)
         : this.plan.place === 'terrace'
           ? tr(`通報から約 ${n} 時間 — 突入班、ルーフテラスへ`, `About ${n} hours in — assault team inbound to the roof terrace`)
           : tr(`通報から約 ${n} 時間 — 突入班、屋上へ`, `About ${n} hours in — assault team inbound to the roof`);
