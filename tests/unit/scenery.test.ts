@@ -10,6 +10,8 @@ import { generateMap } from '../../src/world/generator';
 import * as GFX from '../../src/gfx';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+// 大学は stages.json の重みからだけ選ばれ、シードの既定の抽選（motifFromSeed）には入らない
+const LOTTERY_IDS = SEEDED_MOTIF_IDS.filter((id) => id !== 'university');
 
 function template() {
   const raw = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/data/generators/house_compact.json'), 'utf8')) as unknown;
@@ -65,7 +67,7 @@ describe('motif scenery', () => {
       downtown: 'teller',
     };
     const tpl = template();
-    for (const id of SEEDED_MOTIF_IDS) {
+    for (const id of LOTTERY_IDS) {
       const seeds = [...Array(400).keys()].filter((s) => motifFromSeed(s).id === id).slice(0, 4);
       expect(seeds.length, id).toBeGreaterThan(0);
       const maps = seeds.map((s) => generateMap(tpl, s, 'random_small', 2.18));

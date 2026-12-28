@@ -482,7 +482,7 @@ export interface MetricsReport {
   doubleHeight: { rooms: number; sharedLength: number; openLength: number; roomsWithOpening: number; unguardedLength: number };
   /** M12: モチーフ別の階層プロファイル分布（平屋・地下あり・2F あり の割合）。key = `${motif}:${size}` */
   profileMix: Record<string, { n: number; flat: number; basement: number; upper: number }>;
-  /** M13: 正面アプローチ（屋外）にあるモチーフ固有小道具（テンプレートの approachFurniture 以外）の平均個数、屋外小道具とスポーンの最小距離、突入レーン（スポーン→アプローチ境界の屋外扉 ±1.25m）交差件数 */
+  /** M13: 正面アプローチ（屋外）にあるモチーフ固有小道具（テンプレートの approachFurniture 以外）の平均個数、屋外小道具の端とスポーンの最小距離、突入レーン（スポーン→アプローチ境界の屋外扉 ±1.25m）交差件数 */
   approach: Record<string, { maps: number; avgMotifProps: number; minSpawnDist: number; assaultLaneViolations: number; motifAssaultLaneViolations: number }>;
 }
 
@@ -812,8 +812,9 @@ export function computeMetrics(samples: readonly Sample[]): MetricsReport {
     e.maps++;
     const approachDoors = s.map.doors.filter((d) => sameFloor(d.y ?? 0, apY) && inRect(ar, d.x, d.z, 0.35));
     for (const c of allProps) {
-      e.minSpawnDist = Math.min(e.minSpawnDist, Math.hypot(c.x - s.map.playerSpawn.x, c.z - s.map.playerSpawn.z));
       const cr = boxRect(c);
+      const spawn = s.map.playerSpawn;
+      e.minSpawnDist = Math.min(e.minSpawnDist, distSegToRect(spawn.x, spawn.z, spawn.x, spawn.z, cr));
       const blocksLane = approachDoors.some((d) => distSegToRect(s.map.playerSpawn.x, s.map.playerSpawn.z, d.x, d.z, cr) < 1.25);
       if (blocksLane) {
         e.assaultLaneViolations++;

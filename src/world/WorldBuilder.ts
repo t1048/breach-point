@@ -52,6 +52,13 @@ export interface Collider {
 }
 
 const DEG2RAD = Math.PI / 180;
+
+/** 2 つの色（0xRRGGBB）を成分ごとに掛ける */
+function multiplyHex(a: number, b: number): number {
+  const ch = (shift: number): number => Math.round((((a >> shift) & 255) * ((b >> shift) & 255)) / 255) << shift;
+  return ch(16) | ch(8) | ch(0);
+}
+
 const TEXTURE_TILE_METERS = 2;
 /** 固定・旧マップの屋外地盤コライダの厚さ（上面 y=0）。 */
 const GROUND_THICKNESS = 0.22;
@@ -293,10 +300,10 @@ export class WorldBuilder {
     const plain: BoxDef[] = [];
     for (const def of this.map.covers) {
       const style = def.prop === undefined ? undefined : this.motif?.propStyle?.[def.prop];
-      const upholstery = def.prop === 'sofa' ? this.motif?.upholstery : undefined;
+      const upholstery = def.prop === 'sofa' || def.prop === 'shoved_sofa' ? this.motif?.upholstery : undefined;
       const group = buildScenery(style === undefined ? def : { ...def, prop: style }, (name, color, opacity) => {
         // fabric の地は木目のように見えるので、張り地の色を決めたモチーフでは織り目だけの linen に色を付ける
-        if (upholstery !== undefined && name === 'fabric' && color === 0xffffff) return this.material('linen', upholstery);
+        if (upholstery !== undefined && name === 'fabric') return this.material('linen', multiplyHex(upholstery, color));
         return this.material(name, color, opacity !== undefined && opacity < 1, opacity ?? 1);
       });
       if (!group) {

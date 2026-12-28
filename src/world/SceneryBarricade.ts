@@ -321,33 +321,37 @@ export function proppedMattress(g: GFX.Group, def: BoxDef, mat: SceneMat): void 
 export function shovedSofa(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   const { width: w, height: h, depth: d } = def;
   const p = paletteOf(def, mat);
+  // 布は元のソファ（Scenery の sofa）と同じ材質。張り地の色を決めた建物では、WorldBuilder がどちらも同じ色に替える
+  const cloth = mat('fabric', 0xffffff);
+  const clothDark = mat('fabric', 0x8c8c8c);
+  const cushion = mat('linen', 0xd0ccc2);
   const armR = Math.min(0.13, w * 0.07);
   const armH = h * 0.7;
   const inner = w - armR * 4;
   for (const x of [-1, 1]) {
     const ax = x * (w / 2 - armR);
     // 丸い肘掛け。正面からは両端の渦巻きに見える
-    box(g, p.cloth, armR * 1.7, armH - armR - 0.05, d - 0.03, ax, 0.05 + (armH - armR - 0.05) / 2, 0);
-    cyl(g, p.cloth, armR, d - 0.01, ax, armH - armR, 0, 'z');
-    cyl(g, p.clothDark, armR * 0.55, d - 0.002, ax, armH - armR, 0, 'z');
+    box(g, cloth, armR * 1.7, armH - armR - 0.05, d - 0.03, ax, 0.05 + (armH - armR - 0.05) / 2, 0);
+    cyl(g, cloth, armR, d - 0.01, ax, armH - armR, 0, 'z');
+    cyl(g, clothDark, armR * 0.55, d - 0.002, ax, armH - armR, 0, 'z');
     for (const z of [-1, 1]) box(g, p.edge, 0.06, 0.05, 0.06, ax, 0.025, z * (d / 2 - 0.07));
   }
   const backT = d * 0.24;
   const backH = h * 0.86;
-  box(g, p.clothDark, inner + 0.04, h * 0.36, d - 0.06, 0, 0.05 + h * 0.18, 0);
+  box(g, clothDark, inner + 0.04, h * 0.36, d - 0.06, 0, 0.05 + h * 0.18, 0);
   // 背の裏張り。中央の縫い目で 2 枚に分かれる
-  for (const x of [-1, 1]) box(g, p.cloth, inner / 2 - 0.008, backH - 0.07, backT, x * inner / 4, 0.07 + (backH - 0.07) / 2, d / 2 - backT / 2 - 0.012);
-  box(g, p.clothDark, inner + 0.03, 0.035, backT + 0.01, 0, backH, d / 2 - backT / 2 - 0.012);
+  for (const x of [-1, 1]) box(g, cloth, inner / 2 - 0.008, backH - 0.07, backT, x * inner / 4, 0.07 + (backH - 0.07) / 2, d / 2 - backT / 2 - 0.012);
+  box(g, clothDark, inner + 0.03, 0.035, backT + 0.01, 0, backH, d / 2 - backT / 2 - 0.012);
   // 座布団: 1 枚は座面に残り、2 枚は背の内側に立てて縁の上へ出す
   const seatY = 0.05 + h * 0.36;
   const cw = inner * 0.46;
   const ch = h - seatY - 0.03;
   for (const x of [-1, 1]) {
     const c = tilted(g, x * inner * 0.25, seatY + ch / 2, d / 2 - backT - 0.09, 0, 0, jitter(def, x + 1) * 0.03);
-    box(c, x < 0 ? p.tape : p.cloth, cw, ch, 0.13, 0, 0, 0);
+    box(c, x < 0 ? cushion : cloth, cw, ch, 0.13, 0, 0, 0);
   }
   const loose = tilted(g, -inner * 0.18, seatY + 0.06, -d * 0.16, 0, jitter(def, 5) * 0.12, 0);
-  box(loose, p.cloth, cw, 0.12, d * 0.46, 0, 0, 0);
+  box(loose, cloth, cw, 0.12, d * 0.46, 0, 0, 0);
 }
 
 /** 積んだ段ボール箱: 下に大きい箱、上に小さい箱。ふたの合わせ目に粘着テープ。 */
