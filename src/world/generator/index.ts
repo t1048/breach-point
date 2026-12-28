@@ -7,6 +7,8 @@ import { generateModularMap } from './ModularGenerator';
 import { generateSupermarket } from './SupermarketGenerator';
 import { generateDowntown } from './DowntownGenerator';
 import { generateCargoShip } from './CargoShipGenerator';
+import { generatePassengerShip } from './PassengerShipGenerator';
+import { generateHotel } from './HotelGenerator';
 import { normalizeSeed } from './Rng';
 
 export { normalizeSeed, randomSeed } from './Rng';
@@ -118,6 +120,65 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
     }
     const cabinClause = cabins > 0 ? `${cabins}室の船室が並ぶ` : '';
     return `通報から約1時間、包囲が完了した貨物船事案。${cabinClause}居住区の中央通路は狭く、水密扉の向こうは死角が多い。両舷の側廊から同時に踏み込み、船内階段を上がって${bridgeZones}を制圧し、乗組員を全員確保せよ。`;
+  }
+
+  if (map.motif === 'ferry') {
+    const guestZones = joinZones([
+      hasRoom(/ロビー/) && 'ロビー',
+      hasRoom(/客席ラウンジ/) && '客席ラウンジ',
+      hasRoom(/売店/) && '売店',
+      hasRoom(/船室/) && '船室',
+    ]);
+    const crewZones = joinZones([
+      hasRoom(/機関室/) && '機関室',
+      hasRoom(/機関制御室/) && '機関制御室',
+      hasRoom(/厨房/) && '厨房',
+      hasRoom(/船員室/) && '船員室',
+    ]);
+    if (variant === 0) {
+      return `岸壁に接岸中の客船で立てこもりが始まってから約1時間が経過した。埠頭の封鎖は完了し、まもなく電話交渉に入る。タラップから${guestZones}へ踏み込み、関係者立入禁止の扉の奥にある${crewZones}まで順にクリアリングして乗客と乗組員を確保せよ。`;
+    }
+    return `通報から約1時間、包囲が完了した客船事案。見通しの良い${guestZones}と、鋼板と配管が入り組む${crewZones}で交戦距離が大きく変わる。客用と従業員用の双方の階段を押さえつつ、全デッキを制圧せよ。`;
+  }
+
+  if (map.motif === 'cruise_liner') {
+    const guestZones = joinZones([
+      hasRoom(/吹き抜けの大広間/) && '吹き抜けの大広間',
+      hasRoom(/劇場ラウンジ/) && '劇場ラウンジ',
+      hasRoom(/レストラン/) && 'レストラン',
+      hasRoom(/カジノ/) && 'カジノ',
+      hasRoom(/スイート/) && 'スイート',
+    ]);
+    const crewZones = joinZones([
+      hasRoom(/機関室/) && '機関室',
+      hasRoom(/発電機室/) && '発電機室',
+      hasRoom(/洗濯室/) && '洗濯室',
+      hasRoom(/厨房/) && '厨房',
+      hasRoom(/船員通路/) && '船員通路',
+    ]);
+    if (variant === 0) {
+      return `埠頭に係留中の豪華客船が占拠されてから約1時間が経過した。岸壁の包囲は完了し、まもなく電話交渉に入る。${guestZones}の広い射線と上階からの撃ち下ろしに警戒しつつ、裏手の${crewZones}まで制圧して乗客を全員救出せよ。`;
+    }
+    return `通報から約1時間、包囲が完了した豪華客船事案。大理石と深紅の絨毯が広がる${guestZones}から、鋼板で仕切られた${crewZones}まで3層にわたり区画が連なる。表と裏の動線を見極め、確実に制圧せよ。`;
+  }
+
+  if (map.motif === 'hotel') {
+    const guestZones = joinZones([
+      hasRoom(/ロビー/) && 'ロビー',
+      hasRoom(/宴会場/) && '宴会場',
+      hasRoom(/バー/) && 'バー',
+      hasRoom(/客室|スイートルーム/) && '客室階',
+    ]);
+    const backZones = joinZones([
+      hasRoom(/厨房/) && '厨房',
+      hasRoom(/リネン室/) && 'リネン室',
+      hasRoom(/機械室/) && '機械室',
+      hasRoom(/搬入口/) && '搬入口',
+    ]);
+    if (variant === 0) {
+      return `都市部のホテルで立てこもりが始まってから約1時間が経過した。周辺の封鎖は完了し、まもなく電話交渉に入る。${guestZones}の表の動線と、${backZones}を抜ける従業員側の動線を見極め、宿泊客と従業員を救出せよ。`;
+    }
+    return `通報から約1時間、包囲が完了したホテル事案。暖色の木と絨毯の${guestZones}では広い射線と客室扉の死角に、裏手の${backZones}では狭い通路での近距離戦に警戒して制圧せよ。`;
   }
 
   const hasBasement = indoorRooms.some((r) => (r.floorY ?? 0) < -0.5);
@@ -340,6 +401,21 @@ function buildReconciledSummary(map: GeneratedMapRaw): string {
       const storeClause = hasStore ? '検体保管庫の奥や' : '';
       return `通報から約1時間、隔離包囲が完了した研究所事案（${storyDesc}）。島型実験台が作る死角と${storeClause}排気装置の陰での近距離交戦に備え、${entryFrom}制圧せよ。`;
     }
+    case 'university': {
+      const hasLibrary = hasRoom(/図書室/);
+      const zones = joinZones([
+        hasRoom(/講義室|大講義室|演習室/) && '講義室',
+        hasRoom(/研究室|教授室|ゼミ室/) && '研究室',
+        hasLibrary && '図書室',
+        hasRoom(/学生ラウンジ|講堂ロビー|談話ホール/) && '学生ラウンジ',
+        hasRoom(/事務室/) && '事務室',
+      ]);
+      if (variant === 0) {
+        return `大学の講義棟が占拠され、キャンパス封鎖から約1時間が経過した（${storyDesc}）。包囲は完了し、まもなく電話交渉に入る。${entryVerb}、${zones}を順にクリアリングして学生と教職員を救出せよ。`;
+      }
+      const libClause = hasLibrary ? '図書室の書架の陰と' : '';
+      return `通報から約1時間、包囲が完了した大学校舎の立てこもり事案（${storyDesc}）。長い校舎廊下の射線と${libClause}各室の死角に警戒し、${entryFrom}制圧せよ。`;
+    }
     case 'residence':
     default: {
       const zones = joinZones([
@@ -409,6 +485,18 @@ export function generateMap(
       throw new Error(`[generator:${template.id}] type "cargo_ship" の生成には doors.json の扉高 (doorLeafHeight) が必要です`);
     }
     return reconcileBriefingSummary(generateCargoShip(template, normSeed, mapId, doorLeafHeight));
+  }
+  if (template.type === 'passenger_ship') {
+    if (doorLeafHeight === undefined) {
+      throw new Error(`[generator:${template.id}] type "passenger_ship" の生成には doors.json の扉高 (doorLeafHeight) が必要です`);
+    }
+    return reconcileBriefingSummary(generatePassengerShip(template, normSeed, mapId, doorLeafHeight));
+  }
+  if (template.type === 'hotel') {
+    if (doorLeafHeight === undefined) {
+      throw new Error(`[generator:${template.id}] type "hotel" の生成には doors.json の扉高 (doorLeafHeight) が必要です`);
+    }
+    return reconcileBriefingSummary(generateHotel(template, normSeed, mapId, doorLeafHeight));
   }
   const raw = (() => {
     switch (template.type) {

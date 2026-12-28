@@ -313,7 +313,9 @@ export class BriefingScreen {
     const ctx = canvas.getContext('2d');
     // 昇順（B1 / 1F / 2F）。初期選択は 1F（y=0 に最も近い階）。タブとミニマップは同じ階層・表示名を使う
     const floorLevels = collectFloorLevels(map);
-    let selectedFloor = floorLevels.length > 1 ? resolveActiveFloor(0, floorLevels).floorY : undefined;
+    // 甲板の突入口は上の階なので、突入地点の目印が見えるように最初からその階を開く
+    const onDeck = options.entryPoints?.some((e) => e.id === options.activeEntryId && e.zone === 'deck') === true;
+    let selectedFloor = floorLevels.length > 1 ? resolveActiveFloor(onDeck ? map.playerSpawn.y : 0, floorLevels).floorY : undefined;
     const renderPlan = (): void => {
       if (!ctx) return;
       ctx.save();
@@ -435,9 +437,11 @@ export class BriefingScreen {
         const sub = document.createElement('span');
         sub.className = 'bfs-lo-sub';
         sub.textContent =
-          ep.method === 'heli'
-            ? t('屋上に降りて上から制圧する', 'Fast-rope onto the roof and clear top-down')
-            : t('車両の陰から突入する', 'Stage behind the vehicles and breach');
+          ep.zone === 'deck'
+            ? t('甲板に降りて、船内の扉へ直行する', 'Fast-rope onto the deck, right by the doors')
+            : ep.method === 'heli'
+              ? t('屋上に降りて上から制圧する', 'Fast-rope onto the roof and clear top-down')
+              : t('車両の陰から突入する', 'Stage behind the vehicles and breach');
         btn.append(name, sub);
         if (!active) {
           const onClick = (): void => {

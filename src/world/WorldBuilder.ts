@@ -1,8 +1,11 @@
 import * as GFX from '../gfx';
 import type { BoxDef, MapData, RoomDef, StairDef } from '../core/types';
+import { ZONED_MOTIF_IDS } from '../core/types';
 import { disposeObject } from '../core/dispose';
 import type { TextureLibrary, TextureName } from './Materials';
 import { addMotifDecals } from './Decals';
+import { addHotelFacade } from './HotelFacade';
+import { addStaffFixtures } from './StaffFixtures';
 import { buildScenery } from './Scenery';
 import { DEDICATED_MOTIF_IDS, motifById, roleOf, type MotifDef } from './Motif';
 import { buildItem, buildWindow } from './Props';
@@ -12,7 +15,8 @@ import { atmosphereOf, isNightRaid } from './NightRaid';
 import { RoomLightPool, type LightSpot } from './RoomLightPool';
 import { vehicleBoxes } from './EntryStaging';
 import { batchStaticMeshes } from './StaticBatcher';
-import { SiegePerimeter } from './SiegePerimeter';
+import { SIEGE_SHIELD_PROPS } from './SiegeDressing';
+import { SiegePerimeter, type InsertionRigs, type PerimeterOptions } from './SiegePerimeter';
 
 /** 太陽の影を描く範囲（カメラ中心の半径 m） */
 const SUN_SHADOW_HALF = 28;
@@ -43,9 +47,18 @@ export interface Collider {
   sweep?: { minX: number; minZ: number; maxX: number; maxZ: number };
   /** true の間、投擲物（フラッシュバン・CS ガス）の衝突と投擲計画の射線から外す（開き動作中のドア板） */
   throwPass?: boolean;
+  /** 立てこもりの盾。裏に張り付いて撃つので、AI は自分の盾の縁に当てないよう横へ出て撃つ */
+  siegeShield?: boolean;
 }
 
 const DEG2RAD = Math.PI / 180;
+
+/** 2 つの色（0xRRGGBB）を成分ごとに掛ける */
+function multiplyHex(a: number, b: number): number {
+  const ch = (shift: number): number => Math.round((((a >> shift) & 255) * ((b >> shift) & 255)) / 255) << shift;
+  return ch(16) | ch(8) | ch(0);
+}
+
 const TEXTURE_TILE_METERS = 2;
 /** 固定・旧マップの屋外地盤コライダの厚さ（上面 y=0）。 */
 const GROUND_THICKNESS = 0.22;
@@ -164,8 +177,9 @@ export class WorldBuilder {
     this.motif = map.motif && map.motif !== 'residence' ? motifById(map.motif) : null;
     this.root.name = `world:${map.id}`;
     this.buildFloorAndCeiling();
-    // 専用生成器（機内・スーパー・貨物船）は外板・内装・床材を生成器が箱ごとに決めているので 1 箱 1 材質
-    const perBox = map.motif !== undefined && DEDICATED_MOTIF_IDS.has(map.motif);
+    // 専用生成器（機内・スーパー・貨物船）は外板・内装・床材を生成器が箱ごとに決めているので 1 箱 1 材質。
+    // ただしゾーン別塗り分けモチーフ（客船・豪華客船・ホテル）は部屋ごとの壁面・スラブ下面塗り分けを使う。
+    const perBox = map.motif !== undefined && DEDICATED_MOTIF_IDS.has(map.motif) && !ZONED_MOTIF_IDS.has(map.motif);
     if (perBox) this.buildBoxes(map.walls, 'wall', this.motif?.interiorTex ?? 'plaster', 0xc8c0b0);
     else this.buildRoomAwareWalls();
     this.buildCovers();
@@ -179,6 +193,10 @@ export class WorldBuilder {
     for (const item of map.items) this.root.add(buildItem(item, textures, propPool));
     for (const m of propPool.values()) this.materials.push(m);
     if (this.motif) addMotifDecals(this.root, map, textures, (m) => this.materials.push(m));
+    const sceneMat = (name: TextureName, color: number): GFX.Material => this.material(name, color);
+    const keep = (m: GFX.Material): void => void this.materials.push(m);
+    addStaffFixtures(this.root, map, textures, sceneMat, keep);
+    if (map.motif === 'hotel') addHotelFacade(this.root, map, textures, sceneMat, keep);
     this.buildLights();
     // 静的ジオメトリを統合してドローコールを削減する（コライダは別管理なので見た目だけに影響）
     batchStaticMeshes(this.root, { cellSize: STATIC_BATCH_CELL });
@@ -194,14 +212,19 @@ export class WorldBuilder {
    * 敷地外の包囲網（街並み・規制線・警察車両）を足す。描画する App だけが呼ぶ。
    * 見た目だけの飾りなので、ヘッドレス E2E では作らない。
    */
-  addSiegePerimeter(): void {
+  addSiegePerimeter(opts: Pick<PerimeterOptions, 'scene' | 'people'> = {}): void {
     if (this.perimeter || this.disposed) return;
     const map = this.map;
-    const urban = map.motif === undefined || map.motif === 'supermarket' || !DEDICATED_MOTIF_IDS.has(map.motif);
+    const urban =
+      map.motif === undefined ||
+      map.motif === 'supermarket' ||
+      map.motif === 'hotel' ||
+      !DEDICATED_MOTIF_IDS.has(map.motif);
     this.perimeter = new SiegePerimeter(map, (name, color) => this.material(name, color), {
       urban,
       lights: this.lighting.siegeLights ?? 2,
       night: isNightRaid(map),
+      ...opts,
     });
     this.root.add(this.perimeter.root);
   }
@@ -210,6 +233,7 @@ export class WorldBuilder {
   update(dt: number, eye: { x: number; y: number; z: number }): void {
     this.lights.update(dt, eye);
     this.perimeter?.update(dt);
+    if (this.perimeter?.takeShadowDirty()) this.sun.shadow.needsUpdate = true;
     // 影の範囲をカメラに追従（約 2m のテクセル整数倍セル移動時のみ太陽シャドウを再描画）
     const texel = (SUN_SHADOW_HALF * 2) / this.sun.shadow.mapSize.x;
     const step = Math.max(texel, Math.round(2.0 / texel) * texel);
@@ -222,6 +246,16 @@ export class WorldBuilder {
       this.sun.position.set(cx + SUN_DIR.x * 50, SUN_DIR.y * 50, cz + SUN_DIR.z * 50);
       this.sun.shadow.needsUpdate = true;
     }
+  }
+
+  /** 操作に移るとき: 閉じたままの装甲車の扉を静的な形にまとめる */
+  settleTruckDoors(): void {
+    this.perimeter?.settleTruckDoors();
+  }
+
+  /** 突入の演出が動かす部品（包囲網を作っていなければ空） */
+  get insertionRigs(): InsertionRigs {
+    return this.perimeter?.rigs ?? { heli: null, trucks: [] };
   }
 
   markSunShadowDirty(): void {
@@ -265,7 +299,13 @@ export class WorldBuilder {
   private buildCovers(): void {
     const plain: BoxDef[] = [];
     for (const def of this.map.covers) {
-      const group = buildScenery(def, (name, color, opacity) => this.material(name, color, opacity !== undefined && opacity < 1, opacity ?? 1));
+      const style = def.prop === undefined ? undefined : this.motif?.propStyle?.[def.prop];
+      const upholstery = def.prop === 'sofa' || def.prop === 'shoved_sofa' ? this.motif?.upholstery : undefined;
+      const group = buildScenery(style === undefined ? def : { ...def, prop: style }, (name, color, opacity) => {
+        // fabric の地は木目のように見えるので、張り地の色を決めたモチーフでは織り目だけの linen に色を付ける
+        if (upholstery !== undefined && name === 'fabric') return this.material('linen', multiplyHex(upholstery, color));
+        return this.material(name, color, opacity !== undefined && opacity < 1, opacity ?? 1);
+      });
       if (!group) {
         plain.push(def);
         continue;
@@ -280,7 +320,7 @@ export class WorldBuilder {
       this.colliders.push(
         def.prop === 'rail'
           ? { kind: 'rail', aabb: boxToAABB(def), throwPass: true }
-          : { kind: 'cover', aabb: boxToAABB(def) },
+          : { kind: 'cover', aabb: boxToAABB(def), ...(SIEGE_SHIELD_PROPS.has(def.prop ?? '') ? { siegeShield: true } : {}) },
       );
     }
     this.buildBoxes(plain, 'cover', 'wood', 0x8b5a2b);
@@ -386,9 +426,14 @@ export class WorldBuilder {
       };
       const cutouts = this.ceilingCutouts(base, floorY, ceilY);
       const prevCeils = placedCeilings.get(levelKey) ?? [];
+      const roomCeilMat = this.isBasement(room)
+        ? this.basementCeilingMat()
+        : room.zone === 'staff' && this.motif?.staffCeilingTex
+          ? this.staffCeilingMat(true)
+          : ceilMat;
       for (const piece of subtractRects(base, [...cutouts, ...prevCeils])) {
         if (piece.x1 - piece.x0 < 0.02 || piece.z1 - piece.z0 < 0.02) continue;
-        this.addCeilingMesh(room.id, piece, ceilY, this.isBasement(room) ? this.basementCeilingMat() : ceilMat);
+        this.addCeilingMesh(room.id, piece, ceilY, roomCeilMat);
         prevCeils.push(piece);
       }
       placedCeilings.set(levelKey, prevCeils);
@@ -515,10 +560,12 @@ export class WorldBuilder {
 
   private interiorWallTex(room: RoomDef): TextureName {
     if (this.isBasement(room)) return this.motif?.basementWallTex ?? 'concrete';
+    if (room.zone === 'staff' && this.motif?.staffWallTex) return this.motif.staffWallTex;
     const role = roleOf(room.id) === 'wet' || WET_NAME.test(room.name ?? '') ? 'wet' : roleOf(room.id);
     const byRole = this.motif?.wallTex?.[role];
     if (byRole) return byRole;
     if (role === 'wet') return 'tile';
+    if (room.zone === 'guest' && this.motif?.guestWallTex) return this.motif.guestWallTex;
     return this.motif?.interiorTex ?? 'plaster';
   }
 
@@ -537,6 +584,11 @@ export class WorldBuilder {
   private basementCeilingMat(doubleSide = true): GFX.MeshStandardMaterial {
     const name = this.motif?.basementCeilingTex ?? 'concrete';
     return this.material(name, this.colorFor(name, 0x8a8c8e), doubleSide);
+  }
+
+  private staffCeilingMat(doubleSide = true): GFX.MeshStandardMaterial {
+    const name = this.motif?.staffCeilingTex ?? this.motif?.ceilingTex ?? 'plaster';
+    return this.material(name, this.colorFor(name, 0xd5d0c6), doubleSide);
   }
 
   /**
@@ -734,7 +786,13 @@ export class WorldBuilder {
       const y0 = def.y ?? 0;
       const raised = this.isRaisedFloorBox(def, y0);
       const below = raised ? null : this.roomUnderSlab(def, y0);
-      const underMat = below ? (this.isBasement(below) ? this.basementCeilingMat(false) : ceilMat) : topMat;
+      const underMat = below
+        ? this.isBasement(below)
+          ? this.basementCeilingMat(false)
+          : below.zone === 'staff' && this.motif?.staffCeilingTex
+            ? this.staffCeilingMat(false)
+            : ceilMat
+        : topMat;
       const geometry = new GFX.BoxGeometry(def.width, def.height, def.depth);
       alignBoxTexture(geometry, def.x, y0 + def.height / 2, def.z, yaw);
       this.addBoxFaces(geometry, [underMat, underMat, topMat, underMat, underMat, underMat], def.x, y0 + def.height / 2, def.z, yaw, 'floor');
@@ -972,13 +1030,18 @@ export class WorldBuilder {
         room.ceilingY ??
         (this.map.ceilingHeight > floorY + 0.5 ? this.map.ceilingHeight : floorY + story);
       const lightY = Math.min(floorY + story, roomCeilY) - 0.35;
+      const isStaff = room.zone === 'staff' && atm.staffLights !== undefined && atm.staffLights.length > 0;
+      const roomTints = isStaff ? atm.staffLights! : tints;
+      const tint = roomTints[idx % roomTints.length] ?? 0xffebcc;
+      const intensity = isStaff ? (atm.staffIntensity ?? roomIntensity * 0.7) : roomIntensity;
       spots.push({
         x: room.x, y: lightY, z: room.z,
-        color: tints[idx % tints.length]!, intensity: roomIntensity, distance: Math.max(room.width, room.depth) * 2.1, decay: 1.7,
+        color: tint, intensity, distance: Math.max(room.width, room.depth) * 2.1, decay: 1.7,
       });
+      // 吹き抜けの部屋では、器具が 1 層分の高さの宙に浮いてしまう。光源だけを残し、器具は作らない
+      if (roomCeilY > floorY + story + 0.5) return;
       const housing = new GFX.Mesh(this.housingGeo ??= new GFX.BoxGeometry(1.05, 0.09, 0.27), this.housingMat ??= this.material('metal', this.colorFor('metal', 0x74767a)));
       housing.position.set(room.x, lightY + 0.24, room.z);
-      const tint = tints[idx % tints.length] ?? 0xffebcc;
       const dimmed = (((tint >> 16) & 255) * 0.82 << 16) | (((tint >> 8) & 255) * 0.82 << 8) | ((tint & 255) * 0.82);
       let diffuserMat = this.diffuserCache.get(dimmed);
       if (!diffuserMat) {

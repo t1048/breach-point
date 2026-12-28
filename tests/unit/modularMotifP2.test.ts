@@ -35,7 +35,7 @@ function cloneJson<T>(v: T): T {
 describe('Phase 2: allowedMotifs, hospital bed_ward, clubhouse mini-stage (2-1 to 2-3)', () => {
   it('keeps DEDICATED_MOTIF_IDS identical between types.ts and Motif.ts', () => {
     expect(MOTIF_DEDICATED_MOTIF_IDS).toBe(TYPES_DEDICATED_MOTIF_IDS);
-    expect([...MOTIF_DEDICATED_MOTIF_IDS].sort()).toEqual(['air_force_one', 'cargo_ship', 'supermarket']);
+    expect([...MOTIF_DEDICATED_MOTIF_IDS].sort()).toEqual(['air_force_one', 'cargo_ship', 'cruise_liner', 'ferry', 'hotel', 'supermarket']);
   });
 
   it('validates allowedMotifs and subRoomLayout in DataLoader (positive & negative cases)', () => {

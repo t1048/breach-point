@@ -8,6 +8,8 @@ import { dressWithMotif, motifFromSeed, roleOf, SEEDED_MOTIF_IDS, withMotifBias 
 import { generateMap } from '../../src/world/generator';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+// 大学は stages.json の重みからだけ選ばれ、シードの既定の抽選（motifFromSeed）には入らない
+const LOTTERY_IDS = SEEDED_MOTIF_IDS.filter((id) => id !== 'university');
 
 function bareMap(): GeneratedMapRaw {
   return {
@@ -42,7 +44,7 @@ describe('map motifs', () => {
     expect(motifFromSeed(101).id).toBe(motifFromSeed(101).id);
     const seen = new Set<MotifId>();
     for (let s = 0; s < 400; s++) seen.add(motifFromSeed(s).id);
-    expect([...seen].sort()).toEqual([...SEEDED_MOTIF_IDS].sort());
+    expect([...seen].sort()).toEqual([...LOTTERY_IDS].sort());
   });
 
   it('renames rooms and retints surfaces without moving collision boxes', () => {
@@ -96,8 +98,8 @@ describe('map motifs', () => {
   it('generates two motifs with different names from the same template', () => {
     const raw = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/data/generators/house_compact.json'), 'utf8')) as unknown;
     const tpl = validateGeneratorTemplate(raw, 'house_compact.json');
-    const seeds = SEEDED_MOTIF_IDS.map((id) => [...Array(400).keys()].find((s) => motifFromSeed(s).id === id)).filter((s): s is number => s !== undefined);
-    expect(seeds.length).toBe(SEEDED_MOTIF_IDS.length);
+    const seeds = LOTTERY_IDS.map((id) => [...Array(400).keys()].find((s) => motifFromSeed(s).id === id)).filter((s): s is number => s !== undefined);
+    expect(seeds.length).toBe(LOTTERY_IDS.length);
     const a = generateMap(tpl, seeds[0]!, 'random_small', 2.18);
     const b = generateMap(tpl, seeds[1]!, 'random_small', 2.18);
     expect(a.motif).not.toBe(b.motif);

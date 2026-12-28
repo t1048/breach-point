@@ -51,6 +51,8 @@ export interface DoorDef {
   y?: number;
   /** true = 両開きドア（観音開き）。省略時 false */
   double?: boolean;
+  /** true = 関係者以外立入禁止の扉（客用／従業員用の境界扉など）。省略時 false */
+  restricted?: boolean;
 }
 
 /** 階段。yaw 0 は -Z 方向へ上る。段の寸法は JSON、段コライダはワールド生成時に展開する。 */
@@ -122,6 +124,18 @@ export interface EntityDef {
   y?: number;
   /** 度数。省略時 0 */
   yaw?: number;
+  /** 立てこもりの盾の裏の持ち場（world/SiegeDressing.ts の assignSiegePosts が足す） */
+  post?: SiegePostDef;
+}
+
+/** 盾の裏の持ち場。nx・nz は敵側の単位ベクトル（軸平行） */
+export interface SiegePostDef {
+  /** しゃがんで盾越しに撃つか（false = 背の高い盾の裏に立つ） */
+  crouch: boolean;
+  nx: number;
+  nz: number;
+  /** 突入が始まってから持ち場を守る最長の秒数 */
+  holdSec: number;
 }
 
 export interface RoomDef {
@@ -138,6 +152,8 @@ export interface RoomDef {
   outdoor?: boolean;
   /** 部屋個別の天井高さ(m)。平屋ウイング等で map.ceilingHeight と異なる場合に使用 */
   ceilingY?: number;
+  /** 客用／従業員用のゾーン区分。省略時は従来の共通内装・照明 */
+  zone?: 'guest' | 'staff';
 }
 
 export interface BriefingRange {
@@ -155,17 +171,23 @@ export interface BriefingDef {
 }
 
 /** ランダム生成マップの施設モチーフ。シードから一意に決まり、見た目と部屋の出方を変える。 */
-export const MOTIF_IDS = ['hospital', 'clubhouse', 'bank', 'office', 'warehouse', 'embassy', 'residence', 'japanese_house', 'air_force_one', 'diner', 'datacenter', 'motel', 'museum', 'biolab', 'supermarket', 'cargo_ship', 'downtown'] as const;
+export const MOTIF_IDS = ['hospital', 'clubhouse', 'bank', 'office', 'warehouse', 'embassy', 'residence', 'japanese_house', 'air_force_one', 'diner', 'datacenter', 'motel', 'museum', 'biolab', 'supermarket', 'cargo_ship', 'downtown', 'university', 'ferry', 'cruise_liner', 'hotel'] as const;
 export type MotifId = (typeof MOTIF_IDS)[number];
 
 /** 専用生成器が間取りごと決めるモチーフ。モジュラー建物の飾り・allowedMotifs には使わない。 */
-export const DEDICATED_MOTIF_IDS: ReadonlySet<MotifId> = new Set<MotifId>(['air_force_one', 'supermarket', 'cargo_ship']);
+export const DEDICATED_MOTIF_IDS: ReadonlySet<MotifId> = new Set<MotifId>(['air_force_one', 'supermarket', 'cargo_ship', 'ferry', 'cruise_liner', 'hotel']);
+
+/** 船舶モチーフ（貨物船・客船・豪華客船）。海面描画・屋上降下無効・CREW ONLY 判定の基準。 */
+export const SHIP_MOTIF_IDS: ReadonlySet<MotifId> = new Set<MotifId>(['cargo_ship', 'ferry', 'cruise_liner']);
+
+/** 部屋ゾーンごとの壁面・床スラブ塗り分け（buildRoomAwareWalls / buildFloorSlabs）を使う専用モチーフ。 */
+export const ZONED_MOTIF_IDS: ReadonlySet<MotifId> = new Set<MotifId>(['ferry', 'cruise_liner', 'hotel']);
 
 /**
  * 後から追加したモチーフ。既存シードの建物（共有 URL・お気に入り）を変えないよう、
  * 従来の一覧で選ぶ前に別ハッシュで一定割合だけ割り当てる（Motif.motifFromSeed / StageVariant）。
  */
-export const LATE_MOTIF_IDS: ReadonlySet<MotifId> = new Set<MotifId>(['downtown']);
+export const LATE_MOTIF_IDS: ReadonlySet<MotifId> = new Set<MotifId>(['downtown', 'university']);
 
 export interface MapData {
   id: string;
@@ -200,6 +222,24 @@ export interface MapData {
   vehicles?: StagingVehicleDef[];
   /** いま使っている突入口の id（applyEntryPoint が設定する） */
   activeEntryId?: string;
+  /** 立てこもりの家具配置の結果（world/SiegeDressing.ts が足す） */
+  dressing?: SiegeDressingInfo;
+}
+
+/** 立てこもりの盾の並べ方。semicircle = 拠点の半円、row = 入口に向いた列、stagger = 廊下の互い違い、single = 1 個 */
+export type SiegeFormationKind = 'semicircle' | 'row' | 'stagger' | 'single';
+export interface SiegeFormation {
+  kind: SiegeFormationKind;
+  roomId: string;
+  /** 盾の数 */
+  props: number;
+}
+export interface SiegeDressingInfo {
+  formations: SiegeFormation[];
+  /** 目標の陣形の数 */
+  target: number;
+  /** 突入口から最初に見える 1 か所を置いた部屋。置けなければ null */
+  entryRoomId: string | null;
 }
 
 /** 突入口の種類。front = メイン玄関、rear = 裏口・通用口、roof = ヘリで屋上へ降下 */
@@ -211,6 +251,8 @@ export interface EntryPointDef {
   kind: EntryPointKind;
   /** 地上の待機位置（車両の裏）か、ヘリで降りた屋上か */
   method: 'ground' | 'heli';
+  /** 船の甲板へ降りる突入口だけに付く（文言の切り替えに使う） */
+  zone?: 'deck';
   /** 突入口の名前（日本語 / 英語） */
   labelJa: string;
   labelEn: string;
@@ -1015,6 +1057,158 @@ export interface DowntownGeneratorTemplate {
   entities: ModularEntitiesDef;
 }
 
+// ---------- Zoned generators (passenger ship / hotel) ----------
+
+/** 客用／従業員用のどちらかに属する部屋候補 */
+export interface ZonedRoomDef extends DedicatedRoomDef {
+  zone: 'guest' | 'staff';
+  /** 省略時はゾーン既定の床材（guest: carpet / wood, staff: metal / tile） */
+  floorMaterial?: string;
+}
+
+/** 客船（ferry。2〜3 層）と豪華客船（cruise_liner。3 層 + 吹き抜け大広間）の生成テンプレート */
+export interface PassengerShipGeneratorTemplate {
+  type: 'passenger_ship';
+  id: 'ferry' | 'cruise_liner';
+  motif: 'ferry' | 'cruise_liner';
+  name: string;
+  summaries: string[];
+  wallThickness: number;
+  slabThickness: number;
+  /** 室内の有効高。階高 − スラブ厚以下 */
+  ceilingHeight: number;
+  snap: ModularSnap;
+  maxAttempts: number;
+  stairs: {
+    steps: number;
+    rise: number;
+    run: number;
+    /** 従業員階段・左舷の外階段の幅 */
+    width: number;
+    /** 客用階段の幅 */
+    guestWidth: number;
+    /** タラップの幅 */
+    gangwayWidth: number;
+    /** 階段室の両端の踊り場の長さ（階段室の長さ = steps × run + landing × 2） */
+    landing: number;
+    railHeight: number;
+  };
+  hull: {
+    beam: NumRange;
+    /** 前部甲板の長さ。左舷の外階段と、その手前の踊り場が入ること */
+    foreDeckLength: NumRange;
+    /** 両舷の側廊の幅。外階段の幅 + 0.6 以上 */
+    promenadeWidth: NumRange;
+    /** 客用帯の長さ（cruise_liner は吹き抜け大広間の後ろの中央帯） */
+    guestLength: NumRange;
+    /** 従業員帯の長さ（階段室 + 前室） */
+    staffLength: NumRange;
+  };
+  /** true で 1〜2 層貫通の吹き抜け大広間を生成（cruise_liner のみ true） */
+  atrium: boolean;
+  /** 3 層目の生成確率（ferry: 0.5、cruise_liner: 1.0） */
+  thirdDeckChance: number;
+  corridorWidth: { guest: number; staff: number };
+  names: {
+    pier: string;
+    foreDeck: string;
+    atrium: string;
+    atriumFoyer: string;
+    atriumGallery: string;
+    guestCorridor: string;
+    staffCorridor: string;
+    staffVestibule: string;
+    staffLanding: string;
+    guestStair: string;
+    staffStair: string;
+    promenadeStarboard: string;
+    promenadePort: string;
+  };
+  decks: {
+    deck1Guest: { count: NumRange; defs: ZonedRoomDef[] };
+    deck1Staff: { count: NumRange; defs: ZonedRoomDef[] };
+    deck2Guest: { count: NumRange; defs: ZonedRoomDef[] };
+    deck2Staff: { count: NumRange; defs: ZonedRoomDef[] };
+    deck3Guest: { count: NumRange; defs: ZonedRoomDef[] };
+    deck3Staff: { count: NumRange; defs: ZonedRoomDef[] };
+  };
+  pier: { depth: number; bollards: NumRange };
+  window: { width: number; height: number; sill: number; spacing: number };
+  site: DedicatedSiteDef;
+  /**
+   * staffWidth は従業員区画の扉の幅。通路へ開いた扉板の脇を人が通れるよう、狭い通路に合わせて客用（width）より狭くする
+   */
+  door: DedicatedDoorDef & { staffWidth: number };
+  furnitureGap: number;
+  wallClearance: number;
+  entities: ModularEntitiesDef;
+}
+
+/** ホテル（3 層）の生成テンプレート。2・3 層の客室の奥行は、建物の奥行から廊下と従業員帯を引いて前後 2 列に配分する */
+export interface HotelGeneratorTemplate {
+  type: 'hotel';
+  id: 'hotel';
+  motif: 'hotel';
+  name: string;
+  summaries: string[];
+  wallThickness: number;
+  slabThickness: number;
+  /** 室内の有効高。階高 − スラブ厚以下 */
+  ceilingHeight: number;
+  snap: ModularSnap;
+  maxAttempts: number;
+  stairs: {
+    steps: number;
+    rise: number;
+    run: number;
+    guestWidth: number;
+    staffWidth: number;
+    /** 階段室の両端の踊り場の長さ（階段室の長さ = steps × run + landing × 2） */
+    landing: number;
+    railHeight: number;
+  };
+  building: {
+    width: NumRange;
+    depth: NumRange;
+    /** 裏側の従業員帯の奥行（従業員通路を含む） */
+    staffBandDepth: NumRange;
+    guestCorridorWidth: number;
+    staffCorridorWidth: number;
+    /** 2・3 層で従業員通路と客室廊下を結ぶ連絡通路の幅 */
+    serviceLinkWidth: number;
+    /** 正面アプローチの奥行 */
+    frontPorticoDepth: number;
+    /** 裏手の搬入ヤードの奥行 */
+    rearYardDepth: number;
+    /** 1 層の階段ホール（ロビーと主階段室の扉をつなぐ、宴会場の手前の帯）の奥行 */
+    stairHallDepth: number;
+  };
+  names: {
+    frontApproach: string;
+    rearYard: string;
+    lobby: string;
+    guestCorridor: string;
+    staffCorridor: string;
+    serviceLink: string;
+    stairHall: string;
+    guestStair: string;
+    staffStair: string;
+  };
+  floors: {
+    f1Guest: { count: NumRange; defs: ZonedRoomDef[] };
+    f1Staff: { count: NumRange; defs: ZonedRoomDef[] };
+    upperGuest: { roomsPerSide: NumRange; defs: ZonedRoomDef[] };
+    upperStaff: { count: NumRange; defs: ZonedRoomDef[] };
+  };
+  window: { width: number; height: number; sill: number; spacing: number };
+  site: DedicatedSiteDef;
+  /** staffWidth は従業員区画と階段室の扉の幅。通路へ開いた扉板の脇を人が通れるよう、客用（width）より狭くする */
+  door: DedicatedDoorDef & { entranceWidth: number; dockWidth: number; staffWidth: number };
+  furnitureGap: number;
+  wallClearance: number;
+  entities: ModularEntitiesDef;
+}
+
 /** 生成テンプレート（validateGeneratorTemplate の戻り値・generator/index.ts の generateMap の入力）。 */
 export type GeneratorTemplate =
   | HouseGeneratorTemplate
@@ -1022,7 +1216,9 @@ export type GeneratorTemplate =
   | AircraftGeneratorTemplate
   | SupermarketGeneratorTemplate
   | CargoShipGeneratorTemplate
-  | DowntownGeneratorTemplate;
+  | PassengerShipGeneratorTemplate
+  | DowntownGeneratorTemplate
+  | HotelGeneratorTemplate;
 /** GeneratorTemplate の別名（WP-1 からの互換） */
 export type AnyGeneratorTemplate = GeneratorTemplate;
 
@@ -1990,6 +2186,24 @@ export interface SiegeConfig {
   standoff: SiegeStandoffConfig;
   /** SWAT の待機エリアと突入口の候補（両モード共通） */
   entry: SiegeEntryConfig;
+  /** 立てこもりの家具配置（両モード共通） */
+  dressing: SiegeDressingConfig;
+}
+
+export type SiegeScale = 'small' | 'medium' | 'large';
+/** 立てこもりの家具配置（siege.json の dressing）。world/SiegeDressing.ts が使う。 */
+export interface SiegeDressingConfig {
+  enabled: boolean;
+  /** マップの規模ごとの、陣形（盾のまとまり）の数 */
+  formations: Record<SiegeScale, NumRange>;
+  /** 廊下の互い違いの上限 */
+  maxStagger: Record<SiegeScale, number>;
+  /** 窓にマットレスを立てかける確率（0〜1） */
+  mattressChance: number;
+  /** 盾の裏で構える容疑者の割合の上限（0〜1） */
+  postShare: number;
+  /** 突入が始まってから盾の裏を守る最長の秒数 */
+  postHoldSec: number;
 }
 
 /**

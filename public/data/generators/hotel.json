@@ -1,0 +1,270 @@
+{
+  "type": "hotel",
+  "id": "hotel",
+  "motif": "hotel",
+  "name": "ホテル",
+  "summaries": ["都市部のホテルで立てこもりが始まってから約1時間が経過した。正面のロビーと裏手の搬入口のどちらから踏み込むかを見極め、表の客室階と裏の従業員区画を制圧せよ。", "通報から約1時間、包囲が完了したホテル事案。客室の扉が並ぶ廊下と、厨房やリネン室の裏動線の死角に警戒して人質を確保せよ。"],
+  "wallThickness": 0.2,
+  "slabThickness": 0.24,
+  "ceilingHeight": 2.96,
+  "snap": 0.25,
+  "maxAttempts": 40,
+  "stairs": {"steps": 16, "rise": 0.2, "run": 0.27, "guestWidth": 1.6, "staffWidth": 1.15, "landing": 1.84, "railHeight": 1.05},
+  "building": {
+    "width": {"min": 24, "max": 28},
+    "depth": {"min": 18.5, "max": 21},
+    "staffBandDepth": {"min": 6.25, "max": 7},
+    "guestCorridorWidth": 2.4,
+    "staffCorridorWidth": 2.1,
+    "serviceLinkWidth": 1.8,
+    "stairHallDepth": 2.0,
+    "frontPorticoDepth": 4.5,
+    "rearYardDepth": 5.5
+  },
+  "names": {
+    "frontApproach": "正面アプローチ",
+    "rearYard": "裏手搬入ヤード",
+    "lobby": "メインロビー",
+    "guestCorridor": "客用廊下",
+    "staffCorridor": "従業員通路",
+    "serviceLink": "連絡通路",
+    "stairHall": "階段ホール",
+    "guestStair": "主階段室",
+    "staffStair": "従業員階段室"
+  },
+  "floors": {
+    "f1Guest": {
+      "count": {"min": 4, "max": 4},
+      "defs": [
+        {
+          "id": "hotel_lobby",
+          "name": "メインロビー",
+          "zone": "guest",
+          "width": {"min": 8.5, "max": 12.5},
+          "spawnWeight": 1,
+          "floorMaterial": "marble",
+          "weight": 1,
+          "minCount": 1,
+          "maxCount": 1,
+          "furniture": [
+            {"id": "reception_desk", "width": 2.6, "depth": 0.8, "height": 1.15, "place": "wall", "chance": 1, "count": {"min": 1, "max": 1}},
+            {"id": "sofa", "width": 1.9, "depth": 0.85, "height": 0.8, "place": "wall", "chance": 1, "count": {"min": 3, "max": 3}},
+            {"id": "coffee_table", "width": 1, "depth": 0.6, "height": 0.45, "place": "center", "chance": 1, "count": {"min": 1, "max": 1}},
+            {"id": "planter", "width": 0.6, "depth": 0.6, "height": 1.1, "place": "corner", "chance": 1, "count": {"min": 3, "max": 4}},
+            {"id": "column", "width": 0.6, "depth": 0.6, "height": 2.96, "place": "center", "chance": 1, "count": {"min": 2, "max": 3}}
+          ]
+        },
+        {
+          "id": "banquet_hall",
+          "name": "宴会場",
+          "zone": "guest",
+          "width": {"min": 8, "max": 8},
+          "spawnWeight": 2,
+          "floorMaterial": "carpet",
+          "weight": 1,
+          "minCount": 1,
+          "maxCount": 1,
+          "furniture": [
+            {"id": "banquet_table", "width": 1.3, "depth": 1.3, "height": 0.76, "place": "center", "chance": 1, "count": {"min": 4, "max": 6}},
+            {"id": "buffet_counter", "width": 2.4, "depth": 0.9, "height": 1.15, "place": "wall", "chance": 1, "count": {"min": 1, "max": 1}},
+            {"id": "podium", "width": 0.7, "depth": 0.6, "height": 1.1, "place": "wall", "chance": 1, "count": {"min": 1, "max": 1}},
+            {"id": "speaker", "width": 0.5, "depth": 0.45, "height": 1.3, "place": "corner", "chance": 0.8, "count": {"min": 1, "max": 1}},
+            {"id": "piano", "width": 1.5, "depth": 1.4, "height": 1, "place": "corner", "chance": 0.7, "count": {"min": 1, "max": 1}}
+          ]
+        },
+        {
+          "id": "hotel_bar",
+          "name": "バーラウンジ",
+          "zone": "guest",
+          "width": {"min": 7.5, "max": 7.5},
+          "spawnWeight": 1.6,
+          "floorMaterial": "wood",
+          "weight": 1,
+          "minCount": 1,
+          "maxCount": 1,
+          "furniture": [
+            {"id": "bar", "width": 3, "depth": 0.75, "height": 1.1, "place": "wall", "chance": 1, "count": {"min": 1, "max": 1}},
+            {"id": "booth_seat", "width": 1.6, "depth": 0.75, "height": 1.1, "place": "wall", "chance": 1, "count": {"min": 1, "max": 2}},
+            {"id": "sofa", "width": 1.9, "depth": 0.85, "height": 0.8, "place": "wall", "chance": 0.7, "count": {"min": 1, "max": 1}},
+            {"id": "coffee_table", "width": 1, "depth": 0.6, "height": 0.45, "place": "center", "chance": 1, "count": {"min": 1, "max": 2}}
+          ]
+        },
+        {
+          "id": "guest_restroom",
+          "name": "化粧室",
+          "zone": "guest",
+          "width": {"min": 7.5, "max": 7.5},
+          "spawnWeight": 0.5,
+          "floorMaterial": "tile",
+          "weight": 1,
+          "minCount": 1,
+          "maxCount": 1,
+          "furniture": [
+            {"id": "stall", "width": 1, "depth": 1.4, "height": 2, "place": "wall", "chance": 1, "count": {"min": 2, "max": 3}},
+            {"id": "sink", "width": 0.6, "depth": 0.45, "height": 0.9, "place": "wall", "chance": 1, "count": {"min": 2, "max": 2}}
+          ]
+        }
+      ]
+    },
+    "f1Staff": {
+      "count": {"min": 2, "max": 2},
+      "defs": [
+        {
+          "id": "loading_dock",
+          "name": "搬入口",
+          "zone": "staff",
+          "width": {"min": 8, "max": 10},
+          "spawnWeight": 1.3,
+          "floorMaterial": "concrete",
+          "weight": 1,
+          "minCount": 1,
+          "maxCount": 1,
+          "furniture": [
+            {"id": "pallet", "width": 1.2, "depth": 0.85, "height": 0.16, "place": "center", "chance": 1, "count": {"min": 1, "max": 2}},
+            {"id": "crates", "width": 1, "depth": 0.8, "height": 1, "place": "corner", "chance": 1, "count": {"min": 1, "max": 2}},
+            {"id": "metal_rack", "width": 1.8, "depth": 0.6, "height": 2, "place": "wall", "chance": 1, "count": {"min": 1, "max": 2}},
+            {"id": "tool_shelf", "width": 1.4, "depth": 0.5, "height": 1.8, "place": "wall", "chance": 0.7, "count": {"min": 1, "max": 1}}
+          ]
+        },
+        {
+          "id": "hotel_kitchen",
+          "name": "厨房",
+          "zone": "staff",
+          "width": {"min": 8, "max": 10},
+          "spawnWeight": 1.8,
+          "floorMaterial": "tile",
+          "weight": 1,
+          "minCount": 1,
+          "maxCount": 1,
+          "furniture": [
+            {"id": "kitchen_counter", "width": 1.9, "depth": 0.75, "height": 0.92, "place": "wall", "chance": 1, "count": {"min": 2, "max": 3}},
+            {"id": "table", "width": 1.8, "depth": 0.8, "height": 0.9, "place": "center", "chance": 1, "count": {"min": 1, "max": 2}},
+            {"id": "fridge", "width": 0.8, "depth": 0.75, "height": 1.9, "place": "wall", "chance": 1, "count": {"min": 1, "max": 2}},
+            {"id": "metal_rack", "width": 1.5, "depth": 0.55, "height": 1.9, "place": "wall", "chance": 1, "count": {"min": 1, "max": 1}}
+          ]
+        }
+      ]
+    },
+    "upperGuest": {
+      "roomsPerSide": {"min": 2, "max": 3},
+      "defs": [
+        {
+          "id": "guest_room",
+          "name": "客室",
+          "zone": "guest",
+          "width": {"min": 3.9, "max": 6.7},
+          "spawnWeight": 1.6,
+          "floorMaterial": "carpet",
+          "weight": 3,
+          "minCount": 0,
+          "maxCount": 10,
+          "furniture": [
+            {"id": "bed", "width": 1.5, "depth": 2, "height": 0.6, "place": "wall", "chance": 1, "count": {"min": 1, "max": 1}},
+            {"id": "tv_board", "width": 1.4, "depth": 0.45, "height": 0.55, "place": "wall", "chance": 1, "count": {"min": 1, "max": 1}},
+            {"id": "wardrobe", "width": 1.2, "depth": 0.6, "height": 2, "place": "wall", "chance": 1, "count": {"min": 1, "max": 1}},
+            {"id": "desk", "width": 1.2, "depth": 0.6, "height": 0.75, "place": "wall", "chance": 0.7, "count": {"min": 1, "max": 1}},
+            {"id": "sofa", "width": 1.6, "depth": 0.8, "height": 0.8, "place": "wall", "chance": 0.4, "count": {"min": 1, "max": 1}}
+          ]
+        },
+        {
+          "id": "hotel_suite",
+          "name": "スイート",
+          "zone": "guest",
+          "width": {"min": 7, "max": 9.2},
+          "spawnWeight": 1.8,
+          "floorMaterial": "carpet",
+          "weight": 1,
+          "minCount": 0,
+          "maxCount": 4,
+          "furniture": [
+            {"id": "bed", "width": 2, "depth": 2.1, "height": 0.6, "place": "wall", "chance": 1, "count": {"min": 1, "max": 1}},
+            {"id": "sofa", "width": 1.9, "depth": 0.85, "height": 0.8, "place": "wall", "chance": 1, "count": {"min": 1, "max": 1}},
+            {"id": "coffee_table", "width": 1, "depth": 0.6, "height": 0.45, "place": "center", "chance": 1, "count": {"min": 1, "max": 1}},
+            {"id": "tv_board", "width": 1.4, "depth": 0.45, "height": 0.55, "place": "wall", "chance": 1, "count": {"min": 1, "max": 1}},
+            {"id": "wardrobe", "width": 1.2, "depth": 0.6, "height": 2, "place": "wall", "chance": 1, "count": {"min": 1, "max": 1}},
+            {"id": "bar", "width": 1.8, "depth": 0.7, "height": 1.1, "place": "wall", "chance": 0.6, "count": {"min": 1, "max": 1}}
+          ]
+        }
+      ]
+    },
+    "upperStaff": {
+      "count": {"min": 2, "max": 2},
+      "defs": [
+        {
+          "id": "linen_room",
+          "name": "リネン室",
+          "zone": "staff",
+          "width": {"min": 8, "max": 10},
+          "spawnWeight": 1.4,
+          "floorMaterial": "tile",
+          "weight": 1,
+          "minCount": 1,
+          "maxCount": 1,
+          "furniture": [
+            {"id": "laundry_washer", "width": 0.9, "depth": 0.8, "height": 1, "place": "wall", "chance": 1, "count": {"min": 2, "max": 3}},
+            {"id": "shelf", "width": 1.4, "depth": 0.45, "height": 1.8, "place": "wall", "chance": 1, "count": {"min": 1, "max": 2}},
+            {"id": "metal_rack", "width": 1.8, "depth": 0.6, "height": 2, "place": "wall", "chance": 1, "count": {"min": 1, "max": 2}},
+            {"id": "table", "width": 1.8, "depth": 0.8, "height": 0.9, "place": "center", "chance": 0.8, "count": {"min": 1, "max": 1}}
+          ]
+        },
+        {
+          "id": "service_pantry",
+          "name": "配膳室",
+          "zone": "staff",
+          "width": {"min": 8, "max": 10},
+          "spawnWeight": 1.2,
+          "floorMaterial": "tile",
+          "weight": 1,
+          "minCount": 0,
+          "maxCount": 1,
+          "furniture": [
+            {"id": "kitchen_counter", "width": 1.9, "depth": 0.75, "height": 0.92, "place": "wall", "chance": 1, "count": {"min": 1, "max": 2}},
+            {"id": "fridge", "width": 0.8, "depth": 0.75, "height": 1.9, "place": "wall", "chance": 1, "count": {"min": 1, "max": 1}},
+            {"id": "shelf", "width": 1.4, "depth": 0.45, "height": 1.8, "place": "wall", "chance": 1, "count": {"min": 1, "max": 2}}
+          ]
+        },
+        {
+          "id": "mechanical_room",
+          "name": "機械室",
+          "zone": "staff",
+          "width": {"min": 8, "max": 10},
+          "spawnWeight": 1.7,
+          "floorMaterial": "concrete",
+          "weight": 1,
+          "minCount": 0,
+          "maxCount": 1,
+          "furniture": [
+            {"id": "generator_unit", "width": 2.4, "depth": 1.2, "height": 1.6, "place": "center", "chance": 1, "count": {"min": 1, "max": 1}},
+            {"id": "pipe_rack", "width": 2, "depth": 0.55, "height": 2, "place": "wall", "chance": 1, "count": {"min": 2, "max": 3}},
+            {"id": "console_bank", "width": 1.8, "depth": 0.7, "height": 1.3, "place": "wall", "chance": 1, "count": {"min": 1, "max": 1}},
+            {"id": "drums", "width": 1, "depth": 1, "height": 1.1, "place": "corner", "chance": 0.8, "count": {"min": 1, "max": 1}}
+          ]
+        }
+      ]
+    }
+  },
+  "window": {"width": 1.6, "height": 1.4, "sill": 1.1, "spacing": 3.2},
+  "site": {
+    "rotationsAllowed": [0,90,180,270],
+    "mirrorAllowed": true,
+    "margin": 3,
+    "spawnSetback": 4.5,
+    "allyLateralOffset": 1.15,
+    "allyBackOffset": 0.6,
+    "approachName": "正面アプローチ"
+  },
+  "door": {"width": 1.2, "entranceWidth": 2, "dockWidth": 1.6, "staffWidth": 0.9, "maxAngle": 105, "margin": 0.2, "swingClearance": 0.35, "lockedChance": 0.3, "maxLocked": 4},
+  "furnitureGap": 0.9,
+  "wallClearance": 0.9,
+  "entities": {
+    "suspects": {"min": 3, "max": 7},
+    "civilians": {"min": 3, "max": 8},
+    "suspectProfiles": [{"profile": "armed_militant", "weight": 4, "max": 9}, {"profile": "nervous_robber", "weight": 2, "max": 5}, {"profile": "hardcore_leader", "weight": 1, "max": 2}],
+    "civilianProfile": "frightened_civilian",
+    "minSpawnDistance": 10,
+    "hostagePairChance": 0.55,
+    "clearance": 0.45,
+    "briefingUncertainty": 2,
+    "minEntitySeparation": 1
+  }
+}

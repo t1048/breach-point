@@ -272,7 +272,8 @@ describe('Phase 1: modular motif structure (1-1 to 1-4)', () => {
     for (const [key, ap] of Object.entries(report.approach)) {
       const motifId = key.split(':')[0] as MotifId;
       expect(ap.assaultLaneViolations, `M13 assaultLaneViolations ${key}`).toBe(0);
-      expect(ap.minSpawnDist, `M13 minSpawnDist ${key}`).toBeGreaterThanOrEqual(1.7);
+      // PropClearance の SPAWN_CLEAR と同じく、箱の端からの距離で測る
+      expect(ap.minSpawnDist, `M13 minSpawnDist ${key}`).toBeGreaterThanOrEqual(1.4);
       if (FACILITY_APPROACH_MOTIFS.has(motifId)) {
         expect(ap.avgMotifProps, `M13 avgMotifProps ${key}`).toBeGreaterThanOrEqual(1.5);
       }

@@ -1,10 +1,12 @@
 import * as GFX from '../gfx';
-import type { GameEventBus } from '../core/events';
+import type { GameEventBus, NoiseSource } from '../core/events';
 import { disposeObject } from '../core/dispose';
 import { t as tr } from '../core/i18n';
 import { invalidateColliderIndex, rayHitAABB, raycastColliders } from './ColliderIndex';
 import { batchStaticMeshes } from './StaticBatcher';
-import type { DoorConfig, DoorDef, MapData } from '../core/types';
+import type { DoorConfig, DoorDef, MapData, MotifId } from '../core/types';
+import { SHIP_MOTIF_IDS } from '../core/types';
+import { motifById } from './Motif';
 import type { InputManager } from '../core/InputManager';
 import type { PlayerController } from '../player/PlayerController';
 import type { Interaction } from '../player/Interaction';
@@ -78,6 +80,72 @@ interface DoorMaterials {
 interface SharedDoorResources {
   materials: DoorMaterials;
   leafMaterialPool: Map<string, GFX.Material>;
+  restrictedPlate?: GFX.MeshStandardMaterial;
+  restrictedSign?: 'CREW ONLY' | 'STAFF ONLY';
+}
+
+function resolveRestrictedSign(motif: MotifId | undefined): 'CREW ONLY' | 'STAFF ONLY' {
+  if (motif === undefined) return 'STAFF ONLY';
+  const def = motifById(motif);
+  if (def.restrictedSign) return def.restrictedSign;
+  return SHIP_MOTIF_IDS.has(motif) ? 'CREW ONLY' : 'STAFF ONLY';
+}
+
+function createRestrictedSignMaterial(
+  text: 'CREW ONLY' | 'STAFF ONLY',
+  markShared = false,
+): GFX.MeshStandardMaterial {
+  let map: GFX.CanvasTexture | undefined;
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 96;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      // 黄黒の警告枠＋白地に濃色の警告文字
+      ctx.fillStyle = '#e5b82e';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#181a1d';
+      for (let x = -canvas.height; x < canvas.width + canvas.height; x += 24) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x + 12, 0);
+        ctx.lineTo(x + 12 - canvas.height, canvas.height);
+        ctx.lineTo(x - canvas.height, canvas.height);
+        ctx.closePath();
+        ctx.fill();
+      }
+      const pad = 10;
+      ctx.fillStyle = '#f5f4f0';
+      ctx.fillRect(pad, pad, canvas.width - pad * 2, canvas.height - pad * 2);
+      ctx.strokeStyle = '#181a1d';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(pad + 1.5, pad + 1.5, canvas.width - (pad + 1.5) * 2, canvas.height - (pad + 1.5) * 2);
+      ctx.fillStyle = '#b42318';
+      ctx.fillRect(pad + 3, pad + 3, canvas.width - (pad + 3) * 2, 18);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('AUTHORIZED PERSONNEL', canvas.width / 2, pad + 12);
+      ctx.fillStyle = '#181a1d';
+      ctx.font = 'bold 29px sans-serif';
+      ctx.fillText(text, canvas.width / 2, pad + 51);
+      map = new GFX.CanvasTexture(canvas);
+      map.colorSpace = GFX.SRGBColorSpace;
+      map.wrapS = GFX.ClampToEdgeWrapping;
+      map.wrapT = GFX.ClampToEdgeWrapping;
+      map.userData.shared = markShared;
+    }
+  }
+  const mat = new GFX.MeshStandardMaterial({
+    color: map ? 0xffffff : 0xe5b82e,
+    roughness: 0.48,
+    metalness: 0.12,
+    ...(map ? { map } : {}),
+  });
+  if (markShared) mat.userData.shared = true;
+  return mat;
 }
 
 function createDoorMaterials(textures?: TextureLibrary, markShared = false): DoorMaterials {
@@ -154,6 +222,7 @@ export class Door {
   readonly maxAngle: number;
   readonly peekAngle: number;
   readonly double: boolean;
+  readonly restricted: boolean;
   locked: boolean;
   /** 補強施錠（閂・ウェッジ）が施されているか。蹴破り回数 +2・キーピック時間 ×1.8・C2 優先対象。 */
   reinforced = false;
@@ -188,6 +257,8 @@ export class Door {
   private readonly pivot = new GFX.Group();
   private readonly rightPivot: GFX.Group | null;
   private readonly reinforceMat: GFX.Material;
+  private readonly restrictedPlateMat: GFX.MeshStandardMaterial | null;
+  private readonly ownsRestrictedPlateMat: boolean;
   private reinforceBuilt = false;
   private reinforceGroup: GFX.Group | null = null;
   private reinforceRightGroup: GFX.Group | null = null;
@@ -205,6 +276,7 @@ export class Door {
     this.locked = def.locked;
     this.width = def.width ?? DEFAULT_WIDTH;
     this.double = def.double === true;
+    this.restricted = def.restricted === true;
     this.maxAngle = def.maxAngle;
     this.peekAngle = Math.min(cfg.peekAngle, def.maxAngle);
     this.sillY = def.y ?? 0;
@@ -244,6 +316,18 @@ export class Door {
     }
     const mats = shared?.materials ?? createDoorMaterials(this.textures, false);
     this.reinforceMat = mats.hinge;
+    if (this.restricted) {
+      if (shared?.restrictedPlate) {
+        this.restrictedPlateMat = shared.restrictedPlate;
+        this.ownsRestrictedPlateMat = false;
+      } else {
+        this.restrictedPlateMat = createRestrictedSignMaterial(shared?.restrictedSign ?? 'STAFF ONLY', false);
+        this.ownsRestrictedPlateMat = true;
+      }
+    } else {
+      this.restrictedPlateMat = null;
+      this.ownsRestrictedPlateMat = false;
+    }
     this.buildMesh(mats);
     // 扉板の部材（木部・金物）はピボットごとに高々 2 ドロー（木 1 + 金属 1）へ統合し、全ドアでマテリアルを共有する
     batchStaticMeshes(this.pivot, 0, shared?.leafMaterialPool);
@@ -534,6 +618,21 @@ export class Door {
     if (includeAstragal) {
       addBox(0.024, leafH, th + 0.008, dirSign * (leafW + 0.002), leafCy, 0, mats.frame, 'door-astragal');
     }
+
+    // 8. 立入禁止プレート（扉板の両面に貼り、ピボットと一緒に回転する）
+    if (this.restricted && this.restrictedPlateMat) {
+      const plateW = Math.min(0.42, Math.max(0.18, panelW * 0.72));
+      const plateH = plateW * (0.14 / 0.42);
+      const plateY = Math.min(floorGap + leafH - topRailH - plateH / 2 - 0.04, Math.max(handleY + 0.28, 1.48));
+      const plateGeo = new GFX.PlaneGeometry(plateW, plateH);
+      for (const side of [-1, 1]) {
+        const plate = new GFX.Mesh(plateGeo, this.restrictedPlateMat);
+        plate.position.set(panelCx, plateY, side * (th / 2 + 0.004));
+        if (side < 0) plate.rotation.y = Math.PI;
+        plate.name = 'door-restricted-sign';
+        targetPivot.add(plate);
+      }
+    }
   }
 
   private applyMesh(): void {
@@ -598,9 +697,9 @@ export class Door {
 
   /**
    * 目標角度を設定（施錠中は false）。閉状態から開く時は、プレイヤーの反対側へ振る。
-   * fast = ドアノブ操作（速い・音が大きい）。
+   * fast = ドアノブ操作（速い・音が大きい）。source = 音を立てた側（省略時は不明 = 突入側とみなされる）。
    */
-  command(targetDeg: number, fast: boolean, playerX: number, playerZ: number): boolean {
+  command(targetDeg: number, fast: boolean, playerX: number, playerZ: number, source?: NoiseSource): boolean {
     if (this.disposed || this.locked) return false;
     const target = Math.max(0, Math.min(this.maxAngle, targetDeg));
     if (Math.abs(target - this.targetAngle) < EPS && !this.isMoving) return false;
@@ -614,6 +713,7 @@ export class Door {
       pos: { x: this.cx, y: this.sillY + 1, z: this.cz },
       radius: fast ? this.cfg.noise.fastRadius : this.cfg.noise.slowRadius,
       kind: 'door',
+      ...(source ? { source } : {}),
     });
     return true;
   }
@@ -681,21 +781,21 @@ export class Door {
    * faction 'suspect' は 1 回で開く（容疑者の施錠・開閉は command / locked 代入のまま）。
    * 成功時だけ解錠して全開し、doorBreached を発行する。noise(kind:'breach') は毎蹴り。
    */
-  breach(playerX: number, playerZ: number, faction: 'swat' | 'suspect' = 'swat'): boolean {
+  breach(playerX: number, playerZ: number, faction: 'swat' | 'suspect' = 'swat', source?: NoiseSource): boolean {
     if (this.disposed) return false;
     if (this.stage === 'open' && !this.isMoving) return false;
     if (faction === 'swat') {
       if (this.swatKickCooldown > 0) return false;
       this.swatKickCooldown = SWAT_KICK_GAP_SEC;
       this.swatKicks += 1;
-      this.emitBreachNoise();
+      this.emitBreachNoise(source);
       const neededKicks = swatBreachKicks(this.id) + (this.reinforced ? 2 : 0);
       if (this.swatKicks < neededKicks) {
         this.beginKickRecoil(playerX, playerZ);
         return false;
       }
     }
-    return this.finishBreach(playerX, playerZ, faction !== 'swat');
+    return this.finishBreach(playerX, playerZ, faction !== 'swat', this.cfg.breach.speedMultiplier, source);
   }
 
   /**
@@ -709,9 +809,9 @@ export class Door {
     return this.finishBreach(fromX, fromZ, false, Math.max(8, this.cfg.breach.speedMultiplier));
   }
 
-  private emitBreachNoise(): { x: number; y: number; z: number } {
+  private emitBreachNoise(source?: NoiseSource): { x: number; y: number; z: number } {
     const pos = { x: this.cx, y: this.sillY + 1, z: this.cz };
-    this.bus.emit('noise', { pos, radius: this.cfg.breach.noiseRadius, kind: 'breach' });
+    this.bus.emit('noise', { pos, radius: this.cfg.breach.noiseRadius, kind: 'breach', ...(source ? { source } : {}) });
     return pos;
   }
 
@@ -733,6 +833,7 @@ export class Door {
     playerZ: number,
     emitNoise: boolean,
     speedMul = this.cfg.breach.speedMultiplier,
+    source?: NoiseSource,
   ): boolean {
     if (this.angle < EPS) {
       this.swingSign = -this.sideOf(playerX, playerZ);
@@ -745,27 +846,27 @@ export class Door {
     this.setReinforced(false);
     this.targetAngle = this.maxAngle;
     this.speedMul = speedMul;
-    const pos = emitNoise ? this.emitBreachNoise() : { x: this.cx, y: this.sillY + 1, z: this.cz };
+    const pos = emitNoise ? this.emitBreachNoise(source) : { x: this.cx, y: this.sillY + 1, z: this.cz };
     const dir = { x: this.n.x * this.swingSign, y: 0, z: this.n.y * this.swingSign };
     this.bus.emit('doorBreached', { doorId: this.id, pos, radius: this.cfg.breach.effectRadius, dir });
     return true;
   }
 
   /** F: 閉→全開 / 開いている(または開き中)→閉。 */
-  toggle(fast: boolean, playerX: number, playerZ: number): boolean {
+  toggle(fast: boolean, playerX: number, playerZ: number, source?: NoiseSource): boolean {
     const closing = this.angle > EPS || this.targetAngle > EPS;
-    return this.command(closing ? 0 : this.maxAngle, fast, playerX, playerZ);
+    return this.command(closing ? 0 : this.maxAngle, fast, playerX, playerZ, source);
   }
 
   /** ホイール: dir > 0 = 開く方向へ 1 段階（閉→ピーク→全開）、dir < 0 = 閉じる方向へ 1 段階。 */
-  stepStage(dir: number, fast: boolean, playerX: number, playerZ: number): boolean {
+  stepStage(dir: number, fast: boolean, playerX: number, playerZ: number, source?: NoiseSource): boolean {
     const stages = [0, this.peekAngle, this.maxAngle];
     const t = this.targetAngle;
     let next: number | undefined;
     if (dir > 0) next = stages.find((s) => s > t + EPS);
     else next = [...stages].reverse().find((s) => s < t - EPS);
     if (next === undefined) return false;
-    return this.command(next, fast, playerX, playerZ);
+    return this.command(next, fast, playerX, playerZ, source);
   }
 
   /**
@@ -808,6 +909,47 @@ export class Door {
     }
     this.syncThrowPass();
     this.applyMesh();
+  }
+
+  /** 現在の角度から閉じ切るまでに扉板が通る範囲に、円（半径 r）が重なるか。 */
+  closingSweepsCircle(px: number, pz: number, r: number): boolean {
+    for (const a of this.closingAngles()) {
+      this.computeBoxes(a, this.tmp);
+      if (this.overlapsCircle(this.tmp, px, pz, r)) return true;
+    }
+    return false;
+  }
+
+  /** 閉じ切るまでに扉板が通る線分（蝶番側の端 → 自由端、胸の高さ）。射線判定を流用した巻き込み確認に使う。 */
+  closingSegments(): Array<[{ x: number; y: number; z: number }, { x: number; y: number; z: number }]> {
+    const y = this.sillY + 1;
+    const out: Array<[{ x: number; y: number; z: number }, { x: number; y: number; z: number }]> = [];
+    for (const angle of this.closingAngles()) {
+      const a = angle * DEG2RAD;
+      for (const [hinge, dir] of this.double ? ([[this.hinge, 1], [this.rightHinge, -1]] as const) : ([[this.hinge, 1]] as const)) {
+        const dx = dir * this.u.x * Math.cos(a) + this.swingSign * this.n.x * Math.sin(a);
+        const dz = dir * this.u.y * Math.cos(a) + this.swingSign * this.n.y * Math.sin(a);
+        out.push([
+          { x: hinge.x, y, z: hinge.y },
+          { x: hinge.x + dx * this.leafWidth, y, z: hinge.y + dz * this.leafWidth },
+        ]);
+      }
+    }
+    return out;
+  }
+
+  /** 動いている扉板を今の角度で止める。 */
+  halt(): void {
+    this.kickRecoil = null;
+    this.targetAngle = this.angle;
+    this.syncThrowPass();
+  }
+
+  private closingAngles(): number[] {
+    const out: number[] = [];
+    for (let a = this.angle; a > 0; a -= 5) out.push(a);
+    out.push(0);
+    return out;
   }
 
   private overlapsCircle(boxes: AABB[], px: number, pz: number, r: number): boolean {
@@ -870,6 +1012,10 @@ export class Door {
     if (this.disposed) return;
     this.disposed = true;
     disposeObject(this.root);
+    if (this.ownsRestrictedPlateMat && this.restrictedPlateMat) {
+      this.restrictedPlateMat.map?.dispose();
+      this.restrictedPlateMat.dispose();
+    }
   }
 }
 
@@ -890,6 +1036,7 @@ export class DoorSystem {
   private readonly eye = new GFX.Vector3();
   private readonly dir = new GFX.Vector3();
   private readonly sharedMaterials: DoorMaterials;
+  private readonly sharedRestrictedPlate: GFX.MeshStandardMaterial | null;
   private readonly leafMaterialPool = new Map<string, GFX.Material>();
   private kickCooldown = 0;
   private pendingKick: { door: Door; timer: number } | null = null;
@@ -911,9 +1058,15 @@ export class DoorSystem {
   ) {
     this.root.name = 'doors';
     this.sharedMaterials = createDoorMaterials(this.textures, true);
+    const restrictedSign = resolveRestrictedSign(map.motif);
+    this.sharedRestrictedPlate = map.doors.some((d) => d.restricted)
+      ? createRestrictedSignMaterial(restrictedSign, true)
+      : null;
     const shared: SharedDoorResources = {
       materials: this.sharedMaterials,
       leafMaterialPool: this.leafMaterialPool,
+      restrictedSign,
+      ...(this.sharedRestrictedPlate ? { restrictedPlate: this.sharedRestrictedPlate } : {}),
     };
     const clearance = map.storyHeight ?? map.ceilingHeight;
     for (const def of map.doors) {
@@ -941,15 +1094,20 @@ export class DoorSystem {
               `ドア(${target.door.stage}): F 開閉 / ホイール 段階${target.fast ? ' [ノブ]' : ''}`,
               `Door (${target.door.stage}): F Open/Close / Wheel Step${target.fast ? ' [Knob]' : ''}`,
             ),
-      onPress: (t) => t.door.toggle(t.fast, this.player.position.x, this.player.position.z),
+      onPress: (t) => t.door.toggle(t.fast, this.player.position.x, this.player.position.z, this.playerNoise),
       // ホイール上(deltaY<0)=開く方向 / 下(deltaY>0)=閉じる方向
       onWheel: (t, steps) => {
         const n = Math.min(Math.abs(steps), 2);
         for (let i = 0; i < n; i++) {
-          t.door.stepStage(steps < 0 ? 1 : -1, t.fast, this.player.position.x, this.player.position.z);
+          t.door.stepStage(steps < 0 ? 1 : -1, t.fast, this.player.position.x, this.player.position.z, this.playerNoise);
         }
       },
     });
+  }
+
+  /** 容疑者モードだけ、プレイヤーの扉の音に印を付ける（味方が敵の音と間違えて持ち場を離れないように） */
+  private get playerNoise(): NoiseSource | undefined {
+    return this.playerFaction === 'suspect' ? 'player' : undefined;
   }
 
   getDoor(id: string): Door | undefined {
@@ -1023,7 +1181,7 @@ export class DoorSystem {
           this.pendingKick = null;
           const maxDist = this.cfg.interactRange + door.width * 0.5 + 0.6;
           if (Math.hypot(x - door.centerX, z - door.centerZ) <= maxDist) {
-            door.breach(x, z, this.playerFaction);
+            door.breach(x, z, this.playerFaction, this.playerNoise);
             this.player.addViewKick(0.032, (Math.random() - 0.5) * 0.02);
           }
         }
@@ -1057,6 +1215,10 @@ export class DoorSystem {
     this.doors.length = 0;
     disposeObject(this.root);
     for (const m of Object.values(this.sharedMaterials) as GFX.Material[]) m.dispose();
+    if (this.sharedRestrictedPlate) {
+      this.sharedRestrictedPlate.map?.dispose();
+      this.sharedRestrictedPlate.dispose();
+    }
     for (const m of this.leafMaterialPool.values()) m.dispose();
     this.leafMaterialPool.clear();
   }

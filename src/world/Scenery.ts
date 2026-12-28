@@ -1,6 +1,11 @@
 import * as GFX from '../gfx';
 import type { BoxDef } from '../core/types';
 import type { TextureName } from './Materials';
+import { blackboard, lecternDesk, lectureDeskRow, libraryStack, noticeBoard } from './SceneryUniversity';
+import {
+  proppedMattress, shovedSofa, stackedBoxes, stackedChairs, tippedDesk, tippedLowTable, tippedTable, toppledShelf,
+} from './SceneryBarricade';
+import { buffetCounter, chandelier, gamingTable, marineEngine, pipeRack, raftRack, theaterSeatRow, ventCowl } from './SceneryShip';
 
 const DEG = Math.PI / 180;
 
@@ -23,18 +28,22 @@ export const SCENERY_PROPS: ReadonlySet<string> = new Set([
   'helm_console', 'ship_bunk', 'life_raft_box',
   'bollard', 'atm_kiosk', 'valet_stand', 'sign_board', 'generator_unit', 'flagpole', 'ice_machine',
   'mic_stand', 'speaker',
+  'lecture_desk_row', 'blackboard', 'lectern_desk', 'library_stack', 'notice_board',
+  'tipped_table', 'tipped_desk', 'tipped_low_table', 'stacked_chairs', 'toppled_shelf', 'propped_mattress', 'shoved_sofa', 'stacked_boxes',
+  'marine_engine', 'pipe_rack', 'buffet_counter', 'gaming_table', 'theater_seat_row', 'chandelier',
+  'banquet_set', 'flatbed_cart', 'vent_cowl', 'raft_rack',
 ]);
 
-type Builder = (g: GFX.Group, def: BoxDef, mat: SceneMat) => void;
+export type Builder = (g: GFX.Group, def: BoxDef, mat: SceneMat) => void;
 
-function box(g: GFX.Group, material: GFX.Material, w: number, h: number, d: number, x: number, y: number, z: number): void {
+export function box(g: GFX.Group, material: GFX.Material, w: number, h: number, d: number, x: number, y: number, z: number): void {
   if (w < 0.008 || h < 0.008 || d < 0.008) return;
   const mesh = new GFX.Mesh(new GFX.BoxGeometry(w, h, d), material);
   mesh.position.set(x, y, z);
   g.add(mesh);
 }
 
-function cyl(g: GFX.Group, material: GFX.Material, r: number, h: number, x: number, y: number, z: number, axis: 'y' | 'x' | 'z' = 'y'): void {
+export function cyl(g: GFX.Group, material: GFX.Material, r: number, h: number, x: number, y: number, z: number, axis: 'y' | 'x' | 'z' = 'y'): void {
   if (r < 0.004 || h < 0.008) return;
   const mesh = new GFX.Mesh(new GFX.CylinderGeometry(r, r, h, 10), material);
   mesh.position.set(x, y, z);
@@ -1527,7 +1536,48 @@ function speaker(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
   box(g, trim, w * 0.98, 0.04, d * 0.96, 0, 0.02, 0);
 }
 
+/** 白い布を掛けた丸い宴会テーブルと椅子。椅子も家具の当たりの枠の内側に収める。 */
+function banquetSet(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const size = Math.min(w, d);
+  const cloth = mat('linen', 0xffffff);
+  const wood = mat('wood', 0x8a5a38);
+  const seat = mat('fabric', 0x9a2c28);
+  const r = size * 0.29;
+  cyl(g, cloth, r, 0.04, 0, h - 0.02, 0);
+  cyl(g, cloth, r * 0.92, h * 0.5, 0, h * 0.72, 0);
+  cyl(g, wood, 0.07, h * 0.5, 0, h * 0.25, 0);
+  cyl(g, mat('metal', 0xd8b060), 0.05, 0.2, 0, h + 0.1, 0);
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3;
+    const chair = new GFX.Group();
+    chair.position.set(Math.sin(a) * size * 0.39, 0, Math.cos(a) * size * 0.39);
+    chair.rotation.y = a;
+    const s = size * 0.19;
+    box(chair, seat, s, 0.06, s, 0, 0.46, 0);
+    box(chair, seat, s, 0.42, 0.04, 0, 0.72, s / 2);
+    for (const x of [-1, 1]) for (const z of [-1, 1]) box(chair, wood, 0.035, 0.45, 0.035, x * s * 0.4, 0.22, z * s * 0.4);
+    g.add(chair);
+    cyl(g, mat('plaster', 0xfaf8f2), size * 0.05, 0.012, Math.sin(a) * r * 0.72, h + 0.008, Math.cos(a) * r * 0.72);
+  }
+}
+
+/** 荷台（手押しの平台車）と積んだ段ボール。 */
+function flatbedCart(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
+  const { width: w, height: h, depth: d } = def;
+  const steel = mat('metal', 0x6a7884);
+  const tire = mat('plaster', 0x1c1c1e);
+  const carton = mat('fabric', 0xb89a70);
+  box(g, steel, w, 0.08, d, 0, 0.24, 0);
+  for (const x of [-1, 1]) for (const z of [-1, 1]) cyl(g, tire, 0.11, 0.07, x * w * 0.36, 0.11, z * d * 0.42, 'z');
+  for (const z of [-1, 1]) box(g, steel, 0.05, h - 0.28, 0.05, -w * 0.47, 0.28 + (h - 0.28) / 2, z * d * 0.4);
+  box(g, steel, 0.05, 0.05, d * 0.86, -w * 0.47, h - 0.02, 0);
+  box(g, carton, w * 0.38, h * 0.42, d * 0.8, -w * 0.18, 0.28 + h * 0.21, 0);
+  box(g, carton, w * 0.34, h * 0.3, d * 0.66, w * 0.24, 0.28 + h * 0.15, d * 0.04);
+}
+
 const BUILDERS: Record<string, Builder> = {
+  banquet_set: banquetSet, flatbed_cart: flatbedCart,
   bed, hbed, piano, stretcher, ivstand, curtain, medcab, bar, sofa, table, low_table: table, teller, vault, bench,
   column, desk, chair, partition, shelf, metal_rack: shelf, tool_shelf: shelf, pallet, container, crates: container,
   toilet, sink, stall, rail, wardrobe, fridge, bathtub, counter, tv_board: desk, lamp, engawa, post,
@@ -1548,6 +1598,11 @@ const BUILDERS: Record<string, Builder> = {
   bollard, atm_kiosk: atmKiosk, valet_stand: valetStand, sign_board: signBoard,
   generator_unit: generatorUnit, flagpole, ice_machine: iceMachine,
   mic_stand: micStand, speaker,
+  lecture_desk_row: lectureDeskRow, blackboard, lectern_desk: lecternDesk, library_stack: libraryStack, notice_board: noticeBoard,
+  tipped_table: tippedTable, tipped_desk: tippedDesk, tipped_low_table: tippedLowTable, stacked_chairs: stackedChairs,
+  toppled_shelf: toppledShelf, propped_mattress: proppedMattress, shoved_sofa: shovedSofa, stacked_boxes: stackedBoxes,
+  marine_engine: marineEngine, pipe_rack: pipeRack, buffet_counter: buffetCounter, gaming_table: gamingTable, theater_seat_row: theaterSeatRow, chandelier,
+  vent_cowl: ventCowl, raft_rack: raftRack,
 };
 
 /** 小道具メッシュ。未知の prop は null（呼び出し側が箱のまま描く）。原点は足元中心。 */

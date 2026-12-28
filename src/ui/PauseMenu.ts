@@ -300,7 +300,10 @@ export class PauseMenu {
   private readonly aoLabelEl: HTMLSpanElement;
   private readonly aoBtn: HTMLButtonElement;
   private readonly shadowLabelEl: HTMLSpanElement;
+  private readonly insertionLabelEl: HTMLSpanElement;
+  private readonly insertionNoteEl: HTMLDivElement;
   private readonly shadowBtn: HTMLButtonElement;
+  private readonly insertionBtn: HTMLButtonElement;
   private readonly fpsLabelEl: HTMLSpanElement;
   private readonly fps60Btn: HTMLButtonElement;
   private readonly fpsUnlimBtn: HTMLButtonElement;
@@ -506,6 +509,21 @@ export class PauseMenu {
     });
     shadowRow.ctrl.appendChild(this.shadowBtn);
     sec.appendChild(shadowRow.row);
+
+    // 突入の演出
+    const insertionRow = this.makeRow();
+    this.insertionLabelEl = insertionRow.label;
+    this.insertionBtn = document.createElement('button');
+    this.insertionBtn.type = 'button';
+    this.insertionBtn.className = 'cqb-toggle-btn';
+    this.insertionBtn.addEventListener('click', () => {
+      updateSettings({ insertionScene: !getSettings().insertionScene });
+    });
+    insertionRow.ctrl.appendChild(this.insertionBtn);
+    sec.appendChild(insertionRow.row);
+    this.insertionNoteEl = document.createElement('div');
+    this.insertionNoteEl.style.cssText = this.qualityNoteEl.style.cssText;
+    sec.appendChild(this.insertionNoteEl);
 
     // FPS Cap
     const fpsRow = this.makeRow();
@@ -732,6 +750,11 @@ export class PauseMenu {
     );
     this.aoLabelEl.textContent = t('アンビエントオクルージョン (AO)', 'Ambient Occlusion (AO)');
     this.shadowLabelEl.textContent = t('リアルタイム影', 'Shadows');
+    this.insertionLabelEl.textContent = t('突入の演出', 'Insertion Scene');
+    this.insertionNoteEl.textContent = t(
+      '同じマップ・同じ突入口のやり直しでは流れません',
+      'Not shown when you retry the same map and entry point',
+    );
     this.fpsLabelEl.textContent = t('フレームレート上限', 'FPS Limit');
     this.fpsUnlimBtn.textContent = t('無制限', 'Unlimited');
     this.langLabelEl.textContent = t('言語 / Language', 'Language');
@@ -780,6 +803,9 @@ export class PauseMenu {
 
     this.shadowBtn.textContent = s.shadowsEnabled ? 'ON' : 'OFF';
     this.shadowBtn.className = `cqb-toggle-btn${s.shadowsEnabled ? ' active' : ''}`;
+
+    this.insertionBtn.textContent = s.insertionScene ? 'ON' : 'OFF';
+    this.insertionBtn.className = `cqb-toggle-btn${s.insertionScene ? ' active' : ''}`;
 
     this.fps60Btn.className = s.fpsCap === 60 ? 'active' : '';
     this.fpsUnlimBtn.className = s.fpsCap === 0 ? 'active' : '';

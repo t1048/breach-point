@@ -7,7 +7,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
 /** 作業の手引きが古いと、存在しないファイルを探して迷う。書いてある場所に実物があることを確かめる */
 describe('AGENTS.md の Layout', () => {
-  const layout = /## Layout\n([\s\S]*?)\n## /.exec(fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8'))![1]!;
+  const layout = /## Layout\n([\s\S]*?)\n## /.exec(fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8').replaceAll('\r\n', '\n'))![1]!;
   const rows = layout.split('\n').filter((l) => l.startsWith('- '));
 
   it.each(rows.map((row) => [/^- `([^`]+)`/.exec(row)![1]!, row] as const))('%s', (head, row) => {

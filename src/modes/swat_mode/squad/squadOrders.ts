@@ -29,7 +29,7 @@ import {
   type SquadContext,
   type SquadRosterEntry,
 } from './squadTypes';
-import { approachSign, computeMoveSlots } from './squadMovement';
+import { abortDoorPush, approachSign, computeMoveSlots } from './squadMovement';
 import { assignPortalGroup, findRoomAcrossDoor } from './squadEntry';
 import { applyScoutPreAim, doorKnowledge, startCheck, startDisarm, startLockpick, startMirror } from './squadScout';
 import { findNearestActionableId } from './squadClearing';
@@ -857,6 +857,7 @@ export function resetUnitForOrder(ally: AllyUnit, order: SquadOrder): void {
     if (d.targetAngle > 1 && d.targetAngle <= SAFE_DISARM_PEEK_DEG + 1) d.command?.(0, false, ally.body.px, ally.body.pz);
   }
   ally.checkOpenedDoor = false;
+  abortDoorPush(ally);
   ally.order = order;
   ally.pathGoal = null;
   ally.path.length = 0;
