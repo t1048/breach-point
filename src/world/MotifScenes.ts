@@ -1700,37 +1700,50 @@ const DISPLAY_ROWS: RowLayout = { prop: 'display_case', depth: 0.8, height: 1.25
 /** 島型実験台の列 */
 const LAB_ROWS: RowLayout = { prop: 'lab_bench', depth: 1.2, height: 1.45, aisle: 1.3, endClear: 1.15, unit: 0.6, maxLen: 3.6, minLen: 1.8, maxRows: 3, flip: false };
 
+/** 列を並べる範囲と向きを指定する（講義室の机の列）。region は通路を除いた、列を置いてよい範囲。 */
+interface RowArea {
+  region: Rect;
+  alongX: boolean;
+  yaw: number;
+}
+
 /**
  * 長辺に平行な列家具を等間隔に並べる。列の両端には横断通路を残し、列を足すたびに
  * 室内の扉・連絡口どうしが歩いて繋がっているかを確かめる（繋がらなくなる列は置かない）。
  * 戻り値は置けた列の数。
  */
-function placeRows(covers: BoxDef[], map: GeneratedMapRaw, room: RoomDef, rng: Rng, layout: RowLayout, maxRows: number): number {
+function placeRows(covers: BoxDef[], map: GeneratedMapRaw, room: RoomDef, rng: Rng, layout: RowLayout, maxRows: number, area?: RowArea): number {
   const rect = rectOf(room);
   const y = room.floorY ?? 0;
-  const alongX = room.width >= room.depth;
-  const long = alongX ? room.width : room.depth;
-  const short = alongX ? room.depth : room.width;
-  const rowLen = Math.min(layout.maxLen, long - layout.endClear * 2);
-  if (rowLen < layout.minLen || short < layout.depth + layout.aisle * 2) return 0;
+  const span = area?.region ?? rect;
+  const alongX = area ? area.alongX : room.width >= room.depth;
+  const long = alongX ? span.x1 - span.x0 : span.z1 - span.z0;
+  const short = alongX ? span.z1 - span.z0 : span.x1 - span.x0;
+  // 範囲指定のときは両端と前後の通路が region の外に取ってある
+  const endClear = area ? 0 : layout.endClear;
+  const sideAisle = area ? 0 : layout.aisle;
+  const rowLen = Math.min(layout.maxLen, long - endClear * 2);
+  if (rowLen < layout.minLen || short < layout.depth + sideAisle * 2) return 0;
   const pitch = layout.depth + layout.aisle;
-  const rows = Math.min(maxRows, layout.maxRows, Math.floor((short - layout.aisle) / pitch));
+  const rows = Math.min(maxRows, layout.maxRows, Math.floor((short + (area ? layout.aisle : -layout.aisle)) / pitch));
   if (rows <= 0) return 0;
   // 列ブロック全体を短辺方向の中央に寄せ、長辺方向は少しだけ揺らす（シード決定論）
   const blockSpan = rows * layout.depth + (rows - 1) * layout.aisle;
-  const shortC = alongX ? room.z : room.x;
-  const longC = (alongX ? room.x : room.z) + (rng.next() - 0.5) * Math.max(0, long - rowLen - layout.endClear * 2);
+  const midX = (span.x0 + span.x1) / 2;
+  const midZ = (span.z0 + span.z1) / 2;
+  const shortC = alongX ? midZ : midX;
+  const longC = (alongX ? midX : midZ) + (rng.next() - 0.5) * Math.max(0, long - rowLen - endClear * 2);
   const units = Math.max(1, Math.floor(rowLen / layout.unit + 1e-6));
   const doors = roomOpenings(map, rect, y);
   let placed = 0;
   for (let i = 0; i < rows; i++) {
     const offset = -blockSpan / 2 + layout.depth / 2 + i * (layout.depth + layout.aisle);
-    const yaw = (alongX ? 0 : 90) + (layout.flip && i % 2 === 1 ? 180 : 0);
+    const yaw = area ? area.yaw : (alongX ? 0 : 90) + (layout.flip && i % 2 === 1 ? 180 : 0);
     // 扉の開き代・スポーン・既存家具に当たったら、列を短くする／長辺方向にずらして置き直す
     let done = false;
     for (let u = units; u * layout.unit >= layout.minLen - 1e-6 && !done; u--) {
       const len = round3(u * layout.unit);
-      const slack = Math.max(0, (long - layout.endClear * 2 - len) / 2);
+      const slack = Math.max(0, (long - endClear * 2 - len) / 2);
       for (const shift of [0, -slack, slack, -slack / 2, slack / 2]) {
         const along = longC + shift;
         const x = alongX ? along : shortC + offset;
@@ -1774,6 +1787,161 @@ function placeRowsInRooms(
   return budget - left;
 }
 
+// ---------------------------------------------------------------- 大学の講義室・図書室
+
+const LECTURE_ROWS: RowLayout = { prop: 'lecture_desk_row', depth: 0.95, height: 0.85, aisle: 0.95, endClear: 1.0, unit: 0.6, maxLen: 6.0, minLen: 1.8, maxRows: 4, flip: false };
+const LIBRARY_ROWS: RowLayout = { prop: 'library_stack', depth: 0.6, height: 2.1, aisle: 1.1, endClear: 1.0, unit: 0.8, maxLen: 4.8, minLen: 1.6, maxRows: 4, flip: false };
+const NOTICE_BOARD: Spec = { prop: 'notice_board', width: 1.6, depth: 0.1, height: 1.9, place: 'wall' };
+const LIBRARY_STACK_WALL: Spec = { prop: 'library_stack', width: 2.4, depth: 0.6, height: 2.1, place: 'wall' };
+
+/** 部屋を作り直すときに残すもの（構造物と灯り） */
+const UNIVERSITY_KEEP: ReadonlySet<string> = new Set(['column', 'post', 'rail', 'lamp']);
+
+/** 部屋の中の生成器由来の家具を除いた一覧。講義室・図書室は什器で作り直す。 */
+function withoutRoomFurniture(covers: readonly BoxDef[], room: RoomDef): BoxDef[] {
+  const rect = rectOf(room);
+  const y = room.floorY ?? 0;
+  return covers.filter((c) => !sameFloor(c.y ?? 0, y) || UNIVERSITY_KEEP.has(c.prop ?? '') || !inside(rect, c, -0.05));
+}
+
+/** 長い什器は中心からの距離だけでは人に重なるので、箱の範囲でも確かめる。 */
+function coversPerson(map: GeneratedMapRaw, box: BoxDef): boolean {
+  const r = xzOf(box);
+  const y = box.y ?? 0;
+  const people = [map.playerSpawn, ...map.allies, ...map.entities];
+  return people.some((p) => sameFloor(p.y ?? 0, y) && pointInExpandedRect(r, p.x, p.z, 0.45));
+}
+
+/** 追加した什器（covers の from 番目以降）が人に重なっていないか。 */
+function peopleClear(map: GeneratedMapRaw, covers: readonly BoxDef[], from: number): boolean {
+  return covers.slice(from).every((c) => !coversPerson(map, c));
+}
+
+/**
+ * 黒板の壁を 1 面決めて、黒板・教壇の机・黒板を向いた机の列を 1 組置く。
+ * 4 面を試して机の列がいちばん長く取れる面を使う。置けなければ covers を変えずに false。
+ */
+function placeLectureSet(covers: BoxDef[], map: GeneratedMapRaw, room: RoomDef, rng: Rng, compact: boolean): boolean {
+  const rect = rectOf(room);
+  const base = withoutRoomFurniture(covers, room);
+  const wallGap = 0.1;
+  const boardDepth = 0.14;
+  const lecternDepth = 0.75;
+  // 通常は教員が通れる幅、狭いときは立てるだけの幅（どちらも pushProp の間隔より少し広く）
+  const gap = compact ? PROP_CLOSED_GAP : PROP_PASS_GAP;
+  const teacher = gap + 0.05;
+  let best: BoxDef[] | null = null;
+  let bestScore = 0;
+  for (const side of ['s', 'n', 'w', 'e'] as const) {
+    const alongX = side === 's' || side === 'n';
+    const wallLen = alongX ? rect.x1 - rect.x0 : rect.z1 - rect.z0;
+    const roomDepth = alongX ? rect.z1 - rect.z0 : rect.x1 - rect.x0;
+    const inward = side === 's' || side === 'w' ? 1 : -1;
+    const wall = side === 's' ? rect.z0 : side === 'n' ? rect.z1 : side === 'w' ? rect.x0 : rect.x1;
+    const yaw = side === 's' ? 0 : side === 'n' ? 180 : side === 'w' ? 90 : 270;
+    /** 壁からの距離 v と、壁に沿う位置 u から x, z を作る */
+    const at = (u: number, v: number): { x: number; z: number } => (alongX ? { x: u, z: wall + inward * v } : { x: wall + inward * v, z: u });
+    const boardW = round3(Math.min(3.2, Math.max(2.0, wallLen - 2.0)));
+    if (wallLen < boardW + 0.3) continue;
+    const mid = alongX ? room.x : room.z;
+    const slack = Math.max(0, (wallLen - boardW) / 2 - 0.95);
+    for (const shift of [0, -slack, slack]) {
+      const trial = base.slice();
+      const board: Spec = { prop: 'blackboard', width: boardW, depth: boardDepth, height: 2.1, place: 'wall' };
+      const b = at(mid + shift, wallGap + boardDepth / 2);
+      const probe: BoxDef = { ...b, y: room.floorY ?? 0, width: board.width, depth: board.depth, height: board.height, yaw, prop: board.prop };
+      if (!hasBackingWall(map, room, probe, side)) continue;
+      if (!pushProp(trial, map, room, board, b.x, b.z, yaw, gap)) continue;
+      const lecternV = wallGap + boardDepth + teacher + lecternDepth / 2;
+      const lectern: Spec = { prop: 'lectern_desk', width: 1.6, depth: lecternDepth, height: 1.1, place: 'center' };
+      const l = at(mid + shift, lecternV);
+      if (!pushProp(trial, map, room, lectern, l.x, l.z, yaw, gap)) continue;
+      const v0 = lecternV + lecternDepth / 2 + 0.95;
+      const v1 = roomDepth - PROP_PASS_GAP - 0.05;
+      const u0 = (alongX ? rect.x0 : rect.z0) + LECTURE_ROWS.endClear;
+      const u1 = (alongX ? rect.x1 : rect.z1) - LECTURE_ROWS.endClear;
+      if (v1 - v0 < LECTURE_ROWS.depth || u1 - u0 < LECTURE_ROWS.minLen) continue;
+      const a = at(u0, v0);
+      const c = at(u1, v1);
+      const region: Rect = { x0: Math.min(a.x, c.x), z0: Math.min(a.z, c.z), x1: Math.max(a.x, c.x), z1: Math.max(a.z, c.z) };
+      const before = trial.length;
+      // 座る人（ローカル +Z）が黒板の壁を向く
+      if (placeRows(trial, map, room, rng, LECTURE_ROWS, LECTURE_ROWS.maxRows, { region, alongX, yaw: (yaw + 180) % 360 }) === 0) continue;
+      if (!peopleClear(map, trial, before - 2)) continue;
+      const score = trial.slice(before).reduce((n, r) => n + r.width, 0);
+      if (score > bestScore) {
+        bestScore = score;
+        best = trial;
+      }
+      break;
+    }
+  }
+  if (!best) return false;
+  covers.splice(0, covers.length, ...best);
+  return true;
+}
+
+/** 書架の列を並べる。置けなければ covers を変えずに false。 */
+function placeLibrary(covers: BoxDef[], map: GeneratedMapRaw, room: RoomDef, rng: Rng): boolean {
+  const trial = withoutRoomFurniture(covers, room);
+  const before = trial.length;
+  if (placeRows(trial, map, room, rng, LIBRARY_ROWS, LIBRARY_ROWS.maxRows) === 0) return false;
+  const kept = trial.filter((c, i) => i < before || !coversPerson(map, c));
+  if (kept.length === before) return false;
+  covers.splice(0, covers.length, ...kept);
+  return true;
+}
+
+/**
+ * 大学の部屋割り。生成器の部屋の役割だけでは講義室や図書室が出ないマップがあるので、
+ * 広い部屋から順に什器を置き、置けた部屋に名前を付ける。講義室の名前は黒板と机の列がある部屋だけ。
+ */
+function furnishUniversity(covers: BoxDef[], map: GeneratedMapRaw, rooms: readonly RoomDef[], rng: Rng): void {
+  const teaching = rooms
+    .filter((r) => !/corridor|hall|genkan|stair|^core/.test(r.id) && ['work', 'social', 'private'].includes(roleOf(r.id)))
+    .sort((a, b) => b.width * b.depth - a.width * a.depth);
+  const lectureTarget = Math.max(1, Math.floor(teaching.length / 3));
+  const libraryTarget = teaching.length >= 9 ? 2 : 1;
+  const others = ['研究室', '学生ラウンジ', '教授室', 'ゼミ室'];
+  let lectures = 0;
+  let libraries = 0;
+  let rest = 0;
+  for (const room of teaching) {
+    if (lectures < lectureTarget && lectures <= libraries && placeLectureSet(covers, map, room, rng, false)) {
+      const large = room.width * room.depth >= 70;
+      room.name = large ? '大講義室' : lectures === 0 ? '講義室' : '演習室';
+      lectures++;
+    } else if (libraries < libraryTarget && placeLibrary(covers, map, room, rng)) {
+      room.name = '図書室';
+      libraries++;
+    } else {
+      room.name = others[rest % others.length]!;
+      rest++;
+    }
+  }
+  if (!rooms.some((r) => r.name.startsWith('事務室'))) {
+    const office =
+      rooms.find((r) => roleOf(r.id) === 'service') ??
+      [...teaching].reverse().find((r) => r.name === '教授室' || r.name === 'ゼミ室');
+    if (office) office.name = '事務室';
+  }
+  if (!rooms.some((r) => r.name.startsWith('学生ラウンジ'))) {
+    const lounge =
+      teaching.find((r) => r.name === '教授室' || r.name === 'ゼミ室') ?? rooms.find((r) => roleOf(r.id) === 'service' && r.name !== '事務室');
+    if (lounge) lounge.name = '学生ラウンジ';
+  }
+}
+
+/** 大学の小部屋に置く家具は、役割ではなく付け直した部屋名で決める。 */
+function universitySpecs(room: RoomDef): readonly Spec[] | null {
+  const table = ROOM_PROPS.university;
+  if (/^(講義室|大講義室|演習室|図書室)/.test(room.name)) return [];
+  if (/^(研究室|教授室|ゼミ室)/.test(room.name)) return table.private ?? [];
+  if (room.name.startsWith('学生ラウンジ')) return table.social ?? [];
+  if (room.name.startsWith('事務室')) return table.work?.filter((s) => s.prop === 'desk').concat(FILE_CABINET) ?? [];
+  return null;
+}
+
 export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
   // 民家は生成器の自然な部屋名と家具のまま。階段・壁・扉のコリジョンは生成器側が既に持つ。
   if (!map.motif || map.motif === 'residence' || map.seed === undefined) return map;
@@ -1813,6 +1981,10 @@ export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
   // モーテルは客室ごとにベッドを置く
   if (motif.id === 'motel') limit.bed = 10;
   // 病院は病棟ウイングの各病室・廊下へ十分に行き渡るよう上限を引き上げる（§3.2 2-2）
+  if (motif.id === 'university') {
+    limit.desk = 8;
+    limit.bookshelf = 6;
+  }
   if (motif.id === 'hospital') {
     limit.hbed = 14;
     limit.curtain = 14;
@@ -1830,6 +2002,12 @@ export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
   // ---- 施設モチーフの目玉レイアウト（室ごとの小道具より先に置き、通路の確保を優先する）
   const indoorFree = (r: RoomDef): boolean => r !== toilet && !r.outdoor && !r.id.includes('stair') && !r.id.startsWith('core');
   const byRole = (...roles: RoomRole[]): RoomDef[] => rooms.filter((r) => indoorFree(r) && (r === hall || roles.includes(roleOf(r.id))));
+  if (motif.id === 'university') {
+    furnishUniversity(covers, map, rooms.filter((r) => indoorFree(r) && r !== hall), rng);
+    // 廊下とホールに掲示板
+    const halls = rooms.filter((r) => indoorFree(r) && (r === hall || /corridor|hall_/.test(r.id)));
+    for (const room of halls) placeSpec(covers, map, room, NOTICE_BOARD, rng, 6);
+  }
   if (motif.id === 'office') {
     // 執務フロア: 背中合わせの島型デスク列
     placeRowsInRooms(covers, map, byRole('work'), hall, rng, CUBICLE_ROWS, 6, 2);
@@ -1888,7 +2066,7 @@ export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
     if (room.id.includes('stair') || room === toilet) continue;
     if (room.outdoor && motif.id !== 'japanese_house' && motif.id !== 'embassy' && motif.id !== 'diner' && motif.id !== 'museum') continue;
     const role = roleOf(room.id);
-    const specs = ROOM_PROPS[motif.id][role] ?? [];
+    const specs = (motif.id === 'university' && room !== hall ? universitySpecs(room) : null) ?? ROOM_PROPS[motif.id][role] ?? [];
     for (const spec of specs) placeSpec(covers, map, room, spec, rng, limit[spec.prop] ?? 2);
   }
   if (hall && motif.id === 'clubhouse') {
@@ -1985,6 +2163,16 @@ export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
     placeFallback('lab_bench', hall ? [hall, ...rest] : rest, LAB_BENCH_WALL);
     placeFallback('lab_bench', hall ? [hall, ...rest] : rest, { ...LAB_BENCH_WALL, width: 1.4, depth: 0.8 });
   }
+  if (motif.id === 'university') {
+    const indoor = rooms.filter((r) => indoorFree(r)).sort((a, b) => b.width * b.depth - a.width * a.depth);
+    if (!covers.some((c) => c.prop === 'blackboard')) {
+      // 通常の寸法でどの部屋にも置けないときは、教員の立ち幅を詰めて置く
+      const room = indoor.find((r) => placeLectureSet(covers, map, r, rng, true));
+      if (room && room !== hall) room.name = '講義室';
+    }
+    placeFallback('library_stack', indoor, LIBRARY_STACK_WALL);
+    placeFallback('notice_board', indoor, NOTICE_BOARD);
+  }
   if (motif.id === 'japanese_house') {
     const bedrooms = rooms.filter((r) => !r.outdoor && r !== toilet && /bedroom|private/.test(r.id));
     const others = rooms.filter(
@@ -2000,6 +2188,7 @@ export function applyMotifScenes<T extends GeneratedMapRaw>(map: T): T {
       if (fillers.length === 0) break;
       if (room.outdoor || room === toilet || room.id.includes('stair') || room.id.startsWith('core') || /corridor|hall_|genkan/.test(room.id)) continue;
       if (room.width * room.depth < 20) continue;
+      if (motif.id === 'university' && universitySpecs(room)?.length === 0) continue;
       const y = room.floorY ?? 0;
       const rect = rectOf(room);
       const hasCover = (): boolean =>

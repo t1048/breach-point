@@ -146,6 +146,8 @@ export function libraryStack(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
     // 端の分類表示
     box(g, mat('plaster', 0xf0ece0), 0.008, 0.2, d * 0.5, s * (w / 2 - 0.004), h * 0.72, 0);
   }
+  // 当たりは箱全体なので、本の隙間から向こうが見えないように中央に背板を立てる
+  box(g, steel, w - 0.08, h - 0.06, 0.02, 0, (h - 0.06) / 2, 0);
   const base = 0.08;
   const levels = Math.max(3, Math.round((h - base) / 0.4));
   const lh = (h - base - 0.03) / levels;
