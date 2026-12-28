@@ -11,6 +11,7 @@ import type {
   StagingVehicleKind,
   StairDef,
 } from '../core/types';
+import { SHIP_MOTIF_IDS } from '../core/types';
 import { Rng } from './generator/Rng';
 import { subtractRects, type Rect } from './generator/Layout';
 
@@ -48,7 +49,9 @@ const PARAPET_T = 0.22;
 const RAIL_T = 0.08;
 /** 屋上へ上がる階段（急勾配の点検用階段） */
 const ROOF_STAIR = { targetRise: 0.205, run: 0.245, width: 1.1, landing: 0.9, wallInset: 0.2, exitDepth: 1.0, sideClear: 1.7 };
-const NO_ROOF_MOTIFS = new Set(['air_force_one', 'cargo_ship', 'ferry', 'cruise_liner']);
+const NO_ROOF_MOTIFS = new Set<string>(['air_force_one', ...SHIP_MOTIF_IDS]);
+const QUAY_APRON_RAIL_MOTIFS = new Set<string>(['ferry', 'cruise_liner']);
+const QUAY_RAIL_T = 0.12;
 const MIN_ROOF_AREA = 30;
 
 interface Side {
@@ -773,6 +776,31 @@ function terraceEntry(map: MapData): EntryPointDef | null {
 
 // ---------------------------------------------------------------- 公開 API
 
+/** 客船・豪華客船のみ: 岸壁（pier）の海側の縁の延長線上にある左右エプロン幅へ高さ 1.05m の手すりの当たりを足す。 */
+function addQuayApronRailings(map: MapData, origSides: readonly Side[], apron: number, sp: PlayerSpawn): MapData {
+  if (!map.motif || !QUAY_APRON_RAIL_MOTIFS.has(map.motif)) return map;
+  const pier = map.rooms.find((r) => r.id === 'pier');
+  if (!pier || apron <= 0.05) return map;
+  const frontSide = nearestSide(origSides, sp.x, sp.z);
+  const span = frontSide.span;
+  const halfT = QUAY_RAIL_T / 2;
+  const walls = [...map.walls];
+  if (frontSide.nz !== 0) {
+    // 岸壁の海側の縁: z = quayEdge（X 方向に延びる）
+    const quayEdge = frontSide.nz > 0 ? pier.z - pier.depth / 2 : pier.z + pier.depth / 2;
+    const leftRect: Rect = { x0: -span - apron, x1: -span, z0: quayEdge - halfT, z1: quayEdge + halfT };
+    const rightRect: Rect = { x0: span, x1: span + apron, z0: quayEdge - halfT, z1: quayEdge + halfT };
+    walls.push(boxOfRect(leftRect, 0, PARAPET_H, 'metal'), boxOfRect(rightRect, 0, PARAPET_H, 'metal'));
+  } else {
+    // 岸壁の海側の縁: x = quayEdge（Z 方向に延びる）
+    const quayEdge = frontSide.nx > 0 ? pier.x - pier.width / 2 : pier.x + pier.width / 2;
+    const lowRect: Rect = { x0: quayEdge - halfT, x1: quayEdge + halfT, z0: -span - apron, z1: -span };
+    const highRect: Rect = { x0: quayEdge - halfT, x1: quayEdge + halfT, z0: span, z1: span + apron };
+    walls.push(boxOfRect(lowRect, 0, PARAPET_H, 'metal'), boxOfRect(highRect, 0, PARAPET_H, 'metal'));
+  }
+  return { ...map, walls };
+}
+
 /**
  * 生成済みマップに待機エリア・車両・突入口を足す（既定の突入口 = メイン玄関を適用済みで返す）。
  * 同じマップ・同じシードなら同じ結果になる。
@@ -795,6 +823,7 @@ export function applyEntryStaging(map: MapData, cfg: SiegeEntryConfig): MapData 
   const doors = exteriorGroundDoors(m, sides);
   const apron = cfg.apronDepth;
   m = expandLot(m, apron);
+  m = addQuayApronRailings(m, sides, apron, map.playerSpawn);
 
   const sp = map.playerSpawn;
   const frontSide = nearestSide(sides, sp.x, sp.z);

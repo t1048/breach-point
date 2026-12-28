@@ -1,5 +1,7 @@
 import * as GFX from '../gfx';
 import type { MapData } from '../core/types';
+import { SHIP_MOTIF_IDS } from '../core/types';
+import { subtractRects, type Rect } from './generator/Layout';
 import { Rng } from './generator/Rng';
 import type { TextureName } from './Materials';
 import { batchStaticMeshes } from './StaticBatcher';
@@ -42,6 +44,10 @@ const ROAD = 12;
 /** 敷地の縁から向かいの建物の正面まで */
 const FACADE_OFFSET = SIDEWALK * 2 + ROAD;
 const GROUND_REACH = 80;
+/** 海面は霧の遠端（〜90m）を大きく超える距離まで広げ、水平線が途切れて見えないようにする */
+const SEA_REACH = 180;
+const SEA_Y_OUTER = -0.005;
+const SEA_Y_QUAY = 0.025;
 const BARRIER_OFFSET = 0.55;
 const RED = 0xff2020;
 const BLUE = 0x2a5cff;
@@ -96,8 +102,67 @@ function canvasTexture(w: number, h: number, draw: (ctx: CanvasRenderingContext2
   return tex;
 }
 
+/** 船の海面領域。8 通りの向きすべてで岸壁の反対側を海とする。 */
+export interface SeaInfo {
+  side: Side;
+  pierSide: Side;
+  /** 海側法線方向への開始位置（貨物船は敷地外縁 seaSide.half、客船系は pier の海側縁） */
+  startCoord: number;
+  rect: Rect;
+  y: number;
+}
+
+function nearestSide(sides: readonly Side[], x: number, z: number): Side {
+  let best = sides[0]!;
+  let bestD = Infinity;
+  for (const s of sides) {
+    const d = s.half - (x * s.nx + z * s.nz);
+    if (d < bestD) {
+      bestD = d;
+      best = s;
+    }
+  }
+  return best;
+}
+
+/** 海側の辺と開始位置（1 引数）から海面の XZ 矩形を作る。 */
+export function seaRectFromStart(side: Side, startCoord: number, reach = SEA_REACH): Rect {
+  if (side.nx > 0) return { x0: startCoord, x1: side.half + reach, z0: -(side.span + reach), z1: side.span + reach };
+  if (side.nx < 0) return { x0: -(side.half + reach), x1: -startCoord, z0: -(side.span + reach), z1: side.span + reach };
+  if (side.nz > 0) return { x0: -(side.span + reach), x1: side.span + reach, z0: startCoord, z1: side.half + reach };
+  return { x0: -(side.span + reach), x1: side.span + reach, z0: -(side.half + reach), z1: -startCoord };
+}
+
+export function pointInRect(rc: Rect, x: number, z: number, eps = 1e-4): boolean {
+  return x >= rc.x0 - eps && x <= rc.x1 + eps && z >= rc.z0 - eps && z <= rc.z1 + eps;
+}
+
+/** 3 船（cargo_ship / ferry / cruise_liner）の海面情報を計算する。startCoordOverride で開始位置を 1 引数切替可能。 */
+export function computeSeaInfo(map: MapData, startCoordOverride?: number): SeaInfo | null {
+  if (!map.motif || !SHIP_MOTIF_IDS.has(map.motif)) return null;
+  const sides = sidesOf(map);
+  const front = map.entryPoints?.find((e) => e.method === 'ground');
+  const sp = front?.spawn ?? map.playerSpawn;
+  const pierSide = nearestSide(sides, sp.x, sp.z);
+  const seaSide = sides.find((s) => s.nx === -pierSide.nx && s.nz === -pierSide.nz)!;
+  let startCoord: number;
+  if (startCoordOverride !== undefined) {
+    startCoord = startCoordOverride;
+  } else if (map.motif === 'cargo_ship') {
+    startCoord = seaSide.half;
+  } else {
+    const pier = map.rooms.find((r) => r.id === 'pier');
+    startCoord = pier
+      ? pier.x * seaSide.nx + pier.z * seaSide.nz + (seaSide.nx !== 0 ? pier.width / 2 : pier.depth / 2)
+      : seaSide.half;
+  }
+  const y = startCoord < seaSide.half - 1e-3 ? SEA_Y_QUAY : SEA_Y_OUTER;
+  return { side: seaSide, pierSide, startCoord, rect: seaRectFromStart(seaSide, startCoord, SEA_REACH), y };
+}
+
 export class SiegePerimeter {
   readonly root = new GFX.Group();
+  readonly sea: SeaInfo | null;
   private readonly strobes: Strobe[] = [];
   private readonly spill: GFX.PointLight | null = null;
   private readonly glowTex: GFX.Texture | null;
@@ -110,6 +175,7 @@ export class SiegePerimeter {
     this.root.name = 'siege-perimeter';
     const rng = new Rng(((map.seed ?? 1) ^ 0x51e6e) >>> 0);
     const sides = sidesOf(map);
+    this.sea = computeSeaInfo(map);
     this.glowTex = canvasTexture(64, 64, (ctx) => {
       const g = ctx.createRadialGradient(32, 32, 1, 32, 32, 31);
       g.addColorStop(0, 'rgba(255,255,255,1)');
@@ -119,10 +185,11 @@ export class SiegePerimeter {
       ctx.fillRect(0, 0, 64, 64);
     });
 
-    this.buildGround(map, mat, opts.urban);
+    this.buildGround(map, mat, opts.urban, this.sea);
+    if (this.sea) this.buildSeaSurface(this.sea.side, this.sea.startCoord, opts.night);
     if (opts.urban) for (const s of sides) this.buildBlock(s, mat, rng);
     if (opts.urban && opts.lights >= 2) for (const s of sides) this.buildStreetLamps(s, mat);
-    for (const s of sides) this.buildBarrier(s, mat);
+    for (const s of sides) this.buildBarrier(s, mat, this.sea);
 
     // 待機エリアの車両（EntryStaging が当たり付きで置いた装甲車・パトカー）。隊員はこの裏に並ぶ
     for (const v of map.vehicles ?? []) {
@@ -130,12 +197,19 @@ export class SiegePerimeter {
       if (v.kind === 'armored_truck') this.buildArmoredTruckAt(v.x, v.z, rot, mat);
       else this.buildPoliceCarAt(v.x, v.z, rot, mat, rng);
     }
-    // 規制線の外（車道）にも応援のパトカー
+    // 規制線の外（車道）にも応援のパトカー。海の外にある車の位置が変わらないよう乱数を引いてから海なら捨てる
     for (const s of sides) {
       const n = s.span > 14 ? 2 : 1;
       for (let i = 0; i < n; i++) {
         const along = (n === 1 ? 0 : (i - 0.5) * s.span) + rng.range(-4, 4);
-        this.buildPoliceCar(s, rng.range(6, 9.5), along, rng.range(-0.5, 0.5) + (rng.chance(0.5) ? Math.PI : 0), mat, rng);
+        const out = rng.range(6, 9.5);
+        const yaw = rng.range(-0.5, 0.5) + (rng.chance(0.5) ? Math.PI : 0);
+        const strobePhase = rng.range(0, 10);
+        const strobeRate = rng.range(5.5, 7.5);
+        const doorOpen = rng.chance(0.5);
+        const p = place(s, out, along);
+        if (this.sea && pointInRect(this.sea.rect, p.x, p.z)) continue;
+        this.buildPoliceCarAt(p.x, p.z, yawOut(s) + Math.PI / 2 + yaw, mat, undefined, { strobePhase, strobeRate, doorOpen });
       }
     }
 
@@ -163,7 +237,7 @@ export class SiegePerimeter {
 
   // ---------- 地面・街並み ----------
 
-  private buildGround(map: MapData, mat: MatFn, urban: boolean): void {
+  private buildGround(map: MapData, mat: MatFn, urban: boolean, sea: SeaInfo | null): void {
     const hx = map.floor.width / 2;
     const hz = map.floor.depth / 2;
     const R = GROUND_REACH;
@@ -181,21 +255,26 @@ export class SiegePerimeter {
       asphaltTex.repeat.set(R / 4, R / 4);
     }
     const asphalt = new GFX.MeshStandardMaterial({ color: 0xffffff, map: asphaltTex, roughness: 0.92 });
-    // 敷地を囲む 4 枚（重ならない十字配置）
-    const rects: [number, number, number, number][] = [
-      [-hx - R, -hz - R, hx + R, -hz],
-      [-hx - R, hz, hx + R, hz + R],
-      [-hx - R, -hz, -hx, hz],
-      [hx, -hz, hx + R, hz],
+    // 敷地を囲む 4 枚（重ならない十字配置）。船マップでは海の矩形を subtractRects で抜く
+    const baseRects: Rect[] = [
+      { x0: -hx - R, z0: -hz - R, x1: hx + R, z1: -hz },
+      { x0: -hx - R, z0: hz, x1: hx + R, z1: hz + R },
+      { x0: -hx - R, z0: -hz, x1: -hx, z1: hz },
+      { x0: hx, z0: -hz, x1: hx + R, z1: hz },
     ];
-    for (const [x0, z0, x1, z1] of rects) {
-      const g = new GFX.PlaneGeometry(x1 - x0, z1 - z0);
+    const rects = sea ? baseRects.flatMap((rc) => subtractRects(rc, [sea.rect])) : baseRects;
+    for (const rc of rects) {
+      const rw = rc.x1 - rc.x0;
+      const rd = rc.z1 - rc.z0;
+      if (rw < 0.02 || rd < 0.02) continue;
+      const g = new GFX.PlaneGeometry(rw, rd);
       const m = new GFX.Mesh(g, asphalt);
       m.rotation.x = -Math.PI / 2;
-      m.position.set((x0 + x1) / 2, -0.005, (z0 + z1) / 2);
+      m.position.set((rc.x0 + rc.x1) / 2, -0.005, (rc.z0 + rc.z1) / 2);
       m.castShadow = false;
       m.receiveShadow = true;
       m.userData.noShadow = true;
+      m.name = 'asphalt';
       this.root.add(m);
     }
     if (!urban) return;
@@ -222,6 +301,58 @@ export class SiegePerimeter {
         this.root.add(dash);
       }
     }
+  }
+
+  /** 3 船共通の海面（見た目のみ・コライダなし）。startCoord の 1 引数で外縁開始／岸壁縁開始を切り替えられる。 */
+  private buildSeaSurface(seaSide: Side, startCoord: number, night: boolean): void {
+    const rc = seaRectFromStart(seaSide, startCoord, SEA_REACH);
+    const w = rc.x1 - rc.x0;
+    const d = rc.z1 - rc.z0;
+    if (w < 0.1 || d < 0.1) return;
+    const y = startCoord < seaSide.half - 1e-3 ? SEA_Y_QUAY : SEA_Y_OUTER;
+    const seaTex = canvasTexture(256, 256, (ctx) => {
+      ctx.fillStyle = night ? '#060e1a' : '#0e2238';
+      ctx.fillRect(0, 0, 256, 256);
+      // 暗い紺のうねり帯
+      for (let row = 0; row < 256; row += 4) {
+        const wave = Math.sin((row / 256) * Math.PI * 12);
+        const alpha = night ? 0.12 + wave * 0.06 : 0.16 + wave * 0.08;
+        ctx.fillStyle = wave >= 0
+          ? (night ? `rgba(18,38,66,${alpha.toFixed(3)})` : `rgba(30,68,108,${alpha.toFixed(3)})`)
+          : (night ? `rgba(2,6,14,${(-alpha).toFixed(3)})` : `rgba(5,14,28,${(-alpha).toFixed(3)})`);
+        ctx.fillRect(0, row, 256, 4);
+      }
+      // 細かな波目の筋（タイル境界をまたいでも途切れないよう折り返し描画）
+      for (let i = 0; i < 420; i++) {
+        const x = (i * 97 + (i >> 2) * 31) % 256;
+        const py = (i * 53 + (i % 7) * 19) % 256;
+        const len = 14 + (i % 5) * 8;
+        const bright = i % 5 === 0;
+        ctx.fillStyle = bright
+          ? (night ? 'rgba(42,74,114,0.22)' : 'rgba(72,118,162,0.28)')
+          : (night ? 'rgba(3,9,18,0.32)' : 'rgba(6,16,30,0.30)');
+        ctx.fillRect(x, py, len, 2);
+        if (x + len > 256) ctx.fillRect(0, py, x + len - 256, 2);
+      }
+    });
+    if (seaTex) {
+      seaTex.wrapS = seaTex.wrapT = GFX.RepeatWrapping;
+      seaTex.repeat.set(Math.max(1, w / 6), Math.max(1, d / 6));
+    }
+    const seaMat = new GFX.MeshStandardMaterial({
+      color: 0xffffff,
+      map: seaTex,
+      roughness: night ? 0.24 : 0.3,
+      metalness: night ? 0.26 : 0.2,
+    });
+    const mesh = new GFX.Mesh(new GFX.PlaneGeometry(w, d), seaMat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set((rc.x0 + rc.x1) / 2, y, (rc.z0 + rc.z1) / 2);
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    mesh.userData.noShadow = true;
+    mesh.name = 'sea-surface';
+    this.root.add(mesh);
   }
 
   /** 通りの向かいの建物列。窓明かりは InstancedMesh 2 色でまとめる。 */
@@ -289,7 +420,7 @@ export class SiegePerimeter {
   }
 
   /** 規制線: 青白のバリケードとテープ（見た目のみ。敷地外は支持面が無いのでプレイヤーはもともと出られない）。 */
-  private buildBarrier(side: Side, mat: MatFn): void {
+  private buildBarrier(side: Side, mat: MatFn, sea: SeaInfo | null): void {
     const len = side.span * 2;
     const white = mat('metal', 0xe8eaec);
     const blue = mat('metal', 0x1f4fa8);
@@ -300,31 +431,43 @@ export class SiegePerimeter {
     for (let i = 0; i <= n; i++) {
       const along = -side.span + (len * i) / n;
       const p = place(side, BARRIER_OFFSET, along);
-      const g = new GFX.Group();
-      g.position.set(p.x, 0, p.z);
-      g.rotation.y = yaw;
-      g.userData.noShadow = true;
-      // ローカル X が辺に沿う
-      const rail = box(g, i % 2 === 0 ? blue : white, 1.5, 0.22, 0.05, 0, 0.92, 0);
-      rail.castShadow = false;
-      rail.userData.noShadow = true;
-      for (const lx of [-0.62, 0.62]) {
-        for (const lz of [-0.16, 0.16]) {
-          const l = box(g, leg, 0.05, 1.0, 0.05, lx, 0.5, lz);
-          l.rotation.x = lz > 0 ? -0.3 : 0.3;
-          l.castShadow = false;
-          l.userData.noShadow = true;
+      const pInSea = sea !== null && pointInRect(sea.rect, p.x, p.z);
+      if (!pInSea) {
+        const g = new GFX.Group();
+        g.name = 'barrier-post';
+        g.position.set(p.x, 0, p.z);
+        g.rotation.y = yaw;
+        g.userData.noShadow = true;
+        // ローカル X が辺に沿う
+        const rail = box(g, i % 2 === 0 ? blue : white, 1.5, 0.22, 0.05, 0, 0.92, 0);
+        rail.castShadow = false;
+        rail.userData.noShadow = true;
+        for (const lx of [-0.62, 0.62]) {
+          for (const lz of [-0.16, 0.16]) {
+            const l = box(g, leg, 0.05, 1.0, 0.05, lx, 0.5, lz);
+            l.rotation.x = lz > 0 ? -0.3 : 0.3;
+            l.castShadow = false;
+            l.userData.noShadow = true;
+          }
         }
+        this.root.add(g);
       }
-      this.root.add(g);
       if (i < n) {
+        const nextAlong = -side.span + (len * (i + 1)) / n;
+        const pNext = place(side, BARRIER_OFFSET, nextAlong);
         const mid = place(side, BARRIER_OFFSET, along + len / n / 2);
-        const t = new GFX.Mesh(new GFX.PlaneGeometry(len / n - 1.4, 0.08), tape);
-        t.position.set(mid.x, 1.05, mid.z);
-        t.rotation.y = yaw;
-        t.castShadow = false;
-        t.userData.noShadow = true;
-        this.root.add(t);
+        const tapeInSea =
+          pInSea ||
+          (sea !== null && (pointInRect(sea.rect, pNext.x, pNext.z) || pointInRect(sea.rect, mid.x, mid.z)));
+        if (!tapeInSea) {
+          const t = new GFX.Mesh(new GFX.PlaneGeometry(len / n - 1.4, 0.08), tape);
+          t.name = 'barrier-tape';
+          t.position.set(mid.x, 1.05, mid.z);
+          t.rotation.y = yaw;
+          t.castShadow = false;
+          t.userData.noShadow = true;
+          this.root.add(t);
+        }
       }
     }
   }
@@ -356,7 +499,15 @@ export class SiegePerimeter {
 
   // ---------- 車両 ----------
 
-  private addLightBar(parent: GFX.Object3D, x: number, y: number, z: number, width: number, rng: Rng): void {
+  private addLightBar(
+    parent: GFX.Object3D,
+    x: number,
+    y: number,
+    z: number,
+    width: number,
+    rng: Rng | undefined,
+    pre?: { strobePhase: number; strobeRate: number },
+  ): void {
     const barBase = box(parent, new GFX.MeshStandardMaterial({ color: 0x15171a, roughness: 0.5 }), 0.28, 0.09, width, x, y, z);
     barBase.castShadow = false;
     barBase.userData.noShadow = true;
@@ -380,7 +531,9 @@ export class SiegePerimeter {
       light.position.set(x, y + 0.7, z);
       parent.add(light);
     }
-    this.strobes.push({ light, red, blue, redGlow, blueGlow, phase: rng.range(0, 10), rate: rng.range(5.5, 7.5) });
+    const phase = pre ? pre.strobePhase : rng!.range(0, 10);
+    const rate = pre ? pre.strobeRate : rng!.range(5.5, 7.5);
+    this.strobes.push({ light, red, blue, redGlow, blueGlow, phase, rate });
   }
 
   private wheel(parent: GFX.Object3D, x: number, z: number, r: number, w: number, mat: MatFn): void {
@@ -397,15 +550,17 @@ export class SiegePerimeter {
     parent.add(tire, hub);
   }
 
-  /** 白黒パトカー（辺基準の配置）。yaw は「車首を辺に沿わせる」基準からのずれ */
-  private buildPoliceCar(side: Side, out: number, along: number, yaw: number, mat: MatFn, rng: Rng): void {
-    const p = place(side, out, along);
-    this.buildPoliceCarAt(p.x, p.z, yawOut(side) + Math.PI / 2 + yaw, mat, rng);
-  }
-
   /** 白黒パトカー。ローカル X が車長（+X が前）。rotY は Object3D.rotation.y */
-  private buildPoliceCarAt(x: number, z: number, rotY: number, mat: MatFn, rng: Rng): void {
+  private buildPoliceCarAt(
+    x: number,
+    z: number,
+    rotY: number,
+    mat: MatFn,
+    rng?: Rng,
+    pre?: { strobePhase: number; strobeRate: number; doorOpen: boolean },
+  ): void {
     const g = new GFX.Group();
+    g.name = 'police-car';
     const black = mat('metal', 0x16181c);
     const white = mat('metal', 0xe4e6e8);
     const glass = mat('glass', 0x2a3644);
@@ -429,7 +584,7 @@ export class SiegePerimeter {
       tl.userData.noShadow = true;
     }
     for (const x of [-1.45, 1.45]) for (const z of [-0.86, 0.86]) this.wheel(g, x, z, 0.36, 0.26, mat);
-    this.addLightBar(g, -0.3, 1.58, 0, 1.3, rng);
+    this.addLightBar(g, -0.3, 1.58, 0, 1.3, rng, pre);
     if (this.opts.night && this.opts.lights >= 2) {
       const beam = new GFX.SpotLight(0xfff1d6, 14, 18, 0.5, 0.7, 1.5);
       beam.position.set(2.4, 0.72, 0);
@@ -437,7 +592,8 @@ export class SiegePerimeter {
       g.add(beam, beam.target);
     }
     // 開いたままの運転席ドア（現場に急行した直後の雰囲気）
-    if (rng.chance(0.5)) {
+    const doorOpen = pre ? pre.doorOpen : rng!.chance(0.5);
+    if (doorOpen) {
       const door = box(g, black, 1.05, 0.95, 0.06, 0, 0.0, 0);
       door.geometry.translate(0.52, 0.85, 0);
       door.position.set(0.15, 0, 0.94);
