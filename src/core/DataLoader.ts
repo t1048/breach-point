@@ -2265,7 +2265,7 @@ export function validateSiege(raw: unknown, source = 'siege'): SiegeConfig {
     truckYawJitter: r.numOr(eo, 'truckYawJitter', 'entry', de.truckYawJitter, 0, 30),
     carYawJitter: r.numOr(eo, 'carYawJitter', 'entry', de.carYawJitter, 0, 60),
   };
-  entry.vehicleGap.max = r.numOr(go, 'max', 'entry.vehicleGap', de.vehicleGap.max, entry.vehicleGap.min, 8);
+  entry.vehicleGap.max = r.numOr(vgo, 'max', 'entry.vehicleGap', de.vehicleGap.max, entry.vehicleGap.min, 8);
   return { startFatigue, supplyFatigue, startHour, negotiationStartHour, powerPreCutChance, powerCutFatigue, player, ai, negotiation, standoff, entry };
 }
 

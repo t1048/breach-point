@@ -35,14 +35,14 @@ const STAGE_EN: Record<string, { name: string; size: string; tagline: string; de
   random_house: {
     name: 'Standard',
     size: 'Medium',
-    tagline: 'Mansions, downtown blocks, offices, banks, museums, supermarkets, ferries · up to 3F',
-    description: 'A mid-size building with courtyards — a mansion, a brick downtown building on a police-cordoned street, office, bank branch, hospital, diner, data center, motel, art museum, research lab, clubhouse or warehouse — a single-story supermarket (shelf aisles, checkout lanes, rear loading dock), or a passenger ferry at the pier (guest and crew zones on 2-3 decks, two gangways). Multiple breach points and linked floors.',
+    tagline: 'Mansions, downtown blocks, offices, banks, museums, universities, supermarkets, ferries · up to 3F',
+    description: 'A mid-size building with courtyards — a mansion, a brick downtown building on a police-cordoned street, office, bank branch, hospital, diner, data center, motel, art museum, research lab, university lecture hall, clubhouse or warehouse — a single-story supermarket (shelf aisles, checkout lanes, rear loading dock), or a passenger ferry at the pier (guest and crew zones on 2-3 decks, two gangways). Multiple breach points and linked floors.',
   },
   random_embassy: {
     name: 'Large',
     size: 'Large',
-    tagline: 'Embassies, downtown blocks, bank HQs, museums, labs, presidential jet, cargo ship, cruise liner and more',
-    description: 'A large facility — embassy, brick downtown building, bank headquarters, hospital, office tower, data center, art museum, research lab or warehouse compound — a hijacked presidential jumbo jet parked on the apron (up to 3 decks, airstair breach), a cargo ship moored at the pier (3 decks, gangway breach, pincer entry from both side decks), or a luxury cruise liner (3 decks around a two-story atrium, theater, casino).',
+    tagline: 'Embassies, downtown blocks, bank HQs, museums, labs, universities, presidential jet, cargo ship, cruise liner and more',
+    description: 'A large facility — embassy, brick downtown building, bank headquarters, hospital, office tower, data center, art museum, research lab, university lecture building or warehouse compound — a hijacked presidential jumbo jet parked on the apron (up to 3 decks, airstair breach), a cargo ship moored at the pier (3 decks, gangway breach, pincer entry from both side decks), or a luxury cruise liner (3 decks around a two-story atrium, theater, casino).',
   },
 };
 

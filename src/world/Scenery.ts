@@ -1,6 +1,7 @@
 import * as GFX from '../gfx';
 import type { BoxDef } from '../core/types';
 import type { TextureName } from './Materials';
+import { blackboard, lecternDesk, lectureDeskRow, libraryStack, noticeBoard } from './SceneryUniversity';
 import {
   proppedMattress, shovedSofa, stackedBoxes, stackedChairs, tippedDesk, tippedLowTable, tippedTable, toppledShelf,
 } from './SceneryBarricade';
@@ -27,6 +28,7 @@ export const SCENERY_PROPS: ReadonlySet<string> = new Set([
   'helm_console', 'ship_bunk', 'life_raft_box',
   'bollard', 'atm_kiosk', 'valet_stand', 'sign_board', 'generator_unit', 'flagpole', 'ice_machine',
   'mic_stand', 'speaker',
+  'lecture_desk_row', 'blackboard', 'lectern_desk', 'library_stack', 'notice_board',
   'tipped_table', 'tipped_desk', 'tipped_low_table', 'stacked_chairs', 'toppled_shelf', 'propped_mattress', 'shoved_sofa', 'stacked_boxes',
   'marine_engine', 'pipe_rack', 'buffet_counter', 'gaming_table', 'theater_seat_row', 'chandelier',
 ]);
@@ -1554,6 +1556,7 @@ const BUILDERS: Record<string, Builder> = {
   bollard, atm_kiosk: atmKiosk, valet_stand: valetStand, sign_board: signBoard,
   generator_unit: generatorUnit, flagpole, ice_machine: iceMachine,
   mic_stand: micStand, speaker,
+  lecture_desk_row: lectureDeskRow, blackboard, lectern_desk: lecternDesk, library_stack: libraryStack, notice_board: noticeBoard,
   tipped_table: tippedTable, tipped_desk: tippedDesk, tipped_low_table: tippedLowTable, stacked_chairs: stackedChairs,
   toppled_shelf: toppledShelf, propped_mattress: proppedMattress, shoved_sofa: shovedSofa, stacked_boxes: stackedBoxes,
   marine_engine: marineEngine, pipe_rack: pipeRack, buffet_counter: buffetCounter, gaming_table: gamingTable, theater_seat_row: theaterSeatRow, chandelier,
