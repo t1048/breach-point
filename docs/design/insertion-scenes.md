@@ -63,7 +63,7 @@ export interface Pt { x: number; y: number; z: number }
 export interface CameraPose { pos: Pt; yaw: number; pitch: number; roll: number; fov: number }
 export interface ActorPlan {
   allyIndex: number;            // map.allies の番号
-  startSec: number | null;      // null = 最初から待機位置に立っている（先行班）
+  startSec: number | null;      // null = 最初から待機位置に立っている（先行班）。startSec より前の人物は見せない
   rope: 'A' | 'B' | null;       // 装甲車では null
   path: readonly Pt[];          // 降りた後に歩く折れ線。最後は隊員の待機位置
   finalYaw: number;
@@ -86,6 +86,7 @@ export function planInsertion(map: MapData, solids: readonly AABB[], end: { eye:
 export function cameraAt(plan: InsertionPlan, end: { eye: Pt; yaw: number; fov: number }, t: number, out: CameraPose): CameraPose;
 ```
 
+- 人の道筋の当たりは、`EntryStaging.segmentBlocked` と同じく、**足元 +0.5〜+1.6m の高さに掛かる箱だけ**を見る。床の箱は当たりにしない。
 - `map` は `applyEntryPoint` の後のもの。`solids` は `world.colliders` から `kind: 'rail'` と `'ceiling'` を除いた箱。
 - 呼び出しは、`planInsertion` が場面ごとに 1 回、`cameraAt` が毎フレーム 1 回。
 
@@ -118,24 +119,25 @@ export function markInsertionSeen(key: string): void;
 private insertion: InsertionScene | null = null;
 private beginInsertion(): void;             // 流すかを決め、流さないなら startMission()
 private updateInsertion(dt: number): void;  // 毎フレーム
-private finishInsertion(): void;            // 完走・スキップ・固定解除の共通の出口
+private finishInsertion(seen: boolean): void; // 完走・スキップ・固定解除・エラーの共通の出口。エラーは seen = false
+private restoreFromInsertion(): void;       // 隊員の表示・指示の抑止・押下の消去・カメラを戻す。場面が作れなかったときも必ず通す
 ```
 
 `beginInsertion` の順序:
 
-1. `phase !== 'negotiation'` なら戻る。
+1. `phase !== 'negotiation'` なら戻る。`input.consumeAnyPress()` を 1 回空読みし、交渉を終えた Enter・クリックを捨てる。
 2. キーを作る。ここではまだ記憶しない。
 3. `mode !== 'swat'`、`insertionSeen(key)`、`!getSettings().insertionScene`、`plan === null` のどれかなら `startMission()` を呼んで戻る。
 4. `negotiationPhase.hide()`、`phase = 'insertion'`、`squad.root.visible = false`、`powerChip` を隠して `powerChipText = ''`（空にしないと、`refreshPowerChip` が同じ文言とみなして再表示しない）。
 5. `input.allowAutoPointerLock = true`、`input.suppressSquadShortcuts = true`、`audio.unlock()`、`lockPointer()`。**固定の要求は必ずここで出す**。場面の後では、操作の直後という条件が切れてブラウザに拒まれる。
-6. `InsertionScene` を作る。例外が出たら片付けて `startMission()` へ進む。
+6. `InsertionScene` を作る。コンストラクタの途中で例外が出たら、作った分をコンストラクタの中で片付けてから投げ直す。`App` は `restoreFromInsertion()` を通してから `startMission()` へ進む（見たことにしない）。
 
-`updateInsertion` は、`world.update(dt, scene.anchor)`、`insertion.update(dt)`、`audioBridge.updateListener(camera)`、`audio.update(dt)` の順に呼ぶ。続けて飛ばす操作を見て、最後に `consumeWheel`・`consumeMouseDelta`・`endFrame` を呼ぶ。`world.update` にカメラでなく `anchor` を渡すのは、カメラが 2m 動くたびに太陽の影を描き直すのを避けるため。
+`updateInsertion` は、`world.update(dt, scene.anchor)`、`insertion.update(dt)`、`audioBridge.updateListener(camera)`、`audio.update(dt)` の順に呼ぶ。続けて `input.consumeAnyPress()` を**毎フレーム**呼び、0.35 秒までの結果は捨て、それより後なら飛ばす。最後に `consumeWheel`・`consumeMouseDelta`・`endFrame` を呼ぶ。`world.update` にカメラでなく `anchor` を渡すのは、カメラが 2m 動くたびに太陽の影を描き直すのを避けるため。
 
 `finishInsertion` の順序:
 
-1. `const s = this.insertion; if (!s) return; this.insertion = null; s.dispose()`。エラーで抜けるときを除き、`markInsertionSeen(key)`。
-2. `squad.root.visible = true`、`input.suppressSquadShortcuts = false`、`input.flushForHandoff()`。
+1. `const s = this.insertion; if (!s) return; this.insertion = null; s.dispose()`。`seen` のときだけ `markInsertionSeen(key)`。
+2. ここから 4 までは `restoreFromInsertion()`。`squad.root.visible = true`、`input.suppressSquadShortcuts = false`、`input.flushForHandoff()`。
 3. カメラを `player.getEyePosition()` と `rotation.set(pitchRad, yawRad, 0)` に置き、`player.setBaseFov(getSettings().fov)` で画角を戻す。固定が取れていないと `player.update` が呼ばれず、カメラが途中の位置に残るため。
 4. `world.lights.snap(camera.position)`、`world.markSunShadowDirty()`。
 5. `startMission()`。
@@ -147,7 +149,7 @@ private finishInsertion(): void;            // 完走・スキップ・固定解
 | `InputManager` | `consumeAnyPress(): boolean` | 前回から、キー（リピートと Ctrl・Alt・Meta・F1〜F12 を除く）かマウスのボタンが新しく押されたか |
 | `InputManager` | `flushForHandoff(): void` | 押下・ホイール・視点の蓄積・指揮メニューの操作・押しっぱなしのキーを消す。左ボタンが押されていれば `blockFireUntilRelease = true`（飛ばすクリックで発砲し、膠着が破れるのを防ぐ） |
 | `HumanoidBody` | `setRopeSlide(on: boolean): void` | §3.5 |
-| `AudioEngine` | `startRotorLoop(pos: Vec3): LoopHandle \| null` | `LoopHandle = { setPos(p: Vec3): void; stop(fadeSec: number): void }`。音がまだ使えないときは `null`。場面が次のフレームに再び試す |
+| `AudioEngine` | `startRotorLoop(pos: Vec3): LoopHandle \| null` | `LoopHandle = { setPos(p: Vec3): void; stop(fadeSec: number): void }`。音がまだ使えないときは `null`。場面が次のフレームに再び試す。ループは `activeCleanups` に登録し、`stop(fadeSec)` の後も消え終わるまで登録を残す（`stopAll()` で必ず止まる）。`dispose` は `stop(1.5)` を呼ぶ |
 | `AudioEngine` | `playRopeSlide(pos: Vec3, sec: number): void`、`playBootLanding(pos: Vec3): void`、`playTruckDoor(pos: Vec3): void` | 今の合成（ノイズ＋帯域フィルタ＋低い正弦波）で作る。**ノイズの開始位置は固定値**にする。`randomNoiseOffset`（`Audio.ts:1982`）は `Math.random` を使うので呼ばない。同じ理由で `playSwatFootstep` も使わない |
 | `SiegePerimeter` | `readonly rigs: InsertionRigs` | 下の型 |
 | `WorldBuilder` | `get insertionRigs(): InsertionRigs` | `perimeter` が無ければ `{ heli: null, trucks: [] }` |
@@ -158,6 +160,7 @@ export interface HeliRig {
   setPose(p: Vec3, yaw: number, pitch: number, roll: number): void; // 呼んだ後は、update の揺れを止める
   release(sec: number): void;                                      // 今の姿勢から定位置へ sec 秒で戻し、今の揺れに合流
 }
+/** 扉の既定は「開いたまま」（1）。場面を始めるときに 0 にし、終わったら 1 のまま残す。setCabinVisible(true) は後ろの面の黒い板を隠す */
 export interface TruckRig { vehicleIndex: number; setDoors(open01: number): void; setCabinVisible(on: boolean): void }
 export interface InsertionRigs { heli: HeliRig | null; trucks: readonly TruckRig[] }
 ```
@@ -174,6 +177,8 @@ export interface InsertionRigs { heli: HeliRig | null; trucks: readonly TruckRig
 | ロープを滑り降りる | **足す**（`setRopeSlide`） |
 
 `setRopeSlide(true)` の間、`tick` は足の接地計算（`HumanoidBody.ts:356`〜`416`）を通さず、関節へ直接入れる: 肩 `x = 2.75`・`z = side × 0.12`、肘 `x = 0.45`、股 `x = 0.35`、膝 `x = -0.75`、足首 `x = 0.3`（ラジアン）。銃は胸の前（`0, 1.08, -0.2`、`rotation.z = 1.2`）に下げ、盾は隠す。`false` にしたら盾を戻し、 `feetReady = false`、`swing = -1` に戻し、次の `tick` で足を今の位置に置き直す。新しい `Pose` は足さない。`Pose` を増やすと `height`・`getAABB`・`placeWeapon` の分岐が変わり、戦闘の当たりに影響するため。
+
+**手袋の手**: 手元の装備（`equipmentScene`）は場面の間は描かない。ロープを握る両手は、`InsertionScene` が箱を組んだ簡単なメッシュ（手袋と袖）で `scene` に作り、目線の場面の間だけ見せ、`dispose` で片付ける。
 
 ### 3.6 位置の決め方と定数
 
@@ -194,8 +199,10 @@ export interface InsertionRigs { heli: HeliRig | null; trucks: readonly TruckRig
 - 車の局所座標（+X が前）で、後ろの面は `x = -4.125`、荷室の床は `y = 0.55`。
 - 道筋は `E0 (x, 0)` → `E1 (x, side × 1.95)` → 待機位置。`x` は `-4.65`、`-4.8`、`-5.0` の順に試す。`side` は待機位置のある側。
 - 直線で当たるときは `(0, side × 2.9)` を経由する。それでも当たる隊員は先行班にする。自分の道筋が当たるときは `povMode = 'fade'`。
-- 扉は 1.25m の 2 枚。260 度開き、車体の側面に沿わせる。110 度で止めると、`E0`→`E1` の通り道をふさぐ。
+- 扉は 1.25m の 2 枚。260 度開き、車体の側面に沿わせる。**既定は「開いたまま」**で、場面を流さないとき（設定オフ・やり直し・容疑者モード）も開いている。場面の始まりにだけ閉じる。110 度で止めると、`E0`→`E1` の通り道をふさぐ。
 - 荷室の中は、目線の場面の間だけ `setCabinVisible(true)` で見せる（床・左右の壁・天井・前の壁・長椅子の板）。外からの場面では、後ろの面に黒い板を置き、奥行きがあるように見せる。
+- 側面の白い文字帯は、今は荷室を横切る 1 個の箱なので、**左右 2 枚の薄い板**（厚さ 0.02、z = ±1.26）に分ける。外の見た目は同じ。
+- 床より上に出る後輪は、荷室の壁際の**車輪の覆いの板**で隠す（左右 1 つずつ。長椅子の下に収まる高さ）。
 
 **外からのカメラ**（画角 60 度）
 
@@ -220,7 +227,7 @@ export interface InsertionRigs { heli: HeliRig | null; trucks: readonly TruckRig
 | 7.6〜8.0 | 開始の向き・水平・設定の画角へ | 隊員は全員、待機位置で開始の向き | ローターを 1.5 秒で下げ始める | 帯が引く |
 | 8.0 | 開始位置の目線と一致 | `startMission()`。ヘリは 3 秒で今の定位置へ戻る | | 今の膠着の字幕 |
 
-**(b) 装甲車: 玄関・裏口（全 7.0 秒、`povSec = 4.2`）**
+**(b) 装甲車: 玄関・裏口（全 7.6 秒、`povSec = 4.2`）**
 
 | 秒 | カメラ | 人物・物 | 音 | 画面の表示 |
 |---|---|---|---|---|
@@ -230,9 +237,9 @@ export interface InsertionRigs { heli: HeliRig | null; trucks: readonly TruckRig
 | 4.2〜4.6 | **自分の目線**。荷室の中（局所 `x = -1.8`、目の高さ 0.55 + 1.35）から外を見る | 前の隊員が角を曲がる | 荷室に足音 | S1 |
 | 4.6〜5.1 | 出口へ進む | | 靴音 | S1 |
 | 5.1〜5.35 | 0.55m 降りる | | 靴音 | S1 |
-| 5.35〜6.5 | `E1` を回り、開始位置へ走る | 並んだ隊員が見える | 靴音 3 回 | S1 |
-| 6.5〜7.0 | 開始の向き・水平・設定の画角へ | 全員が待機位置 | | 帯が引く |
-| 7.0 | 一致 | `startMission()`。扉は開いたまま残る | | 今の膠着の字幕 |
+| 5.35〜7.1 | `E1` を回り、開始位置へ走る（道は 6.5〜7.1m なので、秒速 4m ほど。酔いを避けるため 1.15 秒から延ばした） | 並んだ隊員が見える | 靴音 5 回 | S1 |
+| 7.1〜7.6 | 開始の向き・水平・設定の画角へ | 全員が待機位置 | | 帯が引く |
+| 7.6 | 一致 | `startMission()`。扉は開いたまま残る | | 今の膠着の字幕 |
 
 `povMode = 'fade'` のときは、4.2〜5.7 秒も外のカメラを続け、5.7〜6.0 秒で暗転、6.0〜6.5 秒で開始位置を見せて終わる（全 6.5 秒）。
 
@@ -277,10 +284,10 @@ export interface InsertionRigs { heli: HeliRig | null; trucks: readonly TruckRig
 | **P-03** | 場面は `Math.random` を 1 度も呼ばない | 計画は寸法だけから決める。音は開始位置を固定する。`src/insertion/` に `Math.random` を書かない |
 | **P-04** | 終わった後の状態は、場面を流さないときと同じ | 完走・スキップ・固定解除・エラーのどれも、今の `startMission()` を 1 回だけ通る。場面はプレイヤー・隊員・武器の値を書き換えない |
 | **P-05** | 終わりのカメラは、開始の目線・向き・画角と一致する | `cameraAt` の終端と `finishInsertion` の手順 3 の両方で、プレイヤーの値をそのまま入れる |
-| **P-06** | 0.35 秒を過ぎたら、いつでも 1 回の操作で飛ばせる | `consumeAnyPress`。0.35 秒は、交渉を終えた Enter を拾わないための間 |
+| **P-06** | 0.35 秒を過ぎたら、いつでも 1 回の操作で飛ばせる | `consumeAnyPress` を毎フレーム呼び、0.35 秒までは捨てる。0.35 秒は、交渉を終えた Enter を拾わないための間 |
 | **P-07** | 飛ばす操作は、ゲームの操作にならない | `flushForHandoff` が押下を消し、左ボタンは離すまで発砲させない |
 | **P-08** | `startMission()` は場面 1 回につき 1 回だけ動く | `finishInsertion` は `insertion` を先に `null` にする。`startMission` は段階で二重の開始を防ぐ（今と同じ） |
-| **P-09** | 長さは 6〜9 秒（時間は `dt` の積み上げ。1 フレームは最大 0.05 秒） | 時間割は 6.5・7.0・8.0・8.5 秒だけ。人物の到着を待たない |
+| **P-09** | 長さは 6〜9 秒（時間は `dt` の積み上げ。1 フレームは最大 0.05 秒） | 時間割は 6.5・7.6・8.0・8.5 秒だけ。人物の到着を待たない |
 | **P-10** | 同じマップ・同じ突入口の場面は、最後まで見たか飛ばした後のやり直しでは流さない | `finishInsertion` でだけ記憶する。別の突入口を選べば流れる |
 | **P-11** | 片付けた後に、人物・ロープ・DOM・音が残らない | `dispose` が 1 か所で消す。人物は `body.dispose()` と `disposeObject(root)`。`destroy()` からも呼ぶ |
 | **P-12** | 船の甲板の突入口は、既存の玄関・車両・間取り・乱数の列を変えない。貨物船と客船は、生成結果に突入口が 1 つ増えるだけ。豪華客船は、前部甲板に波よけの列が加わる | `deckEntry` と `addForeDeckBreakwater` は乱数を引かず、`entryPoints` と `covers` の末尾に足すだけ |
@@ -405,7 +412,7 @@ export interface InsertionRigs { heli: HeliRig | null; trucks: readonly TruckRig
 
 ## 8. エラー処理・安全側の既定
 
-- `planInsertion` と `InsertionScene` の生成・更新の例外は `App` で受ける。`console.error` に残し、`finishInsertion`（生成前なら `startMission`）へ進む。**演出の失敗で遊べなくしない**。
+- `planInsertion` と `InsertionScene` の生成・更新の例外は `App` で受ける。`console.error` に残し、`finishInsertion(false)`（生成前・生成中なら `restoreFromInsertion` → `startMission`）へ進む。**演出の失敗で遊べなくしない**。
 - `rigs.heli` が無いのに `method === 'heli'`、装甲車の番号が合わないときは、計画なしとして扱う。
 - `matchMedia` が無い環境では「動きあり」とする。
 - 設定の値が壊れていれば `true`。
@@ -460,11 +467,11 @@ export interface InsertionRigs { heli: HeliRig | null; trucks: readonly TruckRig
 
 | 段 | 内容 | 変更するファイル | 完了の基準 |
 |---|---|---|---|
-| **1. 土台とヘリ** | 段階 `insertion`、計画、実行、飛ばす処理、引き渡し、屋上・テラスの場面 | `src/insertion/InsertionPlan.ts`（新規）、`src/insertion/InsertionScene.ts`（新規）、`src/App.ts`、`src/core/InputManager.ts`、`src/core/Audio.ts`、`src/ai/shared/HumanoidBody.ts`、`src/world/SiegePerimeter.ts`、`src/world/WorldBuilder.ts`（**8**） | A-1〜A-3・A-7。玄関・裏口は今の開始のまま |
-| **2. 装甲車と設定** | 扉と荷室、降車の場面、設定の行、動きの少ない表示 | `InsertionPlan.ts`、`InsertionScene.ts`、`SiegePerimeter.ts`、`WorldBuilder.ts`、`Audio.ts`、`src/core/Settings.ts`、`src/ui/PauseMenu.ts`、`tests/unit/settingsAndI18n.test.ts`（期待値 1 行）（**8**） | A-4・A-5・A-7 |
+| **1. 土台とヘリ** | 段階 `insertion`、計画、実行、飛ばす処理、引き渡し、屋上・テラスの場面 | `src/insertion/InsertionPlan.ts`（新規）、`src/insertion/InsertionScene.ts`（新規）、`src/App.ts`、`src/core/InputManager.ts`、`src/core/Audio.ts`、`src/ai/shared/HumanoidBody.ts`、`src/world/SiegePerimeter.ts`、`src/world/WorldBuilder.ts`、`src/core/Settings.ts`（項目だけ）、`tests/unit/settingsAndI18n.test.ts`（期待値 1 行）（**10**） | A-1〜A-3・A-7。玄関・裏口は今の開始のまま |
+| **2. 装甲車と設定** | 扉と荷室、降車の場面、設定の行、動きの少ない表示 | `InsertionPlan.ts`、`InsertionScene.ts`、`SiegePerimeter.ts`、`WorldBuilder.ts`、`Audio.ts`、`src/ui/PauseMenu.ts`（設定画面の行）（**6**） | A-4・A-5・A-7 |
 | **3. 船の甲板** | `deckEntry`、豪華客船の波よけの列、船の時間割と文言、突入口の説明、文書 | `src/core/types.ts`、`src/world/EntryStaging.ts`、`src/world/Scenery.ts`、`src/world/SceneryShip.ts`、`src/ui/BriefingScreen.ts`、`InsertionPlan.ts`、`InsertionScene.ts`、`docs/design/entry-points.md`、`docs/design/guest-staff-zones.md`（§5 の「屋上突入口」の行）、`AGENTS.md`（構成と突入口の説明）（**10**） | A-6・A-7。シード 1〜3000 の件数が §7.2 の表と合う |
 
-段 1 が終わるまで、段 2 と 3 は始めない（`InsertionPlan.ts` と `InsertionScene.ts` を共有するため）。段 1 と 2 の間に公開しない（設定で切れるのは段 2 から）。`src/insertion/` を足すので、`AGENTS.md` の構成の更新は段 3 でまとめて行う。
+段 1 が終わるまで、段 2 と 3 は始めない（`InsertionPlan.ts` と `InsertionScene.ts` を共有するため）。段 1 と 2 の間に公開しない（設定画面で切れるのは段 2 から）。`src/insertion/` を足すので、`AGENTS.md` の構成の更新は段 3 でまとめて行う。
 
 ## 12. リスクと未決事項
 
@@ -482,6 +489,8 @@ export interface InsertionRigs { heli: HeliRig | null; trucks: readonly TruckRig
 |---|---|---|
 | Q1 | 豪華客船は全件に甲板の突入口を付ける。前部甲板に遮蔽物を置いて隠し、それでも見える位置が残る船は、最も少ない並びで付ける。貨物船の生成結果は変えない | 船へのヘリ降下は要望の中心で、半分の船で出ないのは避けたい |
 | Q2 | 同じマップ・同じ突入口の場面を、最後まで見たか飛ばした後のやり直しでは流さない。覚えるのはページを開いている間だけ | 突入口の選び直しも作り直しになるため、マップだけで数えるとヘリの場面を見られない人が出る |
+
+| Q3〜Q11 | 設計審査（2026-12-28）の所見 9 件をすべて採用し、本文へ反映した: 文字帯を 2 枚に分けて後輪を覆う（§3.6）、`consumeAnyPress` は毎フレーム（§3.3）、戻し処理を 1 関数にして `finishInsertion(seen)`（§3.3）、`Settings.ts` の項目は段 1（§11）、道筋の当たりは +0.5〜+1.6m（§3.2）、手袋の手は `InsertionScene`（§3.5）、扉の既定は開いたまま・出番前の人物は見せない（§3.2・§3.6）、ローターは `activeCleanups` に登録して 1.5 秒で消す（§3.4）、装甲車は全 7.6 秒（§3.7） | 製造のやり直しと、開始後に状態が残る不具合を防ぐ |
 
 未決事項は無い。
 
