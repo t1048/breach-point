@@ -175,16 +175,20 @@ export class InsertionScene {
   }
 
   /** 冪等。人物・ロープ・DOM・音を片付け、ヘリをいつもの位置へ返す */
-  dispose(): void {
+  dispose(fadeSec = 1.5): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.rotor?.stop(1.5);
+    this.rotor?.stop(fadeSec);
     this.rotor = null;
     const rig = this.deps.rigs.heli;
     rig?.aimLamp(null);
     rig?.release(3);
-    // 扉は、いつもの「開いたまま」へ
-    this.truckRig?.setDoors(1);
+    // 装甲車の扉: 最後まで見たら、操作に移ってから閉じる。途中で終えたら、いつもの「閉じた形」にする
+    const truck = this.plan.truck;
+    if (this.finished && truck) {
+      const at = truckPoint(truck, T.edgeX, 1.4, 0);
+      this.truckRig?.close(truck.side, () => this.deps.audio.playTruckDoor(at, true));
+    } else this.truckRig?.setDoors(0);
     for (const a of this.actors) a.body.dispose();
     this.actors.length = 0;
     disposeObject(this.root);

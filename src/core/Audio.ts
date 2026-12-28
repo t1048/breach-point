@@ -1806,8 +1806,8 @@ export class AudioEngine {
     scuff.start(now, 0.7, 0.12);
   }
 
-  /** 装甲車の後ろの扉が開く音（突入の演出用）。掛け金が外れ、重い扉が車体に当たって止まる */
-  public playTruckDoor(pos: Vec3): void {
+  /** 装甲車の後ろの扉の音（突入の演出用）。掛け金が外れ、重い扉が車体に当たって止まる。shut なら 1 枚が静かに閉じる */
+  public playTruckDoor(pos: Vec3, shut = false): void {
     if (!isFiniteVec3(pos)) return;
     const ready = this.getReadyContext();
     if (!ready) return;
@@ -1853,12 +1853,17 @@ export class AudioEngine {
       starts.push(() => src.start(at, offset, dur + 0.01));
     };
     // 掛け金 → 蝶番 → 左右の扉が車体に当たる
-    rush(now, 2600, 4, 0.06, 0.3, 0.2);
-    hit(now, 420, 180, 0.07, 0.14, 'square');
-    rush(now + 0.08, 700, 2.5, 0.5, 0.07, 0.5);
-    for (const [at, k] of [[now + 0.6, 1], [now + 0.68, 0.8]] as const) {
-      hit(at, 128, 46, 0.24, 0.42 * k, 'sine');
-      rush(at, 1150, 2, 0.12, 0.26 * k, 1.1);
+    if (shut) {
+      hit(now, 118, 48, 0.2, 0.16, 'sine');
+      rush(now, 1050, 2, 0.09, 0.09, 1.1);
+    } else {
+      rush(now, 2600, 4, 0.06, 0.3, 0.2);
+      hit(now, 420, 180, 0.07, 0.14, 'square');
+      rush(now + 0.08, 700, 2.5, 0.5, 0.07, 0.5);
+      for (const [at, k] of [[now + 0.6, 1], [now + 0.68, 0.8]] as const) {
+        hit(at, 128, 46, 0.24, 0.42 * k, 'sine');
+        rush(at, 1150, 2, 0.12, 0.26 * k, 1.1);
+      }
     }
     this.registerVoice(sources, nodes);
     for (const start of starts) start();

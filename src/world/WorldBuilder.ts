@@ -16,7 +16,7 @@ import { RoomLightPool, type LightSpot } from './RoomLightPool';
 import { vehicleBoxes } from './EntryStaging';
 import { batchStaticMeshes } from './StaticBatcher';
 import { SIEGE_SHIELD_PROPS } from './SiegeDressing';
-import { SiegePerimeter, type InsertionRigs } from './SiegePerimeter';
+import { SiegePerimeter, type InsertionRigs, type PerimeterOptions } from './SiegePerimeter';
 
 /** 太陽の影を描く範囲（カメラ中心の半径 m） */
 const SUN_SHADOW_HALF = 28;
@@ -205,7 +205,7 @@ export class WorldBuilder {
    * 敷地外の包囲網（街並み・規制線・警察車両）を足す。描画する App だけが呼ぶ。
    * 見た目だけの飾りなので、ヘッドレス E2E では作らない。
    */
-  addSiegePerimeter(): void {
+  addSiegePerimeter(opts: Pick<PerimeterOptions, 'scene' | 'people'> = {}): void {
     if (this.perimeter || this.disposed) return;
     const map = this.map;
     const urban =
@@ -217,6 +217,7 @@ export class WorldBuilder {
       urban,
       lights: this.lighting.siegeLights ?? 2,
       night: isNightRaid(map),
+      ...opts,
     });
     this.root.add(this.perimeter.root);
   }
@@ -238,6 +239,11 @@ export class WorldBuilder {
       this.sun.position.set(cx + SUN_DIR.x * 50, SUN_DIR.y * 50, cz + SUN_DIR.z * 50);
       this.sun.shadow.needsUpdate = true;
     }
+  }
+
+  /** 操作に移るとき: 閉じたままの装甲車の扉を静的な形にまとめる */
+  settleTruckDoors(): void {
+    this.perimeter?.settleTruckDoors();
   }
 
   /** 突入の演出が動かす部品（包囲網を作っていなければ空） */

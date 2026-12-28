@@ -1,6 +1,7 @@
 import type { MapData } from '../core/types';
 import type { AABB } from '../world/WorldBuilder';
 import { deckAxes } from '../world/deckAxes';
+import { entryTruckIndex } from '../world/entryTruck';
 
 /**
  * 突入の演出の計画（純粋関数）。時刻 t の機体・カメラ・人物の位置を、マップの寸法だけから決める。
@@ -701,16 +702,8 @@ export function planInsertion(map: MapData, solids: readonly AABB[], end: EndPos
 /** 装甲車から降りる場面。使う車は、開始位置に最も近い装甲車 */
 function planTruck(map: MapData, solids: readonly AABB[], opts: { reducedMotion: boolean }): InsertionPlan | null {
   const sp = map.playerSpawn;
-  let vehicleIndex = -1;
-  let near = Infinity;
-  (map.vehicles ?? []).forEach((v, i) => {
-    const d = Math.hypot(v.x - sp.x, v.z - sp.z);
-    if (v.kind === 'armored_truck' && d < near) {
-      near = d;
-      vehicleIndex = i;
-    }
-  });
-  if (vehicleIndex < 0 || near > 12) return null;
+  const vehicleIndex = entryTruckIndex(map);
+  if (vehicleIndex < 0) return null;
   const v = map.vehicles![vehicleIndex]!;
   const truck = { pos: { x: v.x, y: 0, z: v.z }, yaw: v.rotY * DEG };
   const localZ = (p: { x: number; z: number }): number => (p.x - v.x) * Math.sin(truck.yaw) + (p.z - v.z) * Math.cos(truck.yaw);

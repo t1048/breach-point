@@ -358,7 +358,7 @@ export class App {
     this.textures = acquireSharedTextures(() => new TextureLibrary());
     this.textures.bindPalette(visual ? visual.palette : null);
     this.world = new WorldBuilder(map, this.textures, quality);
-    this.world.addSiegePerimeter();
+    this.world.addSiegePerimeter({ scene: !suspect, people: () => this.swatSidePositions() });
     this.scene.add(this.world.root);
     this.scene.shelter = this.world.shelter;
     this.muzzleLights = new MuzzleLights(this.scene, this.bus, quality.muzzleLights);
@@ -1166,6 +1166,7 @@ export class App {
       }
     };
     window.addEventListener('keydown', this.onGlobalKeyDown);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
     window.addEventListener('resize', this.onResize);
     Object.defineProperty(window, '__cqbDebug', {
       configurable: true,
@@ -1406,12 +1407,17 @@ export class App {
     if (done || pressed || failed) this.finishInsertion(!failed);
   }
 
-  /** 最後まで見た・飛ばした・固定が外れた・失敗した、の共通の出口 */
-  private finishInsertion(seen: boolean): void {
+  /** タブが裏に回ると描画が止まり、音だけが残るので、演出を終える */
+  private onVisibilityChange = (): void => {
+    if (document.hidden) this.finishInsertion(true, 0.1);
+  };
+
+  /** 最後まで見た・飛ばした・固定が外れた・裏に回った・失敗した、の共通の出口 */
+  private finishInsertion(seen: boolean, fadeSec?: number): void {
     const scene = this.insertion;
     if (!scene) return;
     this.insertion = null;
-    scene.dispose();
+    scene.dispose(fadeSec);
     if (seen) markInsertionSeen(this.insertionKey);
     this.restoreFromInsertion();
     this.startMission();
@@ -1468,6 +1474,7 @@ export class App {
     // 交渉中に外部から電気を止められたまま突入なら、容疑者は暗闇に慣れて最初からライトを点けている
     this.flashlights.adapted = !this.power.utility;
     if (this.mode === 'swat') this.beginSwatMission();
+    this.world.settleTruckDoors();
     this.refreshPowerChip();
     if (this.daily) recordDailyStart(this.daily.number);
     this.lockPointer();
@@ -2723,6 +2730,7 @@ export class App {
     this.powerChip.remove();
     this.unsubSettings();
     window.removeEventListener('keydown', this.onGlobalKeyDown);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.pauseMenu.dispose();
     this.briefingScreen.dispose();
     this.squadTour?.dispose();

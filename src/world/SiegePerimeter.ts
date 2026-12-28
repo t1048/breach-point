@@ -6,6 +6,7 @@ import { Rng } from './generator/Rng';
 import type { TextureName } from './Materials';
 import { batchStaticMeshes } from './StaticBatcher';
 import { deckAxes } from './deckAxes';
+import { entryTruckIndex } from './entryTruck';
 import { frontSideOf } from './frontSide';
 
 /**
@@ -48,8 +49,10 @@ export interface HeliRig {
 export interface TruckRig {
   /** map.vehicles の番号 */
   vehicleIndex: number;
-  /** 0 = 閉じる、1 = 開け放つ（いつもの形） */
+  /** 0 = 閉じる（いつもの形）、1 = 開け放つ */
   setDoors(open01: number): void;
+  /** 開いた扉を 1.5 秒ほどで閉じる。side = 隊員が並ぶ側（車の局所 z の符号）。通り道に人がいる間は待つ。onShut は 1 枚閉じるごと */
+  close(side: 1 | -1, onShut: () => void): void;
 }
 export interface InsertionRigs {
   heli: HeliRig | null;
@@ -60,6 +63,33 @@ export interface InsertionRigs {
 export const TRUCK_BODY = { rear: -4.08, bulkhead: 1.3, floor: 0.55, roof: 2.64, rearAxle: -2.75, frontAxle: 2.95 } as const;
 /** 後ろの扉は、車体の側面に沿うまで開く（途中で止めると、降りる人の通り道をふさぐ） */
 const TRUCK_DOOR_OPEN = (260 * Math.PI) / 180;
+const TRUCK_DOOR_WIDTH = 1.16;
+const TRUCK_DOOR_CLOSE_SEC = 0.9;
+/** 閉じる扉が人から空ける距離（体の半幅と少しの余裕） */
+const BODY_ROOM = 0.32;
+
+interface TruckDoor {
+  group: GFX.Group;
+  side: number;
+  open: number;
+}
+interface MovingDoors {
+  holder: GFX.Group;
+  doors: TruckDoor[];
+  x: number;
+  z: number;
+  yaw: number;
+  closing: { side: 1 | -1; t: number; onShut: () => void } | null;
+}
+export interface PerimeterOptions {
+  urban: boolean;
+  lights: 0 | 1 | 2;
+  night: boolean;
+  /** 突入の演出を流すことがあるか（装甲車の扉を動かせるようにしておく） */
+  scene?: boolean;
+  /** SWAT の今の位置。装甲車の扉が当たらないよう、閉じるときに見る */
+  people?: () => Iterable<{ x: number; z: number }>;
+}
 
 /** 敷地の辺。n は外向き法線、t は辺に沿う向き。 */
 interface Side {
@@ -203,14 +233,17 @@ export class SiegePerimeter {
   /** 突入の演出が動かす部品 */
   readonly rigs: InsertionRigs;
   private readonly truckRigs: TruckRig[] = [];
+  private readonly sceneTruck: number;
+  private moving: MovingDoors | null = null;
   private swatTex: GFX.Texture | null = null;
   private seaTex: GFX.Texture | null = null;
 
-  constructor(map: MapData, mat: MatFn, private readonly opts: { urban: boolean; lights: 0 | 1 | 2; night: boolean }) {
+  constructor(map: MapData, mat: MatFn, private readonly opts: PerimeterOptions) {
     this.root.name = 'siege-perimeter';
     const rng = new Rng(((map.seed ?? 1) ^ 0x51e6e) >>> 0);
     const sides = sidesOf(map);
     this.sea = computeSeaInfo(map);
+    this.sceneTruck = opts.scene ? entryTruckIndex(map) : -1;
     this.glowTex = canvasTexture(64, 64, (ctx) => {
       const g = ctx.createRadialGradient(32, 32, 1, 32, 32, 31);
       g.addColorStop(0, 'rgba(255,255,255,1)');
@@ -677,7 +710,7 @@ export class SiegePerimeter {
 
   /**
    * SWAT の装甲車。(x, z) は当たり箱（VEHICLE_DIMS）の中心。ローカル X が車長（+X が前）。
-   * 荷室は中空で、後ろの 2 枚の扉はいつも開いている（突入の演出だけが、始めに閉じてから開く）。
+   * 荷室は中空。後ろの 2 枚の扉はいつも閉じていて、突入の演出の間だけ開く。
    */
   private buildArmoredTruckAt(x: number, z: number, rotY: number, mat: MatFn, vehicleIndex: number): void {
     const g = new GFX.Group();
@@ -763,8 +796,11 @@ export class SiegePerimeter {
     flat(box(g, new GFX.MeshBasicMaterial({ color: 0xffd9a0 }), 3.6, 0.03, 0.1, -1.9, T.roof - 0.115, 0));
     box(g, dark, 0.22, 0.06, 1.5, T.rear - 0.02, 0.36, 0);
 
-    // 後ろの扉。蝶番は左右の端
-    const doors: { group: GFX.Group; side: number }[] = [];
+    // 後ろの扉。蝶番は左右の端。いつもは閉じている（当たりは車全体の箱なので、開けておくと見えない壁になる）
+    const holder = new GFX.Group();
+    holder.name = 'truck-doors';
+    g.add(holder);
+    const doors: TruckDoor[] = [];
     for (const s of [-1, 1]) {
       const d = new GFX.Group();
       d.position.set(T.rear, 0, s * 1.17);
@@ -774,19 +810,26 @@ export class SiegePerimeter {
       flat(box(d, panel, 0.03, 0.4, 0.64, -0.045, 2.18, -s * 0.58));
       flat(box(d, glass, 0.02, 0.24, 0.48, -0.065, 2.18, -s * 0.58));
       flat(box(d, trim, 0.05, 0.9, 0.05, -0.06, 1.5, -s * 1.02));
-      d.traverse((o) => {
+      holder.add(d);
+      doors.push({ group: d, side: s, open: 0 });
+    }
+    // 演出で動かす車の扉だけ、静的バッチから外しておく
+    if (vehicleIndex === this.sceneTruck) {
+      holder.traverse((o) => {
         o.userData.dynamicDoor = true;
       });
-      g.add(d);
-      doors.push({ group: d, side: s });
+      this.moving = { holder, doors, x, z, yaw: rotY, closing: null };
+      const setDoor = (d: TruckDoor, open01: number): void => this.setTruckDoor(d, open01);
+      this.truckRigs.push({
+        vehicleIndex,
+        setDoors: (open01) => {
+          for (const d of doors) setDoor(d, open01);
+        },
+        close: (side, onShut) => {
+          if (this.moving) this.moving.closing = { side, t: 0, onShut };
+        },
+      });
     }
-    const setDoors = (open01: number): void => {
-      const k = Math.max(0, Math.min(1, open01));
-      for (const d of doors) d.group.rotation.y = d.side * k * TRUCK_DOOR_OPEN;
-      this.shadowDirty = true;
-    };
-    setDoors(1);
-    this.truckRigs.push({ vehicleIndex, setDoors });
 
     g.position.set(x, 0, z);
     g.rotation.y = rotY;
@@ -794,6 +837,68 @@ export class SiegePerimeter {
       if ((o as GFX.Mesh).isMesh && !o.userData.noShadow) (o as GFX.Mesh).castShadow = true;
     });
     this.root.add(g);
+  }
+
+  private setTruckDoor(d: TruckDoor, open01: number): void {
+    const k = Math.max(0, Math.min(1, open01));
+    if (k === d.open || !this.moving) return;
+    d.open = k;
+    d.group.rotation.y = d.side * k * TRUCK_DOOR_OPEN;
+    this.shadowDirty = true;
+  }
+
+  /** 演出の後: 建物側の扉、隊員が並ぶ側の扉の順に閉じる。通り道に人がいる間は待つ */
+  private updateTruckDoors(dt: number): void {
+    const m = this.moving;
+    const c = m?.closing;
+    if (!m || !c) return;
+    c.t += dt;
+    for (const d of m.doors) {
+      if (d.open <= 0 || c.t < (d.side === c.side ? 0.6 : 0.1) || this.doorBlocked(m, d)) continue;
+      this.setTruckDoor(d, Math.max(0, d.open - dt / TRUCK_DOOR_CLOSE_SEC));
+      if (d.open <= 0) c.onShut();
+    }
+    if (m.doors.every((d) => d.open <= 0)) {
+      m.closing = null;
+      this.settleTruckDoors();
+    }
+  }
+
+  /** 扉が今の角度から閉じるまでに通る扇形の中に、人がいるか */
+  private doorBlocked(m: MovingDoors, d: TruckDoor): boolean {
+    const cos = Math.cos(m.yaw);
+    const sin = Math.sin(m.yaw);
+    const angle = d.open * TRUCK_DOOR_OPEN;
+    for (const p of this.opts.people?.() ?? []) {
+      const lx = (p.x - m.x) * cos - (p.z - m.z) * sin - TRUCK_BODY.rear;
+      const lz = ((p.x - m.x) * sin + (p.z - m.z) * cos) * d.side - 1.17;
+      const r = Math.hypot(lx, lz);
+      if (r > TRUCK_DOOR_WIDTH + BODY_ROOM) continue;
+      if (r < BODY_ROOM) return true;
+      // 閉じた向きを 0 として、開く向きに測った角度
+      let at = Math.atan2(-lx, -lz);
+      if (at < -Math.PI / 2) at += Math.PI * 2;
+      const pad = Math.asin(BODY_ROOM / r);
+      if (at > -pad && at < angle + pad) return true;
+    }
+    return false;
+  }
+
+  /** 閉じた扉を静的な形にまとめる（操作に移るときと、閉じ終わったとき）。開いているか、閉じる途中なら何もしない */
+  settleTruckDoors(): void {
+    const m = this.moving;
+    if (!m || m.closing || m.doors.some((d) => d.open > 0)) return;
+    this.moving = null;
+    batchStaticMeshes(m.holder);
+    m.holder.traverse((o) => {
+      const mesh = o as GFX.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.receiveShadow = true;
+      mesh.castShadow = !mesh.userData.noShadow;
+      mesh.userData.shadowSet = true;
+      mesh.updateMatrix();
+      mesh.matrixAutoUpdate = false;
+    });
   }
 
   /** 装甲車の側面の「SWAT」。左右それぞれ外から読める向きに貼る */
@@ -884,9 +989,11 @@ export class SiegePerimeter {
     glowBox(0xff3a28, 1.6, 0.04, 0.14, 0.3, 0.76, 0);
     glowBox(0xff2a20, 0.12, 0.1, 0.1, 2.2, -0.3, -1.1);
     glowBox(0x28ff6a, 0.12, 0.1, 0.1, 2.2, -0.3, 1.1);
-    const cabin = new GFX.PointLight(0xff4a30, 5, 5, 1.6);
-    cabin.position.set(0.3, 0.45, 0);
-    heli.add(cabin);
+    if (this.opts.lights >= 1) {
+      const cabin = new GFX.PointLight(0xff4a30, 5, 5, 1.6);
+      cabin.position.set(0.3, 0.45, 0);
+      heli.add(cabin);
+    }
     const glow = (color: number, size: number, x: number, y: number, z: number): GFX.SpriteMaterial => {
       const m = new GFX.SpriteMaterial({ color, map: this.glowTex, blending: GFX.AdditiveBlending, depthWrite: false });
       const s = new GFX.Sprite(m);
@@ -1016,6 +1123,7 @@ export class SiegePerimeter {
     // 波をゆっくり流す（凹凸も同じ座標で動く）
     if (this.seaTex) this.seaTex.offset.set((this.time * 0.02) % 1, (this.time * 0.035) % 1);
     this.updateHeli(dt);
+    this.updateTruckDoors(dt);
     let redSum = 0;
     let blueSum = 0;
     for (const s of this.strobes) {
