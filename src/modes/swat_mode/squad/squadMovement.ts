@@ -220,6 +220,8 @@ interface AllyDoorPush {
 }
 
 const allyDoorPushes = new WeakMap<AllyUnit, AllyDoorPush>();
+/** 味方で経路を調べるのは 1 フレームに 1 人（最後に調べたフレームの simTime） */
+const lastPlanTime = new WeakMap<SquadContext, number>();
 
 /** 扉を閉めてよいのは、追従と移動の間だけ（交戦中は触らない）。 */
 function canPushDoors(ally: AllyUnit): boolean {
@@ -252,6 +254,12 @@ function allyDoorPush(ctx: SquadContext, ally: AllyUnit): AllyDoorPush {
     bounds: ctx.bounds,
     stairs: ctx.stairs,
     doors: () => ctx.doors.doors,
+    passableAngle: ctx.cfg.doorOpenAngle,
+    claimPlan: () => {
+      if (lastPlanTime.get(ctx) === ctx.simTime) return false;
+      lastPlanTime.set(ctx, ctx.simTime);
+      return true;
+    },
     isTrapped: (id) => ctx.traps?.isRigged(id) ?? false,
     enabled: () => canPushDoors(ally),
     someoneInSweep: (door) => someoneInSweep(ctx, ally, door),

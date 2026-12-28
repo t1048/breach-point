@@ -11,6 +11,18 @@ export interface SwatDoorPushHost {
   someoneInSweep(door: Door): boolean;
 }
 
+/** SuspectNavigator が開けて通る角度と同じ */
+const PASSABLE_ANGLE = 70;
+
+/** 敵側で経路を調べるのは 1 フレームに 1 人。同じ人の 2 回目の beginFrame で次のフレームとみなす。 */
+const planGates = new WeakMap<CombatContext, { seen: Set<object>; taken: boolean }>();
+
+function planGate(world: CombatContext): { seen: Set<object>; taken: boolean } {
+  let gate = planGates.get(world);
+  if (!gate) planGates.set(world, (gate = { seen: new Set(), taken: false }));
+  return gate;
+}
+
 /**
  * SWAT の移動。開いた扉板に通路をふさがれて進めないときは閉めてから進む（DoorPusher）。
  */
@@ -18,9 +30,11 @@ export class SwatNavigator extends SuspectNavigator {
   private readonly pusher: DoorPusher;
   private stepped = false;
   private lastOpts: SuspectNavOptions | null = null;
+  private readonly gate: { seen: Set<object>; taken: boolean };
 
   constructor(walker: HumanoidBody, world: CombatContext, host: SwatDoorPushHost) {
     super(walker, world);
+    const gate = (this.gate = planGate(world));
     const walk = (dest: Vec3, speed: number, dt: number, arriveDist: number): NavStepResult =>
       super.step(dest, speed, dt, {
         canOpenDoors: this.lastOpts!.canOpenDoors,
@@ -39,6 +53,12 @@ export class SwatNavigator extends SuspectNavigator {
         return world.stairs ?? [];
       },
       doors: () => (world.bounds ? (world.doors?.doors ?? []) : []),
+      passableAngle: PASSABLE_ANGLE,
+      claimPlan: () => {
+        if (gate.taken) return false;
+        gate.taken = true;
+        return true;
+      },
       isTrapped: (id) => world.isDoorTrapped?.(id) ?? false,
       enabled: () => host.enabled(),
       someoneInSweep: (door) => host.someoneInSweep(door),
@@ -48,6 +68,11 @@ export class SwatNavigator extends SuspectNavigator {
   }
 
   override beginFrame(): void {
+    if (this.gate.seen.has(this)) {
+      this.gate.seen.clear();
+      this.gate.taken = false;
+    }
+    this.gate.seen.add(this);
     // 交戦などで移動をやめたら、扉の作業も打ち切る
     if (!this.stepped) {
       this.pusher.abort();

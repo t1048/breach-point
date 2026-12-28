@@ -9,6 +9,10 @@ const BODY_RADIUS = 0.3;
 /** 開いた扉板は、この秒数進めなかったときだけ調べる（歩けている間は何も変えない） */
 const BLOCK_CHECK_STALL_SEC = 0.5;
 const BLOCK_CHECK_INTERVAL = 0.7;
+/** 閉める扉が見つからないことが続くと、ここまで間隔を延ばす */
+const BLOCK_CHECK_INTERVAL_MAX = 3;
+/** この距離に開いた扉がなければ、経路を調べない */
+const NEAR_DOOR_DIST = 8;
 const PROGRESS_DIST = 0.25;
 /** 扉に手をかけてから押し始めるまで */
 const HAND_SEC = 0.5;
@@ -28,8 +32,6 @@ const OTHER_SIDE_PENALTY = 6;
 const STAND_ROUTE_TRIES = 24;
 /** 経路を調べて駄目だった点の、この距離以内は調べ直さない */
 const STAND_RETRY_SPACING = 0.4;
-/** これより開いていなければ、従来どおり通りがかりに開ける扉 */
-const NAV_PASSABLE_ANGLE = 70;
 
 export type DoorPushStep = 'arrived' | 'moving' | 'blocked';
 
@@ -39,6 +41,10 @@ export interface DoorPushHost {
   readonly bounds: { width: number; depth: number };
   readonly stairs: readonly StairMark[];
   doors(): readonly Door[];
+  /** これより開いていなければ、通りがかりに開けて通る扉（呼び出し側の移動と同じ角度） */
+  readonly passableAngle: number;
+  /** このフレームに経路を 1 回計算してよいか（同じ側で 1 フレーム 1 人） */
+  claimPlan(): boolean;
   isTrapped(doorId: string): boolean;
   /** この行動中は、ふさいでいる扉を閉めてよいか */
   enabled(): boolean;
@@ -51,6 +57,9 @@ export interface DoorPushHost {
   /** 扉の作業をやめた後、元の目的地への経路を引き直させる */
   resetWalk(): void;
 }
+
+/** 扉を調べる計算。経路を 1 回計算するごとに中断し、次のフレームで続ける。 */
+type Planning = Generator<void, PushTask | null, void>;
 
 interface PushTask {
   door: Door;
@@ -66,8 +75,10 @@ interface PushTask {
  */
 export class DoorPusher {
   private task: PushTask | null = null;
+  private planning: Planning | null = null;
   private still = 0;
   private checkCd = 0;
+  private misses = 0;
   private lastX: number;
   private lastZ: number;
   private readonly skipped = new Map<Door, number>();
@@ -103,21 +114,35 @@ export class DoorPusher {
       this.lastX = body.px;
       this.lastZ = body.pz;
       this.still = 0;
+      this.misses = 0;
+      this.checkCd = Math.min(this.checkCd, BLOCK_CHECK_INTERVAL);
     } else {
       this.still += dt;
     }
-    if (this.still >= BLOCK_CHECK_STALL_SEC && this.checkCd <= 0 && this.host.enabled()) {
-      this.checkCd = BLOCK_CHECK_INTERVAL;
-      this.task = this.planPush(dest, canOpenDoors, arriveDist);
-      if (this.task) return 'moving';
+    if (!this.planning && this.still >= BLOCK_CHECK_STALL_SEC && this.checkCd <= 0 && this.host.enabled() && this.openDoorNearby()) {
+      this.planning = this.planPush(dest, canOpenDoors, arriveDist);
+    }
+    if (this.planning && this.host.enabled() && this.host.claimPlan()) {
+      const next = this.planning.next();
+      if (next.done) {
+        this.planning = null;
+        const task = next.value;
+        this.task = task && this.closable(task.door) ? task : null;
+        this.misses = this.task ? 0 : this.misses + 1;
+        this.checkCd = Math.min(BLOCK_CHECK_INTERVAL_MAX, BLOCK_CHECK_INTERVAL * Math.max(1, this.misses));
+        if (this.task) return 'moving';
+      }
     }
     return null;
   }
 
   /** 作業を打ち切る（閉めかけの扉は止める）。 */
   abort(): void {
-    if (this.task?.phase === 'closing') this.task.door.halt();
+    // 閉まり切る直前は止めない（0 度より少し開いて残ると、次に同じ側へ開いてまたふさぐ）
+    if (this.task?.phase === 'closing' && this.task.door.angle >= 1) this.task.door.halt();
     this.task = null;
+    this.planning = null;
+    this.misses = 0;
   }
 
   private finishTask(skip: boolean): DoorPushStep {
@@ -175,11 +200,28 @@ export class DoorPusher {
     return 'moving';
   }
 
+  private closable(d: Door): boolean {
+    return (
+      d.angle > 5 &&
+      !d.locked &&
+      !d.isMoving &&
+      Math.abs(d.sillY - this.host.body.footY) <= 0.65 &&
+      !this.skipped.has(d) &&
+      !this.host.isTrapped(d.id) &&
+      !this.host.busy?.(d)
+    );
+  }
+
+  private openDoorNearby(): boolean {
+    const { px, pz } = this.host.body;
+    return this.host.doors().some((d) => Math.hypot(d.centerX - px, d.centerZ - pz) <= NEAR_DOOR_DIST && this.closable(d));
+  }
+
   private passableClosed(canOpenDoors: boolean): Set<Collider> {
     const set = new Set<Collider>();
     if (!canOpenDoors) return set;
     for (const d of this.host.doors()) {
-      if (d.locked || d.angle >= NAV_PASSABLE_ANGLE || this.host.isTrapped(d.id)) continue;
+      if (d.locked || d.angle >= this.host.passableAngle || this.host.isTrapped(d.id)) continue;
       for (const c of d.colliders) set.add(c);
     }
     return set;
@@ -205,18 +247,8 @@ export class DoorPusher {
     return out;
   }
 
-  private planPush(dest: Vec3, canOpenDoors: boolean, arriveDist: number): PushTask | null {
-    const fy = this.host.body.footY;
-    const open = this.host.doors().filter(
-      (d) =>
-        d.angle > 5 &&
-        !d.locked &&
-        !d.isMoving &&
-        Math.abs(d.sillY - fy) <= 0.65 &&
-        !this.skipped.has(d) &&
-        !this.host.isTrapped(d.id) &&
-        !this.host.busy?.(d),
-    );
+  private *planPush(dest: Vec3, canOpenDoors: boolean, arriveDist: number): Planning {
+    const open = this.host.doors().filter((d) => this.closable(d));
     if (open.length === 0) return null;
 
     const closed = this.passableClosed(canOpenDoors);
@@ -229,12 +261,15 @@ export class DoorPusher {
     };
 
     for (const goal of this.localGoals(dest)) {
-      if (reaches(this.route(goal, closed), goal)) continue;
+      const direct = this.route(goal, closed);
+      yield;
+      if (reaches(direct, goal)) continue;
       const ghost = this.route(goal, through);
+      yield;
       if (!reaches(ghost, goal)) continue;
       const path = [{ x: this.host.body.px, z: this.host.body.pz }, ...ghost];
       for (const door of doorsAlong(path, open)) {
-        const stand = this.findStand(door, closed, goesThrough(path, door));
+        const stand = yield* this.findStand(door, closed, goesThrough(path, door));
         if (stand) return { door, stand, phase: 'approach', hand: 0, age: 0 };
       }
     }
@@ -245,7 +280,7 @@ export class DoorPusher {
    * 扉板の通る範囲の外で、手が届き、今いる場所から歩いて行ける立ち位置。
    * through = 経路がこの開口を通り抜ける。手前で閉めると通るときにまた開けるので、抜けた先で閉める。
    */
-  private findStand(door: Door, closed: ReadonlySet<Collider>, through: boolean): XZ | null {
+  private *findStand(door: Door, closed: ReadonlySet<Collider>, through: boolean): Generator<void, XZ | null, void> {
     const body = this.host.body;
     const fy = body.footY;
     const colliders = this.host.colliders;
@@ -282,6 +317,7 @@ export class DoorPusher {
       if (wallBetween(colliders, p, hand, fy, solid)) continue;
       tried.push(p);
       const path = this.route(p, closed);
+      yield;
       const end = path[path.length - 1] ?? { x: body.px, z: body.pz };
       if (Math.hypot(end.x - p.x, end.z - p.z) <= 0.12) return p;
       if (++tries >= STAND_ROUTE_TRIES) break;
