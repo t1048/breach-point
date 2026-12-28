@@ -113,7 +113,7 @@ export interface MotifDef {
   restrictedSign?: 'CREW ONLY' | 'STAFF ONLY';
   /** 家具の見た目の差し替え（当たりと生成はそのまま） */
   propStyle?: Readonly<Record<string, string>>;
-  /** ソファの布の色 */
+  /** ソファの張り地の色。指定すると木目に見えない織り地で描く */
   upholstery?: number;
   props: { vehicle: TextureName; tall: TextureName; low: TextureName; counter: TextureName; misc: TextureName };
   roomNames: Record<RoomRole, string | readonly [string, ...string[]]>;
@@ -1812,6 +1812,7 @@ export const MOTIFS: readonly MotifDef[] = [
     staffWallTex: 'metal',
     staffCeilingTex: 'metal',
     restrictedSign: 'CREW ONLY',
+    upholstery: 0x4a6c94,
     floorTex: {
       wet: 'tile',
       service: 'metal',
@@ -1910,6 +1911,7 @@ export const MOTIFS: readonly MotifDef[] = [
     staffWallTex: 'metal',
     staffCeilingTex: 'metal',
     restrictedSign: 'CREW ONLY',
+    upholstery: 0xb89a62,
     floorTex: {
       wet: 'marble',
       service: 'metal',
@@ -2007,7 +2009,7 @@ export const MOTIFS: readonly MotifDef[] = [
     staffCeilingTex: 'plaster',
     restrictedSign: 'STAFF ONLY',
     propStyle: { banquet_table: 'banquet_set' },
-    upholstery: 0xffa878,
+    upholstery: 0xa85a3c,
     floorTex: {
       wet: 'tile',
       service: 'concrete',

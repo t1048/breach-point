@@ -15,9 +15,9 @@
     "depth": {"min": 18.5, "max": 21},
     "staffBandDepth": {"min": 6.25, "max": 7},
     "guestCorridorWidth": 2.4,
-    "staffCorridorWidth": 1.75,
+    "staffCorridorWidth": 2.1,
     "serviceLinkWidth": 1.8,
-    "stairHallDepth": 1.8,
+    "stairHallDepth": 2.0,
     "frontPorticoDepth": 4.5,
     "rearYardDepth": 5.5
   },
@@ -253,7 +253,7 @@
     "allyBackOffset": 0.6,
     "approachName": "正面アプローチ"
   },
-  "door": {"width": 1.2, "entranceWidth": 2, "dockWidth": 1.6, "maxAngle": 105, "margin": 0.2, "swingClearance": 0.35, "lockedChance": 0.3, "maxLocked": 4},
+  "door": {"width": 1.2, "entranceWidth": 2, "dockWidth": 1.6, "staffWidth": 0.9, "maxAngle": 105, "margin": 0.2, "swingClearance": 0.35, "lockedChance": 0.3, "maxLocked": 4},
   "furnitureGap": 0.9,
   "wallClearance": 0.9,
   "entities": {

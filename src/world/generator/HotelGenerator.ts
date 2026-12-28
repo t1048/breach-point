@@ -42,6 +42,10 @@ const WEST_W = 7.5;
 const MIN_ROOM_W = 3.5;
 /** 隣り合う客室を内扉（コネクティングドア）でつなぐ確率 */
 const CONNECTING_CHANCE = 0.15;
+/**
+ * 従業員通路で向かい合う扉の中心を離す距離。両側の扉板が通路へ開いたままでも、間を縫って通れる
+ */
+const STAFF_DOOR_STAGGER = 2.2;
 
 /**
  * 都市部のホテル（3 層）。正準座標では正面（客用の玄関）が +Z、裏手（搬入口）が -Z。
@@ -233,20 +237,28 @@ function buildOnce(
   const cores: StairCore[] = [staffCore, guestCore];
   rooms.push(...staffCore.rooms, ...guestCore.rooms);
 
-  /** 区間 [lo, hi] の扉中心。向かいの扉（avoid）の開き代と重ならない位置を優先する */
-  const centerAway = (lo: number, hi: number, width: number, avoid: readonly number[]): number => {
-    let c: number | null = null;
-    for (let k = 0; k < 12; k++) {
-      c = pickDoorCenter(rng, lo, hi, width, t, door.margin, s);
-      if (c === null || avoid.every((v) => Math.abs(v - c!) >= width + 0.4)) break;
+  /** 従業員区画と階段室の扉 */
+  const staffDoor = { ...door, width: door.staffWidth };
+  /** 区間 [lo, hi] の扉中心。向かいの扉（avoid）から gap 以上離す。離せなければ、いちばん離れた候補を使う */
+  const centerAway = (lo: number, hi: number, width: number, avoid: readonly number[], gap = width + 0.4): number => {
+    let best: number | null = null;
+    let bestD = -1;
+    for (let k = 0; k < 24 && bestD < gap; k++) {
+      const c = pickDoorCenter(rng, lo, hi, width, t, door.margin, s);
+      if (c === null) break;
+      const d = Math.min(Infinity, ...avoid.map((v) => Math.abs(v - c)));
+      if (d > bestD) [best, bestD] = [c, d];
     }
-    if (c === null) throw new RetryGeneration('扉を置く長さが足りません');
-    return c;
+    if (best === null) throw new RetryGeneration('扉を置く長さが足りません');
+    return best;
   };
   const join = (floorY: number, axis: LineAxis, c: number, lo: number, hi: number, a: string, other: string, avoid: readonly number[] = []) =>
     ops.add(floorY, axis, c, centerAway(lo, hi, door.width, avoid), door.width, a, other);
-  const stairDoor = (span: StairDoorSpan, other: string): void => {
-    join(span.floorY, span.axis, span.c, span.lo, span.hi, span.roomId, other);
+  /** 従業員区画の扉。通路を挟んで向かい合う扉（avoid）とは大きくずらす */
+  const joinStaff = (floorY: number, axis: LineAxis, c: number, lo: number, hi: number, a: string, other: string, avoid: readonly number[] = []) =>
+    ops.add(floorY, axis, c, centerAway(lo, hi, staffDoor.width, avoid, STAFF_DOOR_STAGGER), staffDoor.width, a, other);
+  const stairDoor = (span: StairDoorSpan, other: string, avoid: readonly number[] = []): void => {
+    joinStaff(span.floorY, span.axis, span.c, span.lo, span.hi, span.roomId, other, avoid);
   };
   /** この層の z = c の壁にある扉の中心 */
   const centersOn = (floorY: number, c: number): number[] =>
@@ -275,12 +287,12 @@ function buildOnce(
   ops.add(0, 'z', xSt, round3((zHall + zGC1) / 2), round3(b.stairHallDepth - t), lobby.id, stairHall.id).open = true;
   stairDoor(guestCore.doorSpans[0]!, stairHall.id);
   // 立入禁止の扉はロビー側と宴会場側に 1 枚ずつ
-  connectZoneBoundary(rng, ops, 0, 'x', Sd, [lobby, banquet], [corridor1], door, t, s, 2);
-  stairDoor(staffCore.doorSpans[0]!, corridor1.id);
+  connectZoneBoundary(rng, ops, 0, 'x', Sd, [lobby, banquet], [corridor1], staffDoor, t, s, 2);
   const across1 = centersOn(0, Sd);
-  join(0, 'x', zSC, dock.rect.x0, dock.rect.x1, dock.id, corridor1.id, across1);
-  join(0, 'x', zSC, kitchen.rect.x0, kitchen.rect.x1, kitchen.id, corridor1.id, across1);
-  if (rng.chance(0.6)) join(0, 'z', xMid, 0, zSC, dock.id, kitchen.id);
+  stairDoor(staffCore.doorSpans[0]!, corridor1.id, across1);
+  joinStaff(0, 'x', zSC, dock.rect.x0, dock.rect.x1, dock.id, corridor1.id, across1);
+  joinStaff(0, 'x', zSC, kitchen.rect.x0, kitchen.rect.x1, kitchen.id, corridor1.id, across1);
+  if (rng.chance(0.6)) joinStaff(0, 'z', xMid, 0, zSC, dock.id, kitchen.id);
   const rearDoorX = centerAway(dock.rect.x0, dock.rect.x1, door.dockWidth, []);
   ops.add(0, 'x', 0, rearDoorX, door.dockWidth, dock.id, REAR_ID, true);
 
@@ -312,12 +324,14 @@ function buildOnce(
     rooms.push(...backRooms);
 
     ops.add(fy, 'x', zGC0, round3((staffStairW + linkX1) / 2), round3(b.serviceLinkWidth - t - 0.2), link.id, corridor.id).open = true;
-    connectZoneBoundary(rng, ops, fy, 'x', Sd, [link], [back], door, t, s, 1);
-    stairDoor(staffCore.doorSpans[i + 1]!, back.id);
+    connectZoneBoundary(rng, ops, fy, 'x', Sd, [link], [back], staffDoor, t, s, 1);
+    // 2 層は従業員階段室の扉が連絡通路のすぐ脇に来るので、境界の扉は階段室から遠い側へ寄せる
+    ops.list[ops.list.length - 1]!.center = round3(linkX1 - t / 2 - door.margin - staffDoor.width / 2);
     stairDoor(guestCore.doorSpans[i + 1]!, corridor.id);
     const across = centersOn(fy, Sd);
-    for (const r of backRooms) join(fy, 'x', zSC, r.rect.x0, r.rect.x1, r.id, back.id, across);
-    if (rng.chance(0.5)) join(fy, 'z', xMid, 0, zSC, backRooms[0]!.id, backRooms[1]!.id);
+    stairDoor(staffCore.doorSpans[i + 1]!, back.id, across);
+    for (const r of backRooms) joinStaff(fy, 'x', zSC, r.rect.x0, r.rect.x1, r.id, back.id, across);
+    if (rng.chance(0.5)) joinStaff(fy, 'z', xMid, 0, zSC, backRooms[0]!.id, backRooms[1]!.id);
 
     const row = (tag: string, defs: ZonedRoomDef[], band: Rect, doorSide: 'z0' | 'z1', avoid: number[]): void => {
       rooms.push(
@@ -447,7 +461,12 @@ function buildOnce(
   floors.push(...subtractFloorHoles(rooms.filter((r) => !r.outdoor), holesByFloor, slab, (r) => (r.zone === 'staff' ? 'tile' : 'carpet')));
   const rails = addHoleRailings(holes, st.railHeight, RAIL_T);
 
-  const doors = hingeStairDoors(openingsToDoors(rng, ops.list, door.maxAngle), cores);
+  // 境界の扉の蝶番は、通路の向かいのいちばん近い扉から遠い側に付ける（扉板どうしが通路を挟んで並ばない）
+  const doors = hingeStairDoors(openingsToDoors(rng, ops.list, door.maxAngle), cores).map((d) => {
+    if (!d.restricted) return d;
+    const near = centersOn(d.y ?? 0, zSC).sort((p, q) => Math.abs(p - d.x) - Math.abs(q - d.x))[0];
+    return near === undefined ? d : { ...d, yaw: near < d.x ? 180 : 0 };
+  });
   // 正面玄関は両開き
   for (const d of doors) if ((d.width ?? 0) >= door.entranceWidth - EPS) d.double = true;
   const nS = entities.filter((e) => e.type === 'suspect').length;

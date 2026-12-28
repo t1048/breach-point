@@ -168,11 +168,11 @@ export interface HotelGeneratorTemplate {
     depth: NumRange;            // 18.5..21.0
     staffBandDepth: NumRange;   // 裏側従業員帯の奥行 Sd = 6.25..7.0（従業員通路 1.75m を含む）
     guestCorridorWidth: number; // 2.4
-    staffCorridorWidth: number; // 1.75
+    staffCorridorWidth: number; // 2.1（下の「ホテルの通路の幅」）
     serviceLinkWidth: number;   // 1.8（2・3 層で従業員通路と客室廊下を結ぶ連絡通路）
     frontPorticoDepth: number;  // 正面アプローチ 4.5
     rearYardDepth: number;      // 裏手搬入ヤード 5.5
-    stairHallDepth: number;     // 1 層の階段ホールの奥行 1.8
+    stairHallDepth: number;     // 1 層の階段ホールの奥行 2.0
   };
   names: {
     frontApproach: string;
@@ -467,7 +467,13 @@ export interface HotelGeneratorTemplate {
                          +Z (正面アプローチ / front 突入口)
 ```
 
-1 層の主階段室（ST-G）の扉は、`addStairCore` が返す扉の区間（`z = zGC1` 側）に置く必要があるため、宴会場の手前に奥行 `1.8m` の**階段ホール**（客用・家具なし）を取る。ロビーと階段ホールの間は扉なしの開口で、宴会場を通らずにロビーから階段へ行ける。宴会場へはロビーから直接入る扉があり、`STAFF ONLY` 扉はロビー側と宴会場側に 1 枚ずつ置く。
+1 層の主階段室（ST-G）の扉は、`addStairCore` が返す扉の区間（`z = zGC1` 側）に置く必要があるため、宴会場の手前に奥行 `2.0m` の**階段ホール**（客用・家具なし）を取る。ロビーと階段ホールの間は扉なしの開口で、宴会場を通らずにロビーから階段へ行ける。宴会場へはロビーから直接入る扉があり、`STAFF ONLY` 扉はロビー側と宴会場側に 1 枚ずつ置く。
+
+**ホテルの通路の幅**（統合時の実測で変更。平面図と割り付け表の `1.75m`・階段ホール `1.8m` は当初の値）: 通路 `1.75m` に幅 `1.2m` の扉が開くと脇が `0.45m` ほどしか残らず、全室の掃討で SWAT が 1 層から進めなくなった（8 シード中 6 件）。次のとおり直し、8 シードとも 20 秒以上の停止が無くなった。
+
+- 従業員通路 `2.1m`、階段ホール `2.0m`。従業員区画と階段室の扉は `0.9m`（`door.staffWidth`）。通路を広げた分は裏の部屋の奥行（`4.15〜4.9m`）から取り、客室の並びと外形は変えない。
+- 通路を挟んで向かい合う扉は、中心を `2.2m` 以上離すことを優先する。境界の扉の蝶番は、向かいのいちばん近い扉から遠い側に付ける。
+- 2・3 層の連絡通路の境界の扉は、従業員階段室から遠い側へ寄せる。
 
 **2 層・3 層（客室階 `y = 3.2m` / スイート階 `y = 6.4m`）** — 幅 1.8m の連絡通路の端に `STAFF ONLY` 扉（所見 7）
 ```text

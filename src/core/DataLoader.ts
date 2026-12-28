@@ -1780,7 +1780,10 @@ function validateHotelTemplate(r: Reader, o: Record<string, unknown>): HotelGene
     ...baseDoor,
     entranceWidth: r.num(dr, 'entranceWidth', 'door', MIN_DOOR_WIDTH, 3),
     dockWidth: r.num(dr, 'dockWidth', 'door', MIN_DOOR_WIDTH, 3),
+    staffWidth: r.num(dr, 'staffWidth', 'door', MIN_DOOR_WIDTH, 3),
   };
+  // 通路へ直角に開いた扉板の脇を、隊員が通れる幅（0.75m）を残す
+  const staffPassMin = door.staffWidth + wallThickness + 0.75;
   if (door.entranceWidth <= Math.max(door.width, door.dockWidth)) r.fail('door.entranceWidth', '両開きの玄関は他の扉より広くしてください');
   const doorPassMin = door.width + wallThickness + 2 * door.margin;
   const so = r.obj(o.stairs, 'stairs');
@@ -1803,9 +1806,9 @@ function validateHotelTemplate(r: Reader, o: Record<string, unknown>): HotelGene
     depth: numRange(r, b, 'depth', 'building', 18.5, 30),
     staffBandDepth: numRange(r, b, 'staffBandDepth', 'building', 6, 9),
     guestCorridorWidth: r.num(b, 'guestCorridorWidth', 'building', 1.6, 4),
-    staffCorridorWidth: r.num(b, 'staffCorridorWidth', 'building', 1.6, 3),
+    staffCorridorWidth: r.num(b, 'staffCorridorWidth', 'building', staffPassMin - DIM_TOL, 3),
     serviceLinkWidth: r.num(b, 'serviceLinkWidth', 'building', doorPassMin - DIM_TOL, 3),
-    stairHallDepth: r.num(b, 'stairHallDepth', 'building', 1.6, 3),
+    stairHallDepth: r.num(b, 'stairHallDepth', 'building', staffPassMin - DIM_TOL, 3),
     frontPorticoDepth: r.num(b, 'frontPorticoDepth', 'building', 3, 30),
     rearYardDepth: r.num(b, 'rearYardDepth', 'building', 3, 30),
   };

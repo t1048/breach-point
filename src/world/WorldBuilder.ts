@@ -280,8 +280,9 @@ export class WorldBuilder {
       const style = def.prop === undefined ? undefined : this.motif?.propStyle?.[def.prop];
       const upholstery = def.prop === 'sofa' ? this.motif?.upholstery : undefined;
       const group = buildScenery(style === undefined ? def : { ...def, prop: style }, (name, color, opacity) => {
-        const tinted = upholstery !== undefined && name === 'fabric' && color === 0xffffff ? upholstery : color;
-        return this.material(name, tinted, opacity !== undefined && opacity < 1, opacity ?? 1);
+        // fabric の地は木目のように見えるので、張り地の色を決めたモチーフでは織り目だけの linen に色を付ける
+        if (upholstery !== undefined && name === 'fabric' && color === 0xffffff) return this.material('linen', upholstery);
+        return this.material(name, color, opacity !== undefined && opacity < 1, opacity ?? 1);
       });
       if (!group) {
         plain.push(def);
