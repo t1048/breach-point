@@ -16,7 +16,7 @@ import { inset, rectContainsPoint, rectsOverlap, round3, type Rect } from './gen
 import { makesTightWallSlot, PROP_CLOSED_GAP, PROP_PASS_GAP } from './generator/Placement';
 import { normalizeSeed, Rng } from './generator/Rng';
 import { motifById } from './Motif';
-import { blocked, buildOpeningKeepOuts, crowdsPerson, distPointToRect, isToiletId, onRectBoundary, rectOf, roomOpenings, roomReach, sameFloor, xzOf } from './PropClearance';
+import { blocked, buildOpeningKeepOuts, crowdsPerson, distPointToRect, isToiletId, onRectBoundary, passesOpenLeaves, rectOf, roomOpenings, roomReach, sameFloor, xzOf } from './PropClearance';
 
 /**
  * 立てこもりの家具配置。家具を倒して・積んで作った盾を、突入口から見える部屋と容疑者のいる部屋に置く。
@@ -882,7 +882,12 @@ class Dresser {
     const posts = this.placed.flatMap((p) => (p.info === info && p.post ? [p.post] : []));
     if (posts.some((p) => distPointToRect(p.x, p.z, r) < POST_RADIUS)) return false;
     if (!this.onFloor(info, r, post)) return false;
-    return this.staysWalkable(info, [...same, r], post ? [...posts, post] : posts);
+    if (!this.staysWalkable(info, [...same, r], post ? [...posts, post] : posts)) return false;
+    // 客用・従業員用に分かれた建物（船・ホテル）は廊下が狭い。扉が部屋の内側へ開いたままでも、扉板と盾の間を通れること
+    if (info.room.zone === undefined) return true;
+    const fixed = [...info.innerWalls, ...info.stairRects];
+    const before = this.map.covers.filter((c) => sameFloor(c.y ?? 0, y)).map(xzOf);
+    return passesOpenLeaves(info.rect, [...before, ...fixed], [...same, r, ...fixed], r, info.openings);
   }
 
   /** 四隅と持ち場の下に、部屋と同じ高さの床があるか（吹き抜けの上に置かない） */
