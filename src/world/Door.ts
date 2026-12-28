@@ -909,6 +909,47 @@ export class Door {
     this.applyMesh();
   }
 
+  /** 現在の角度から閉じ切るまでに扉板が通る範囲に、円（半径 r）が重なるか。 */
+  closingSweepsCircle(px: number, pz: number, r: number): boolean {
+    for (const a of this.closingAngles()) {
+      this.computeBoxes(a, this.tmp);
+      if (this.overlapsCircle(this.tmp, px, pz, r)) return true;
+    }
+    return false;
+  }
+
+  /** 閉じ切るまでに扉板が通る線分（蝶番側の端 → 自由端、胸の高さ）。射線判定を流用した巻き込み確認に使う。 */
+  closingSegments(): Array<[{ x: number; y: number; z: number }, { x: number; y: number; z: number }]> {
+    const y = this.sillY + 1;
+    const out: Array<[{ x: number; y: number; z: number }, { x: number; y: number; z: number }]> = [];
+    for (const angle of this.closingAngles()) {
+      const a = angle * DEG2RAD;
+      for (const [hinge, dir] of this.double ? ([[this.hinge, 1], [this.rightHinge, -1]] as const) : ([[this.hinge, 1]] as const)) {
+        const dx = dir * this.u.x * Math.cos(a) + this.swingSign * this.n.x * Math.sin(a);
+        const dz = dir * this.u.y * Math.cos(a) + this.swingSign * this.n.y * Math.sin(a);
+        out.push([
+          { x: hinge.x, y, z: hinge.y },
+          { x: hinge.x + dx * this.leafWidth, y, z: hinge.y + dz * this.leafWidth },
+        ]);
+      }
+    }
+    return out;
+  }
+
+  /** 動いている扉板を今の角度で止める。 */
+  halt(): void {
+    this.kickRecoil = null;
+    this.targetAngle = this.angle;
+    this.syncThrowPass();
+  }
+
+  private closingAngles(): number[] {
+    const out: number[] = [];
+    for (let a = this.angle; a > 0; a -= 5) out.push(a);
+    out.push(0);
+    return out;
+  }
+
   private overlapsCircle(boxes: AABB[], px: number, pz: number, r: number): boolean {
     const rr = (r - 1e-3) * (r - 1e-3);
     for (const a of boxes) {
