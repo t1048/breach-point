@@ -114,5 +114,11 @@
     "stageId": "random_embassy",
     "generatorId": "cargo_ship",
     "seed": 7707
+  },
+  {
+    "label": "大規模・ホテル（固定シード）",
+    "stageId": "random_embassy",
+    "generatorId": "hotel",
+    "seed": 8808
   }
 ]

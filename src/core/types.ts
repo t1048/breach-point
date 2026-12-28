@@ -1145,6 +1145,8 @@ export interface HotelGeneratorTemplate {
     frontPorticoDepth: number;
     /** 裏手の搬入ヤードの奥行 */
     rearYardDepth: number;
+    /** 1 層の階段ホール（ロビーと主階段室の扉をつなぐ、宴会場の手前の帯）の奥行 */
+    stairHallDepth: number;
   };
   names: {
     frontApproach: string;
@@ -1153,6 +1155,7 @@ export interface HotelGeneratorTemplate {
     guestCorridor: string;
     staffCorridor: string;
     serviceLink: string;
+    stairHall: string;
     guestStair: string;
     staffStair: string;
   };
@@ -1177,7 +1180,8 @@ export type GeneratorTemplate =
   | AircraftGeneratorTemplate
   | SupermarketGeneratorTemplate
   | CargoShipGeneratorTemplate
-  | DowntownGeneratorTemplate;
+  | DowntownGeneratorTemplate
+  | HotelGeneratorTemplate;
 /** GeneratorTemplate の別名（WP-1 からの互換） */
 export type AnyGeneratorTemplate = GeneratorTemplate;
 

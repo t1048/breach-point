@@ -172,6 +172,7 @@ export interface HotelGeneratorTemplate {
     serviceLinkWidth: number;   // 1.8（2・3 層で従業員通路と客室廊下を結ぶ連絡通路）
     frontPorticoDepth: number;  // 正面アプローチ 4.5
     rearYardDepth: number;      // 裏手搬入ヤード 5.5
+    stairHallDepth: number;     // 1 層の階段ホールの奥行 1.8
   };
   names: {
     frontApproach: string;
@@ -180,6 +181,7 @@ export interface HotelGeneratorTemplate {
     guestCorridor: string;
     staffCorridor: string;
     serviceLink: string;
+    stairHall: string;
     guestStair: string;
     staffStair: string;
   };
@@ -433,14 +435,19 @@ export interface HotelGeneratorTemplate {
   | [S] 従業員通路 (幅 1.75m、全幅)                             |
   +---------------------[R]--------------------[R]--------------+  z = Sd
   | [G] バーラウンジ| [G] メインロビー     | [G] 宴会場         |
-  | (7.5 x 7.4~8.15)|  [受付台]            | (8.0 x 7.4~8.15)   |
-  +-------d---------+              d→      +--------------------+  z = zGC1
-  | [G] 化粧室      |  (8.5~12.5 x Dg)  d→ | [G] ST-G           |
+  | (7.5 x 7.4~8.15)|  [受付台]         d→ | (8.0 x 5.6~6.35)   |
+  |                 |                      +--------------------+  z = zGC1 - 1.8
+  |                 |                        [G] 階段ホール     |
+  +-------d---------+                        (8.0 x 1.8) 開口   |
+  |                 |                      +--------d-----------+  z = zGC1
+  | [G] 化粧室      |  (8.5~12.5 x Dg)     | [G] ST-G           |
   | (7.5 x 4.85~5.85)|                     | (8.0 x 4.85~5.85)  |
   +-----------------+---------||-----------+--------------------+  z = D
                          正面玄関 (両開き 2.0m)
                          +Z (正面アプローチ / front 突入口)
 ```
+
+1 層の主階段室（ST-G）の扉は、`addStairCore` が返す扉の区間（`z = zGC1` 側）に置く必要があるため、宴会場の手前に奥行 `1.8m` の**階段ホール**（客用・家具なし）を取る。ロビーと階段ホールの間は扉なしの開口で、宴会場を通らずにロビーから階段へ行ける。宴会場へはロビーから直接入る扉があり、`STAFF ONLY` 扉はロビー側と宴会場側に 1 枚ずつ置く。
 
 **2 層・3 層（客室階 `y = 3.2m` / スイート階 `y = 6.4m`）** — 幅 1.8m の連絡通路の端に `STAFF ONLY` 扉（所見 7）
 ```text
@@ -471,7 +478,9 @@ export interface HotelGeneratorTemplate {
 | 2・3 層 | Z | 後列客室＋連絡通路 (`Sd .. zGC0`) | `6.25 〜 11.25` | `7.00 〜 12.75` | `Rg = 5.00 〜 5.75`（計算値） |
 | 2・3 層 | Z | 客室廊下 (`zGC0 .. zGC1`) | `11.25 〜 13.65` | `12.75 〜 15.15` | `2.40` |
 | 2・3 層 | Z | 前列客室＋ST-G (`zGC1 .. D`) | `13.65 〜 18.50` | `15.15 〜 21.00` | `Fg = 4.85 〜 5.85`（ST-G `>= 3.75`） |
-| 1 層 | X | バー/化粧室 / ロビー / 宴会場・ST-G | `0〜7.5` / `7.5〜16.0` / `16.0〜24.0` | `0〜7.5` / `7.5〜20.0` / `20.0〜28.0` | `7.5` / `8.5〜12.5` / `8.0` |
+| 1 層 | X | バー/化粧室 / ロビー / 宴会場・階段ホール・ST-G | `0〜7.5` / `7.5〜16.0` / `16.0〜24.0` | `0〜7.5` / `7.5〜20.0` / `20.0〜28.0` | `7.5` / `8.5〜12.5` / `8.0` |
+| 1 層 | Z | 宴会場 (`Sd .. zGC1-1.8`) | `6.25 〜 11.85` | `7.00 〜 13.35` | `5.60 〜 6.35` |
+| 1 層 | Z | 階段ホール (`zGC1-1.8 .. zGC1`) | `11.85 〜 13.65` | `13.35 〜 15.15` | `1.80` |
 | 2・3 層 | X | 後列: 室1・2 / 連絡通路 / 室3・4 | `0〜8.0` / `8.0〜9.8` / `9.8〜24.0` | `0〜8.0` / `8.0〜9.8` / `9.8〜28.0` | `8.0` / `1.8` / `14.2〜18.2` |
 | 2・3 層 | X | 前列: 客室 3 室 / ST-G | `0〜16.0` / `16.0〜24.0` | `0〜20.0` / `20.0〜28.0` | `16.0〜20.0` / `8.0` |
 | 全層 | X | 裏帯: ST-S / 搬入口・リネン / 厨房・配膳 | `0〜8.0` / `8.0〜16.0` / `16.0〜24.0` | `0〜8.0` / `8.0〜18.0` / `18.0〜28.0` | `8.0` / `8.0〜10.0` / `8.0〜10.0` |
@@ -658,6 +667,7 @@ export interface HotelGeneratorTemplate {
 | ホテル | `hotel_lobby` | メインロビー | Main Lobby | `guest` | `marble` | `reception_desk`, `sofa`, `coffee_table`, `planter`, `column` | 1.0 |
 | ホテル | `banquet_hall` | 宴会場 | Banquet Hall | `guest` | `carpet` | `banquet_table`, ★`buffet_counter`, `podium`, `speaker`, `piano` | 2.0 |
 | ホテル | `hotel_bar` | バーラウンジ | Bar Lounge | `guest` | `wood` | `bar`, `sofa`, `booth_seat`, `coffee_table` | 1.6 |
+| ホテル | `stair_hall` | 階段ホール | Stair Hall | `guest` | `marble` | 家具なし（1 層・通路） | 0 |
 | ホテル | `guest_restroom` | 化粧室 | Restroom | `guest` | `tile` | `toilet`, `sink`, `stall` | 0.5 |
 | ホテル | `guest_room` | 客室 | Guest Room | `guest` | `carpet` | `bed`, `tv_board`, `wardrobe`, `desk`, `sofa` | 1.6 |
 | ホテル | `hotel_suite` | スイート | Suite | `guest` | `carpet` | `bed`, `sofa`, `coffee_table`, `tv_board`, `wardrobe`, `bar` | 1.8 |

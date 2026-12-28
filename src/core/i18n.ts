@@ -836,6 +836,12 @@ const ROOM_NAME_EN: Record<string, string> = {
   'バー': 'Bar',
   '搬入口': 'Service Entrance',
   '宴会場': 'Banquet Hall',
+  'メインロビー': 'Main Lobby',
+  'バーラウンジ': 'Bar Lounge',
+  '客用廊下': 'Guest Corridor',
+  '主階段室': 'Main Stairwell',
+  '従業員階段室': 'Staff Stairwell',
+  '裏手搬入ヤード': 'Rear Loading Yard',
 };
 
 export function tRoomName(name: string): string {
