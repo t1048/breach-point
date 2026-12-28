@@ -1652,8 +1652,16 @@ function parseZonedRoom(r: Reader, v: unknown, path: string, minWidth: number): 
   return { ...parseDedicatedRoom(r, v, path, minWidth), zone: r.oneOf(r.obj(v, path), 'zone', path, ['guest', 'staff'] as const) };
 }
 
-/** 客船の間取りで決まった場所に置く部屋（PassengerShipGenerator の planFerry が ID で探す） */
-const FERRY_FIXED_ROOMS: Readonly<Record<keyof PassengerShipGeneratorTemplate['decks'], readonly string[]>> = {
+/** 間取りで決まった場所に置く部屋（PassengerShipGenerator の planFerry / planLiner が ID で探す） */
+const LINER_FIXED_ROOMS: Readonly<Record<keyof PassengerShipGeneratorTemplate['decks'], readonly string[]>> = {
+  deck1Guest: ['grand_atrium', 'atrium_foyer', 'casino', 'cruise_shop', 'cruise_restaurant', 'cruise_bar'],
+  deck1Staff: ['engine_room', 'generator_room', 'staff_vestibule'],
+  deck2Guest: ['atrium_gallery', 'theater_lounge', 'vip_bar', 'vip_lounge'],
+  deck2Staff: ['crew_cabin'],
+  deck3Guest: ['cruise_obs_lounge', 'cruise_suite'],
+  deck3Staff: ['wheelhouse', 'chart_room', 'crew_cabin'],
+};
+const FERRY_FIXED_ROOMS: typeof LINER_FIXED_ROOMS = {
   deck1Guest: ['ferry_lobby'],
   deck1Staff: ['galley', 'staff_vestibule'],
   deck2Guest: ['ferry_lounge'],
@@ -1668,7 +1676,7 @@ function validatePassengerShipTemplate(r: Reader, o: Record<string, unknown>): P
   if (motif !== id) r.fail('motif', `id と同じ ${id} が必要です`);
   const wallThickness = r.num(o, 'wallThickness', '', 0.1, 0.4);
   const slabThickness = r.num(o, 'slabThickness', '', 0.1, 0.4);
-  const door = parseDedicatedDoor(r, o);
+  const door = { ...parseDedicatedDoor(r, o), staffWidth: r.num(r.obj(o.door, 'door'), 'staffWidth', 'door', MIN_DOOR_WIDTH, 3) };
   const doorPassMin = door.width + wallThickness + 2 * door.margin;
   const so = r.obj(o.stairs, 'stairs');
   const stairs = {
@@ -1699,11 +1707,13 @@ function validatePassengerShipTemplate(r: Reader, o: Record<string, unknown>): P
   const cw = r.obj(o.corridorWidth, 'corridorWidth');
   const corridorWidth = {
     guest: r.num(cw, 'guest', 'corridorWidth', doorPassMin - DIM_TOL, 5),
-    staff: r.num(cw, 'staff', 'corridorWidth', doorPassMin - DIM_TOL, 5),
+    // 通路へ直角に開いた扉板の脇を、隊員が通れる幅（0.75m）を残す
+    staff: r.num(cw, 'staff', 'corridorWidth', door.staffWidth + wallThickness + 0.75 - DIM_TOL, 5),
   };
   const n = r.obj(o.names, 'names');
   const nameKeys = ['pier', 'foreDeck', 'atrium', 'atriumFoyer', 'atriumGallery', 'guestCorridor', 'staffCorridor', 'staffVestibule', 'staffLanding', 'guestStair', 'staffStair', 'promenadeStarboard', 'promenadePort'] as const;
   const names = Object.fromEntries(nameKeys.map((k) => [k, r.str(n, k, 'names')])) as PassengerShipGeneratorTemplate['names'];
+  const atrium = r.bool(o, 'atrium', '');
   const dk = r.obj(o.decks, 'decks');
   const deckKeys = ['deck1Guest', 'deck1Staff', 'deck2Guest', 'deck2Staff', 'deck3Guest', 'deck3Staff'] as const;
   const decks = Object.fromEntries(
@@ -1717,7 +1727,7 @@ function validatePassengerShipTemplate(r: Reader, o: Record<string, unknown>): P
         return def;
       });
       r.uniqueIds(defs, `${p}.defs`);
-      const missing = id === 'ferry' ? FERRY_FIXED_ROOMS[k].find((x) => !defs.some((d) => d.id === x)) : undefined;
+      const missing = (atrium ? LINER_FIXED_ROOMS : FERRY_FIXED_ROOMS)[k].find((x) => !defs.some((d) => d.id === x));
       if (missing !== undefined) r.fail(`${p}.defs`, `${missing} が必要です`);
       return [k, { count: intRange(r, e, 'count', p, 1, 8), defs }];
     }),
@@ -1744,7 +1754,7 @@ function validatePassengerShipTemplate(r: Reader, o: Record<string, unknown>): P
     maxAttempts: int(r, o, 'maxAttempts', '', 1, 200),
     stairs,
     hull,
-    atrium: r.bool(o, 'atrium', ''),
+    atrium,
     thirdDeckChance: r.num(o, 'thirdDeckChance', '', 0, 1),
     corridorWidth,
     names,

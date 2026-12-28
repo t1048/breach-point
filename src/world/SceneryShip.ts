@@ -256,3 +256,33 @@ export function theaterSeatRow(g: GFX.Group, def: BoxDef, mat: SceneMat): void {
     box(g, wood, 0.06, h * 0.055, d * 0.76, x, h * 0.61, -d * 0.02);
   }
 }
+
+/**
+ * 吹き抜けの大きな吊り灯。ほかの什器と違い、箱（= 当たり）は吊り棒の途中の数 cm だけで、
+ * 灯りはその上下へはみ出す見た目だけの部品。天井は箱の 0.8m 上にある。人・弾・視線を妨げない。光源は足さず、発光する材質で灯りに見せる。
+ */
+export function chandelier(g: GFX.Group, _def: BoxDef, mat: SceneMat): void {
+  const gold = mat('metal', 0xe8b850);
+  const bulb = mat('glass', 0xfff0cc);
+  if (bulb instanceof GFX.MeshStandardMaterial) {
+    bulb.emissive = new GFX.Color(0xffd890);
+    bulb.emissiveIntensity = 1.6;
+  }
+  cyl(g, gold, 0.28, 0.06, 0, 0.77, 0);
+  cyl(g, gold, 0.03, 2.9, 0, -0.65, 0);
+  // 上から下へ小さくなる 3 段の輪。輪は 12 角形の帯で、下に灯りの玉を並べる
+  for (const [y, r, n] of [[-0.55, 1.25, 12], [-1.25, 0.9, 10], [-1.85, 0.52, 6]] as const) {
+    const seg = 2 * r * Math.tan(Math.PI / n);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const band = new GFX.Mesh(new GFX.BoxGeometry(0.05, 0.1, seg), gold);
+      band.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+      band.rotation.y = -a;
+      g.add(band);
+      const p = a + Math.PI / n;
+      cyl(g, bulb, 0.055, 0.17, Math.cos(p) * r, y - 0.13, Math.sin(p) * r);
+    }
+    for (const axis of ['x', 'z'] as const) cyl(g, gold, 0.016, r * 2, 0, y, 0, axis);
+  }
+  cyl(g, bulb, 0.16, 0.24, 0, -2.18, 0);
+}

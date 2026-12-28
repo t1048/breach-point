@@ -48,7 +48,7 @@
   "thirdDeckChance": 0.5,
   "corridorWidth": {
     "guest": 2.4,
-    "staff": 1.8
+    "staff": 2.0
   },
   "names": {
     "pier": "岸壁",
@@ -976,7 +976,8 @@
     "margin": 0.2,
     "swingClearance": 0.35,
     "lockedChance": 0.3,
-    "maxLocked": 3
+    "maxLocked": 3,
+    "staffWidth": 0.9
   },
   "furnitureGap": 0.9,
   "wallClearance": 0.9,

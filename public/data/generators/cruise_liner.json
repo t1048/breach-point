@@ -1,0 +1,1308 @@
+{
+  "type": "passenger_ship",
+  "id": "cruise_liner",
+  "motif": "cruise_liner",
+  "name": "豪華客船",
+  "summaries": [
+    "埠頭に係留中の豪華客船が占拠され、包囲から約1時間が経過。吹き抜けの大広間や劇場ラウンジ、レストラン、カジノの長い射線と、裏手の機関室・船員通路の死角に注意して制圧せよ。",
+    "通報から約1時間、岸壁の封鎖が完了した豪華客船事案。大理石と深紅の絨毯が広がる客用区画と、鋼板に囲まれた従業員区画の双方から押し込み、乗客を全員救出せよ。"
+  ],
+  "wallThickness": 0.2,
+  "slabThickness": 0.2,
+  "ceilingHeight": 2.8,
+  "snap": 0.25,
+  "maxAttempts": 40,
+  "stairs": {
+    "steps": 15,
+    "rise": 0.2,
+    "run": 0.27,
+    "width": 1.15,
+    "guestWidth": 1.8,
+    "gangwayWidth": 1.4,
+    "landing": 1.85,
+    "railHeight": 1.05
+  },
+  "hull": {
+    "beam": {
+      "min": 18.5,
+      "max": 21
+    },
+    "foreDeckLength": {
+      "min": 6.5,
+      "max": 7.5
+    },
+    "promenadeWidth": {
+      "min": 1.75,
+      "max": 2.0
+    },
+    "guestLength": {
+      "min": 11.5,
+      "max": 13
+    },
+    "staffLength": {
+      "min": 10.5,
+      "max": 12
+    }
+  },
+  "atrium": true,
+  "thirdDeckChance": 1,
+  "corridorWidth": {
+    "guest": 2.5,
+    "staff": 2.0
+  },
+  "names": {
+    "pier": "岸壁",
+    "foreDeck": "前部甲板",
+    "atrium": "吹き抜けの大広間",
+    "atriumFoyer": "大広間ホワイエ",
+    "atriumGallery": "大広間回廊",
+    "guestCorridor": "大廊下",
+    "staffCorridor": "船員通路",
+    "staffVestibule": "従業員前室",
+    "staffLanding": "従業員乗降口",
+    "guestStair": "客用階段",
+    "staffStair": "従業員階段",
+    "promenadeStarboard": "右舷側廊",
+    "promenadePort": "左舷側廊"
+  },
+  "decks": {
+    "deck1Guest": {
+      "count": {
+        "min": 1,
+        "max": 1
+      },
+      "defs": [
+        {
+          "id": "grand_atrium",
+          "name": "吹き抜けの大広間",
+          "zone": "guest",
+          "width": {
+            "min": 6.5,
+            "max": 6.5
+          },
+          "spawnWeight": 1.2,
+          "floorMaterial": "marble",
+          "weight": 1,
+          "minCount": 0,
+          "maxCount": 1,
+          "furniture": [
+            {
+              "id": "planter",
+              "width": 0.9,
+              "depth": 0.9,
+              "height": 0.9,
+              "place": "corner",
+              "chance": 1,
+              "count": {
+                "min": 1,
+                "max": 2
+              }
+            }
+          ]
+        },
+        {
+          "id": "atrium_foyer",
+          "name": "大広間ホワイエ",
+          "zone": "guest",
+          "width": {
+            "min": 2.5,
+            "max": 2.5
+          },
+          "spawnWeight": 0.8,
+          "floorMaterial": "marble",
+          "weight": 1,
+          "minCount": 0,
+          "maxCount": 1,
+          "furniture": [
+            {
+              "id": "planter",
+              "width": 0.7,
+              "depth": 0.7,
+              "height": 0.85,
+              "place": "corner",
+              "chance": 0.8,
+              "count": {
+                "min": 1,
+                "max": 2
+              }
+            }
+          ]
+        },
+        {
+          "id": "casino",
+          "name": "カジノ",
+          "zone": "guest",
+          "width": {
+            "min": 9,
+            "max": 9
+          },
+          "spawnWeight": 2.0,
+          "floorMaterial": "carpet",
+          "weight": 1,
+          "minCount": 0,
+          "maxCount": 1,
+          "furniture": [
+            {
+              "id": "gaming_table",
+              "width": 2.1,
+              "depth": 1.15,
+              "height": 0.92,
+              "place": "center",
+              "chance": 1,
+              "count": {
+                "min": 2,
+                "max": 4
+              }
+            },
+            {
+              "id": "bar",
+              "width": 2.4,
+              "depth": 0.7,
+              "height": 1.15,
+              "place": "wall",
+              "chance": 1,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            },
+            {
+              "id": "vending_machine",
+              "width": 0.95,
+              "depth": 0.8,
+              "height": 1.85,
+              "place": "wall",
+              "chance": 0.8,
+              "count": {
+                "min": 1,
+                "max": 2
+              }
+            },
+            {
+              "id": "sofa",
+              "width": 2.0,
+              "depth": 0.85,
+              "height": 0.85,
+              "place": "wall",
+              "chance": 0.7,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "cruise_shop",
+          "name": "ブティック",
+          "zone": "guest",
+          "width": {
+            "min": 9,
+            "max": 9
+          },
+          "spawnWeight": 1.2,
+          "floorMaterial": "marble",
+          "weight": 1,
+          "minCount": 0,
+          "maxCount": 1,
+          "furniture": [
+            {
+              "id": "display_case",
+              "width": 1.6,
+              "depth": 0.6,
+              "height": 1.1,
+              "place": "center",
+              "chance": 1,
+              "count": {
+                "min": 2,
+                "max": 3
+              }
+            },
+            {
+              "id": "counter",
+              "width": 2.2,
+              "depth": 0.7,
+              "height": 1.05,
+              "place": "wall",
+              "chance": 1,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            },
+            {
+              "id": "shelf",
+              "width": 1.5,
+              "depth": 0.45,
+              "height": 1.85,
+              "place": "wall",
+              "chance": 1,
+              "count": {
+                "min": 2,
+                "max": 3
+              }
+            }
+          ]
+        },
+        {
+          "id": "cruise_restaurant",
+          "name": "レストラン",
+          "zone": "guest",
+          "width": {
+            "min": 11.5,
+            "max": 13
+          },
+          "spawnWeight": 1.9,
+          "floorMaterial": "carpet",
+          "weight": 1,
+          "minCount": 0,
+          "maxCount": 1,
+          "furniture": [
+            {
+              "id": "buffet_counter",
+              "width": 2.4,
+              "depth": 0.9,
+              "height": 1.15,
+              "place": "wall",
+              "chance": 1,
+              "count": {
+                "min": 1,
+                "max": 2
+              }
+            },
+            {
+              "id": "dining_table",
+              "width": 2.0,
+              "depth": 1.0,
+              "height": 0.76,
+              "place": "center",
+              "chance": 1,
+              "count": {
+                "min": 3,
+                "max": 5
+              }
+            },
+            {
+              "id": "booth_seat",
+              "width": 1.75,
+              "depth": 1.25,
+              "height": 1.15,
+              "place": "wall",
+              "chance": 1,
+              "count": {
+                "min": 1,
+                "max": 3
+              }
+            },
+            {
+              "id": "sideboard",
+              "width": 1.6,
+              "depth": 0.5,
+              "height": 0.9,
+              "place": "wall",
+              "chance": 0.8,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "cruise_bar",
+          "name": "VIPバー",
+          "zone": "guest",
+          "width": {
+            "min": 11.5,
+            "max": 13
+          },
+          "spawnWeight": 1.5,
+          "floorMaterial": "wood",
+          "weight": 1,
+          "minCount": 0,
+          "maxCount": 1,
+          "furniture": [
+            {
+              "id": "bar",
+              "width": 2.4,
+              "depth": 0.7,
+              "height": 1.15,
+              "place": "wall",
+              "chance": 1,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            },
+            {
+              "id": "sofa",
+              "width": 2.0,
+              "depth": 0.85,
+              "height": 0.85,
+              "place": "wall",
+              "chance": 1,
+              "count": {
+                "min": 2,
+                "max": 3
+              }
+            },
+            {
+              "id": "coffee_table",
+              "width": 1.2,
+              "depth": 0.7,
+              "height": 0.5,
+              "place": "center",
+              "chance": 1,
+              "count": {
+                "min": 2,
+                "max": 3
+              }
+            },
+            {
+              "id": "booth_seat",
+              "width": 1.75,
+              "depth": 1.25,
+              "height": 1.15,
+              "place": "wall",
+              "chance": 1,
+              "count": {
+                "min": 1,
+                "max": 2
+              }
+            },
+            {
+              "id": "piano",
+              "width": 1.5,
+              "depth": 1.4,
+              "height": 1.05,
+              "place": "center",
+              "chance": 0.5,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "deck1Staff": {
+      "count": {
+        "min": 2,
+        "max": 2
+      },
+      "defs": [
+        {
+          "id": "engine_room",
+          "name": "機関室",
+          "zone": "staff",
+          "width": {
+            "min": 4.5,
+            "max": 5.25
+          },
+          "spawnWeight": 1.8,
+          "floorMaterial": "metal",
+          "weight": 1,
+          "minCount": 1,
+          "maxCount": 1,
+          "furniture": [
+            {
+              "id": "marine_engine",
+              "width": 2.8,
+              "depth": 1.3,
+              "height": 1.85,
+              "place": "center",
+              "chance": 1,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            },
+            {
+              "id": "console_bank",
+              "width": 2.2,
+              "depth": 0.8,
+              "height": 1.2,
+              "place": "wall",
+              "chance": 0.8,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            },
+            {
+              "id": "pipe_rack",
+              "width": 2.0,
+              "depth": 0.55,
+              "height": 2.0,
+              "place": "wall",
+              "chance": 1,
+              "count": {
+                "min": 2,
+                "max": 3
+              }
+            },
+            {
+              "id": "metal_rack",
+              "width": 1.5,
+              "depth": 0.55,
+              "height": 1.9,
+              "place": "wall",
+              "chance": 0.6,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "generator_room",
+          "name": "発電機室",
+          "zone": "staff",
+          "width": {
+            "min": 2.5,
+            "max": 4.5
+          },
+          "spawnWeight": 1.7,
+          "floorMaterial": "metal",
+          "weight": 1,
+          "minCount": 0,
+          "maxCount": 1,
+          "furniture": [
+            {
+              "id": "generator_unit",
+              "width": 2.2,
+              "depth": 1.0,
+              "height": 1.6,
+              "place": "wall",
+              "chance": 1,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            },
+            {
+              "id": "pipe_rack",
+              "width": 2.0,
+              "depth": 0.55,
+              "height": 2.0,
+              "place": "wall",
+              "chance": 1,
+              "count": {
+                "min": 1,
+                "max": 2
+              }
+            },
+            {
+              "id": "metal_rack",
+              "width": 1.5,
+              "depth": 0.55,
+              "height": 1.9,
+              "place": "wall",
+              "chance": 0.5,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "galley",
+          "name": "厨房",
+          "zone": "staff",
+          "width": {
+            "min": 3.5,
+            "max": 4.25
+          },
+          "spawnWeight": 1.5,
+          "floorMaterial": "tile",
+          "weight": 1,
+          "minCount": 1,
+          "maxCount": 1,
+          "furniture": [
+            {
+              "id": "kitchen_counter",
+              "width": 1.9,
+              "depth": 0.75,
+              "height": 0.92,
+              "place": "wall",
+              "chance": 1,
+              "count": {
+                "min": 2,
+                "max": 4
+              }
+            },
+            {
+              "id": "fridge",
+              "width": 0.9,
+              "depth": 0.75,
+              "height": 1.9,
+              "place": "wall",
+              "chance": 1,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            },
+            {
+              "id": "metal_rack",
+              "width": 1.5,
+              "depth": 0.55,
+              "height": 1.9,
+              "place": "wall",
+              "chance": 0.7,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "laundry_room",
+          "name": "洗濯室",
+          "zone": "staff",
+          "width": {
+            "min": 3.5,
+            "max": 4.25
+          },
+          "spawnWeight": 1.3,
+          "floorMaterial": "tile",
+          "weight": 1,
+          "minCount": 1,
+          "maxCount": 1,
+          "furniture": [
+            {
+              "id": "laundry_washer",
+              "width": 1.8,
+              "depth": 0.75,
+              "height": 1.1,
+              "place": "wall",
+              "chance": 1,
+              "count": {
+                "min": 1,
+                "max": 3
+              }
+            },
+            {
+              "id": "metal_rack",
+              "width": 1.5,
+              "depth": 0.55,
+              "height": 1.9,
+              "place": "wall",
+              "chance": 0.8,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            },
+            {
+              "id": "table",
+              "width": 1.4,
+              "depth": 0.8,
+              "height": 0.74,
+              "place": "center",
+              "chance": 0.7,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "staff_vestibule",
+          "name": "従業員前室",
+          "zone": "staff",
+          "width": {
+            "min": 2.5,
+            "max": 3.5
+          },
+          "spawnWeight": 0.4,
+          "floorMaterial": "metal",
+          "weight": 1,
+          "minCount": 0,
+          "maxCount": 1,
+          "furniture": [
+            {
+              "id": "gear_locker",
+              "width": 0.9,
+              "depth": 0.5,
+              "height": 1.9,
+              "place": "corner",
+              "chance": 0.8,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "deck2Guest": {
+      "count": {
+        "min": 1,
+        "max": 1
+      },
+      "defs": [
+        {
+          "id": "atrium_gallery",
+          "name": "大広間回廊",
+          "zone": "guest",
+          "width": {
+            "min": 9,
+            "max": 9
+          },
+          "spawnWeight": 0.9,
+          "floorMaterial": "carpet",
+          "weight": 1,
+          "minCount": 0,
+          "maxCount": 1,
+          "furniture": [
+            {
+              "id": "planter",
+              "width": 0.9,
+              "depth": 0.9,
+              "height": 0.9,
+              "place": "corner",
+              "chance": 1,
+              "count": {
+                "min": 1,
+                "max": 2
+              }
+            },
+            {
+              "id": "bench",
+              "width": 1.6,
+              "depth": 0.55,
+              "height": 0.8,
+              "place": "wall",
+              "chance": 1,
+              "count": {
+                "min": 2,
+                "max": 3
+              }
+            }
+          ]
+        },
+        {
+          "id": "theater_lounge",
+          "name": "劇場ラウンジ",
+          "zone": "guest",
+          "width": {
+            "min": 11.5,
+            "max": 13
+          },
+          "spawnWeight": 2.0,
+          "floorMaterial": "carpet",
+          "weight": 1,
+          "minCount": 0,
+          "maxCount": 1,
+          "furniture": []
+        },
+        {
+          "id": "vip_bar",
+          "name": "VIPバー",
+          "zone": "guest",
+          "width": {
+            "min": 7.75,
+            "max": 7.75
+          },
+          "spawnWeight": 1.5,
+          "floorMaterial": "wood",
+          "weight": 1,
+          "minCount": 0,
+          "maxCount": 1,
+          "furniture": [
+            {
+              "id": "bar",
+              "width": 2.4,
+              "depth": 0.7,
+              "height": 1.15,
+              "place": "wall",
+              "chance": 1,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            },
+            {
+              "id": "booth_seat",
+              "width": 1.75,
+              "depth": 1.25,
+              "height": 1.15,
+              "place": "wall",
+              "chance": 1,
+              "count": {
+                "min": 1,
+                "max": 2
+              }
+            },
+            {
+              "id": "coffee_table",
+              "width": 1.2,
+              "depth": 0.7,
+              "height": 0.5,
+              "place": "center",
+              "chance": 0.8,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "vip_lounge",
+          "name": "VIPラウンジ",
+          "zone": "guest",
+          "width": {
+            "min": 3.75,
+            "max": 5.25
+          },
+          "spawnWeight": 1.5,
+          "floorMaterial": "carpet",
+          "weight": 1,
+          "minCount": 0,
+          "maxCount": 1,
+          "furniture": [
+            {
+              "id": "sofa",
+              "width": 2.0,
+              "depth": 0.85,
+              "height": 0.85,
+              "place": "wall",
+              "chance": 1,
+              "count": {
+                "min": 1,
+                "max": 2
+              }
+            },
+            {
+              "id": "coffee_table",
+              "width": 1.2,
+              "depth": 0.7,
+              "height": 0.5,
+              "place": "center",
+              "chance": 1,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            },
+            {
+              "id": "planter",
+              "width": 0.9,
+              "depth": 0.9,
+              "height": 0.9,
+              "place": "corner",
+              "chance": 0.8,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "deck2Staff": {
+      "count": {
+        "min": 2,
+        "max": 2
+      },
+      "defs": [
+        {
+          "id": "crew_cabin",
+          "name": "船員室",
+          "zone": "staff",
+          "width": {
+            "min": 3.25,
+            "max": 4.5
+          },
+          "spawnWeight": 1.4,
+          "floorMaterial": "metal",
+          "weight": 1,
+          "minCount": 1,
+          "maxCount": 1,
+          "furniture": [
+            {
+              "id": "ship_bunk",
+              "width": 2.0,
+              "depth": 0.95,
+              "height": 1.7,
+              "place": "wall",
+              "chance": 1,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            },
+            {
+              "id": "gear_locker",
+              "width": 0.9,
+              "depth": 0.6,
+              "height": 1.9,
+              "place": "wall",
+              "chance": 0.9,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            },
+            {
+              "id": "desk",
+              "width": 1.1,
+              "depth": 0.6,
+              "height": 0.75,
+              "place": "wall",
+              "chance": 0.5,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "pantry",
+          "name": "配膳室",
+          "zone": "staff",
+          "width": {
+            "min": 3.25,
+            "max": 4.5
+          },
+          "spawnWeight": 1.1,
+          "floorMaterial": "tile",
+          "weight": 1,
+          "minCount": 1,
+          "maxCount": 1,
+          "furniture": [
+            {
+              "id": "kitchen_counter",
+              "width": 1.9,
+              "depth": 0.75,
+              "height": 0.92,
+              "place": "wall",
+              "chance": 1,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            },
+            {
+              "id": "shelf",
+              "width": 1.5,
+              "depth": 0.45,
+              "height": 1.85,
+              "place": "wall",
+              "chance": 0.9,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            },
+            {
+              "id": "crates",
+              "width": 1.0,
+              "depth": 0.8,
+              "height": 1.0,
+              "place": "corner",
+              "chance": 0.7,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "deck3Guest": {
+      "count": {
+        "min": 2,
+        "max": 2
+      },
+      "defs": [
+        {
+          "id": "cruise_obs_lounge",
+          "name": "展望ラウンジ",
+          "zone": "guest",
+          "width": {
+            "min": 7,
+            "max": 7
+          },
+          "spawnWeight": 1.6,
+          "floorMaterial": "carpet",
+          "weight": 1,
+          "minCount": 0,
+          "maxCount": 1,
+          "furniture": [
+            {
+              "id": "bar",
+              "width": 2.4,
+              "depth": 0.7,
+              "height": 1.15,
+              "place": "wall",
+              "chance": 1,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            },
+            {
+              "id": "sofa",
+              "width": 2.0,
+              "depth": 0.85,
+              "height": 0.85,
+              "place": "wall",
+              "chance": 1,
+              "count": {
+                "min": 2,
+                "max": 3
+              }
+            },
+            {
+              "id": "coffee_table",
+              "width": 1.2,
+              "depth": 0.7,
+              "height": 0.5,
+              "place": "center",
+              "chance": 1,
+              "count": {
+                "min": 2,
+                "max": 3
+              }
+            },
+            {
+              "id": "planter",
+              "width": 0.9,
+              "depth": 0.9,
+              "height": 0.9,
+              "place": "corner",
+              "chance": 0.9,
+              "count": {
+                "min": 1,
+                "max": 2
+              }
+            },
+            {
+              "id": "piano",
+              "width": 1.5,
+              "depth": 1.4,
+              "height": 1.05,
+              "place": "center",
+              "chance": 0.6,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "cruise_suite",
+          "name": "スイート客室",
+          "zone": "guest",
+          "width": {
+            "min": 5.5,
+            "max": 7
+          },
+          "spawnWeight": 1.6,
+          "floorMaterial": "carpet",
+          "weight": 1,
+          "minCount": 2,
+          "maxCount": 2,
+          "furniture": [
+            {
+              "id": "bed",
+              "width": 2.1,
+              "depth": 1.6,
+              "height": 0.6,
+              "place": "wall",
+              "chance": 1,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            },
+            {
+              "id": "sofa",
+              "width": 2.0,
+              "depth": 0.85,
+              "height": 0.85,
+              "place": "wall",
+              "chance": 0.9,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            },
+            {
+              "id": "coffee_table",
+              "width": 1.2,
+              "depth": 0.7,
+              "height": 0.5,
+              "place": "center",
+              "chance": 0.6,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            },
+            {
+              "id": "tv_board",
+              "width": 1.8,
+              "depth": 0.45,
+              "height": 0.55,
+              "place": "wall",
+              "chance": 0.9,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            },
+            {
+              "id": "wardrobe",
+              "width": 1.4,
+              "depth": 0.6,
+              "height": 1.95,
+              "place": "wall",
+              "chance": 0.9,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "deck3Staff": {
+      "count": {
+        "min": 1,
+        "max": 1
+      },
+      "defs": [
+        {
+          "id": "wheelhouse",
+          "name": "操舵室",
+          "zone": "staff",
+          "width": {
+            "min": 7.5,
+            "max": 8
+          },
+          "spawnWeight": 1.8,
+          "floorMaterial": "metal",
+          "weight": 1,
+          "minCount": 0,
+          "maxCount": 1,
+          "furniture": [
+            {
+              "id": "console",
+              "width": 1.6,
+              "depth": 0.7,
+              "height": 1.1,
+              "place": "wall",
+              "chance": 0.9,
+              "count": {
+                "min": 1,
+                "max": 2
+              }
+            },
+            {
+              "id": "chair",
+              "width": 0.6,
+              "depth": 0.6,
+              "height": 1.0,
+              "place": "center",
+              "chance": 0.8,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            },
+            {
+              "id": "file_cabinet",
+              "width": 1.0,
+              "depth": 0.5,
+              "height": 1.4,
+              "place": "wall",
+              "chance": 0.6,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "chart_room",
+          "name": "通信・海図室",
+          "zone": "staff",
+          "width": {
+            "min": 2.5,
+            "max": 3.5
+          },
+          "spawnWeight": 1.3,
+          "floorMaterial": "metal",
+          "weight": 1,
+          "minCount": 0,
+          "maxCount": 1,
+          "furniture": [
+            {
+              "id": "comm_desk",
+              "width": 1.6,
+              "depth": 0.8,
+              "height": 1.0,
+              "place": "wall",
+              "chance": 1,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            },
+            {
+              "id": "file_cabinet",
+              "width": 1.0,
+              "depth": 0.5,
+              "height": 1.4,
+              "place": "wall",
+              "chance": 0.7,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            }
+          ]
+        },
+        {
+          "id": "crew_cabin",
+          "name": "船員室",
+          "zone": "staff",
+          "width": {
+            "min": 3.25,
+            "max": 4.5
+          },
+          "spawnWeight": 1.4,
+          "floorMaterial": "metal",
+          "weight": 1,
+          "minCount": 1,
+          "maxCount": 2,
+          "furniture": [
+            {
+              "id": "ship_bunk",
+              "width": 2.0,
+              "depth": 0.95,
+              "height": 1.7,
+              "place": "wall",
+              "chance": 1,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            },
+            {
+              "id": "gear_locker",
+              "width": 0.9,
+              "depth": 0.6,
+              "height": 1.9,
+              "place": "wall",
+              "chance": 0.9,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            },
+            {
+              "id": "desk",
+              "width": 1.1,
+              "depth": 0.6,
+              "height": 0.75,
+              "place": "wall",
+              "chance": 0.5,
+              "count": {
+                "min": 1,
+                "max": 1
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "pier": {
+    "depth": 16,
+    "bollards": {
+      "min": 3,
+      "max": 5
+    }
+  },
+  "window": {
+    "width": 1.5,
+    "height": 1.0,
+    "sill": 1.05,
+    "spacing": 2.5
+  },
+  "site": {
+    "rotationsAllowed": [
+      0,
+      90,
+      180,
+      270
+    ],
+    "mirrorAllowed": true,
+    "margin": 3,
+    "spawnSetback": 8,
+    "allyLateralOffset": 1.15,
+    "allyBackOffset": 0.6,
+    "approachName": "岸壁"
+  },
+  "door": {
+    "width": 1.2,
+    "maxAngle": 105,
+    "margin": 0.2,
+    "swingClearance": 0.35,
+    "lockedChance": 0.3,
+    "maxLocked": 4,
+    "staffWidth": 0.9
+  },
+  "furnitureGap": 0.9,
+  "wallClearance": 0.9,
+  "entities": {
+    "suspects": {
+      "min": 5,
+      "max": 8
+    },
+    "civilians": {
+      "min": 5,
+      "max": 9
+    },
+    "suspectProfiles": [
+      {
+        "profile": "armed_militant",
+        "weight": 3,
+        "max": 8
+      },
+      {
+        "profile": "nervous_robber",
+        "weight": 2,
+        "max": 8
+      },
+      {
+        "profile": "hardcore_leader",
+        "weight": 1,
+        "max": 1
+      }
+    ],
+    "civilianProfile": "frightened_civilian",
+    "minSpawnDistance": 10,
+    "hostagePairChance": 0.5,
+    "clearance": 0.45,
+    "briefingUncertainty": 2,
+    "minEntitySeparation": 1.0
+  }
+}

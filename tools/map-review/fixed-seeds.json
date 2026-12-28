@@ -126,5 +126,11 @@
     "stageId": "random_embassy",
     "generatorId": "cargo_ship",
     "seed": 7707
+  },
+  {
+    "label": "大規模・豪華客船（固定シード）",
+    "stageId": "random_embassy",
+    "generatorId": "cruise_liner",
+    "seed": 4
   }
 ]

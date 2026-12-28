@@ -1103,7 +1103,10 @@ export interface PassengerShipGeneratorTemplate {
   pier: { depth: number; bollards: NumRange };
   window: { width: number; height: number; sill: number; spacing: number };
   site: DedicatedSiteDef;
-  door: DedicatedDoorDef;
+  /**
+   * staffWidth は従業員区画の扉の幅。通路へ開いた扉板の脇を人が通れるよう、狭い通路に合わせて客用（width）より狭くする
+   */
+  door: DedicatedDoorDef & { staffWidth: number };
   furnitureGap: number;
   wallClearance: number;
   entities: ModularEntitiesDef;

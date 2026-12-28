@@ -41,8 +41,8 @@ const STAGE_EN: Record<string, { name: string; size: string; tagline: string; de
   random_embassy: {
     name: 'Large',
     size: 'Large',
-    tagline: 'Embassies, downtown blocks, bank HQs, museums, labs, presidential jet, cargo ship and more',
-    description: 'A large facility — embassy, brick downtown building, bank headquarters, hospital, office tower, data center, art museum, research lab or warehouse compound — a hijacked presidential jumbo jet parked on the apron (up to 3 decks, airstair breach), or a cargo ship moored at the pier (3 decks, gangway breach, pincer entry from both side decks).',
+    tagline: 'Embassies, downtown blocks, bank HQs, museums, labs, presidential jet, cargo ship, cruise liner and more',
+    description: 'A large facility — embassy, brick downtown building, bank headquarters, hospital, office tower, data center, art museum, research lab or warehouse compound — a hijacked presidential jumbo jet parked on the apron (up to 3 decks, airstair breach), a cargo ship moored at the pier (3 decks, gangway breach, pincer entry from both side decks), or a luxury cruise liner (3 decks around a two-story atrium, theater, casino).',
   },
 };
 
@@ -841,6 +841,11 @@ const ROOM_NAME_EN: Record<string, string> = {
   'プロムナード甲板': 'Promenade Deck',
   '吹き抜けの大広間': 'Grand Atrium',
   '劇場ラウンジ': 'Theater Lounge',
+  '大広間ホワイエ': 'Atrium Foyer',
+  '大広間回廊': 'Atrium Gallery',
+  'ブティック': 'Boutique',
+  'VIPバー': 'VIP Bar',
+  'スイート客室': 'Luxury Suite',
   '大階段': 'Grand Staircase',
   // Hotel
   'スイートルーム': 'Suite Room',
