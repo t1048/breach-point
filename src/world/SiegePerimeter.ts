@@ -1,5 +1,5 @@
 import * as GFX from '../gfx';
-import type { MapData } from '../core/types';
+import type { MapData, Vec3 } from '../core/types';
 import { SHIP_MOTIF_IDS } from '../core/types';
 import { subtractRects, type Rect } from './generator/Layout';
 import { Rng } from './generator/Rng';
@@ -28,6 +28,23 @@ interface Strobe {
   rate: number;
   /** 周りを赤青に照らす光（画質「低」では作らない） */
   light: GFX.PointLight | null;
+}
+
+/** ヘリの照明の、いつもの向き（機体の局所座標） */
+const HELI_LAMP_AIM = new GFX.Vector3(1.8, -12, 0);
+const HELI_LAMP_INTENSITY = 30;
+
+/** 突入の演出が動かすヘリ */
+export interface HeliRig {
+  /** 姿勢を決める。呼んだ後は、いつもの揺れを止める。pitch は正で機首上げ */
+  setPose(p: Vec3, yaw: number, pitch: number, roll: number): void;
+  /** 照明を降下点（世界座標）へ向けて強める。null でいつもの向きと明るさへ戻す */
+  aimLamp(at: Vec3 | null): void;
+  /** 今の姿勢から、いつもの位置へ sec 秒で戻す */
+  release(sec: number): void;
+}
+export interface InsertionRigs {
+  heli: HeliRig | null;
 }
 
 /** 敷地の辺。n は外向き法線、t は辺に沿う向き。 */
@@ -157,7 +174,19 @@ export class SiegePerimeter {
   private time = 0;
   private heli: GFX.Group | null = null;
   private heliBase: GFX.Vector3 | null = null;
+  private heliBaseYaw = 0;
   private rotor: GFX.Group | null = null;
+  private tailRotor: GFX.Group | null = null;
+  private heliLamp: GFX.SpotLight | null = null;
+  private heliBeacon: GFX.SpriteMaterial[] = [];
+  /** 演出が姿勢を決めている間 true（update の揺れを止める） */
+  private heliHeld = false;
+  private heliReturn: { from: GFX.Vector3; yaw: number; pitch: number; roll: number; t: number; sec: number } | null = null;
+  private heliShadowDirty = false;
+  private heliShadowAt = -1;
+  private readonly tmp = new GFX.Vector3();
+  /** 突入の演出が動かす部品 */
+  readonly rigs: InsertionRigs;
 
   constructor(map: MapData, mat: MatFn, private readonly opts: { urban: boolean; lights: 0 | 1 | 2; night: boolean }) {
     this.root.name = 'siege-perimeter';
@@ -210,6 +239,8 @@ export class SiegePerimeter {
     this.root.add(this.spill);
     // ヘリ降下: 屋上の上でホバリングする SWAT ヘリ（見た目のみ）
     if (active?.method === 'heli') this.buildHelicopter(active.target, mat);
+
+    this.rigs = { heli: this.makeHeliRig() };
 
     batchStaticMeshes(this.root, {
       cellSize: 24,
@@ -643,39 +674,123 @@ export class SiegePerimeter {
     this.root.add(outer);
   }
 
-  /** 屋上の降下点の上でホバリングする SWAT ヘリ（見た目のみ。当たりなし） */
+  /** 屋上の降下点の上でホバリングする SWAT ヘリ（見た目のみ。当たりなし）。局所 +X が機首、+Z が右舷 */
   private buildHelicopter(target: { x: number; y: number; z: number }, mat: MatFn): void {
     const heli = new GFX.Group();
     heli.userData.dynamicHeli = true;
-    const body = mat('metal', 0x1b1f25);
+    heli.rotation.order = 'YZX';
+    const body = new GFX.MeshStandardMaterial({ color: 0x3c4752, roughness: 0.62, metalness: 0.15 });
+    const dark = mat('metal', 0x0c0e11);
+    const trim = mat('metal', 0x3a3d42);
     const glass = mat('glass', 0x22303c);
-    box(heli, body, 4.2, 1.7, 1.9, 0, 0, 0);
-    box(heli, glass, 1.2, 1.1, 1.7, 2.35, 0.1, 0);
-    box(heli, body, 4.6, 0.45, 0.45, -4.3, 0.35, 0);
-    box(heli, body, 0.25, 1.2, 0.12, -6.5, 0.9, 0);
-    for (const zz of [-1.15, 1.15]) {
-      box(heli, mat('metal', 0x3a3d42), 3.6, 0.08, 0.08, 0.2, -1.25, zz);
-      box(heli, mat('metal', 0x3a3d42), 0.08, 0.4, 0.08, 1.2, -1.05, zz);
-      box(heli, mat('metal', 0x3a3d42), 0.08, 0.4, 0.08, -0.8, -1.05, zz);
+    /** 前後で太さの違う箱（x0 → x1、前の面を fy・fz 倍にして dy だけ上下にずらす） */
+    const taper = (m: GFX.Material, x0: number, x1: number, y: number, h: number, w: number, fy: number, fz: number, dy: number): GFX.Mesh => {
+      const mesh = box(heli, m, x1 - x0, h, w, (x0 + x1) / 2, y, 0);
+      const pos = mesh.geometry.getAttribute('position')!;
+      for (let k = 0; k < pos.count; k++) {
+        if (pos.getX(k) <= 0) continue;
+        pos.setY(k, pos.getY(k) * fy + dy);
+        pos.setZ(k, pos.getZ(k) * fz);
+      }
+      return mesh;
+    };
+    // 客室: 左右の扉は開け放し、床・天井・前後の壁だけにする
+    box(heli, body, 4.9, 0.2, 2.1, 0.05, -0.86, 0);
+    box(heli, body, 4.9, 0.24, 2.1, 0.05, 0.9, 0);
+    box(heli, body, 1.5, 1.6, 2.1, -1.65, 0.02, 0);
+    box(heli, body, 1.0, 1.6, 2.1, 2.0, 0.02, 0);
+    box(heli, dark, 0.05, 1.5, 1.9, 1.47, 0.02, 0);
+    box(heli, dark, 0.05, 1.5, 1.9, -0.87, 0.02, 0);
+    box(heli, dark, 0.5, 0.42, 1.7, -0.6, -0.55, 0);
+    // 機首と風防
+    taper(body, 2.5, 3.9, -0.36, 1.2, 2.1, 0.42, 0.62, -0.16);
+    taper(glass, 2.5, 3.35, 0.55, 0.86, 1.9, 0.2, 0.82, -0.34);
+    for (const zz of [-1.06, 1.06]) box(heli, glass, 0.8, 0.66, 0.03, 2.05, 0.4, zz);
+    // エンジンとローターの軸
+    taper(body, -2.1, 1.3, 1.24, 0.5, 1.5, 0.55, 0.8, -0.1);
+    for (const zz of [-0.62, 0.62]) {
+      const pipe = new GFX.Mesh(new GFX.CylinderGeometry(0.2, 0.24, 0.9, 12), dark);
+      pipe.rotation.z = Math.PI / 2;
+      pipe.position.set(-1.9, 1.3, zz);
+      heli.add(pipe);
     }
+    box(heli, trim, 0.26, 0.5, 0.26, 0.1, 1.6, 0);
+    // 尾部
+    const boom = taper(body, 0, 4.7, 0.42, 0.95, 0.8, 0.4, 0.35, 0.2);
+    boom.rotation.y = Math.PI;
+    boom.position.x = -4.7;
+    const fin = box(heli, body, 0.95, 1.9, 0.14, 0, 0, 0);
+    fin.position.set(-7.25, 1.25, 0);
+    fin.rotation.z = 0.5;
+    box(heli, body, 0.75, 0.08, 2.7, -6.7, 0.5, 0);
+    // 脚（車輪）
+    for (const [wx, wz] of [[1.9, 0.98], [1.9, -0.98], [-6.2, 0]] as const) {
+      box(heli, trim, 0.1, 0.5, 0.1, wx, wz === 0 ? 0 : -1.05, wz * 0.95);
+      const w = new GFX.Mesh(new GFX.CylinderGeometry(0.25, 0.25, 0.18, 14), dark);
+      w.rotation.x = Math.PI / 2;
+      w.position.set(wx, wz === 0 ? -0.25 : -1.32, wz);
+      heli.add(w);
+    }
+    // 降下用の腕（ロープを吊る。InsertionPlan の ropeTop と合わせる）
+    box(heli, trim, 0.12, 0.12, 3.4, 0.2, 0.76, 0);
+    // 客室の赤い灯りと航法灯
+    const glowBox = (color: number, w: number, h: number, d: number, x: number, y: number, z: number): GFX.MeshBasicMaterial => {
+      const m = new GFX.MeshBasicMaterial({ color });
+      const b = box(heli, m, w, h, d, x, y, z);
+      b.userData.noShadow = true;
+      return m;
+    };
+    glowBox(0xff3a28, 1.6, 0.04, 0.14, 0.3, 0.76, 0);
+    glowBox(0xff2a20, 0.12, 0.1, 0.1, 2.2, -0.3, -1.1);
+    glowBox(0x28ff6a, 0.12, 0.1, 0.1, 2.2, -0.3, 1.1);
+    const cabin = new GFX.PointLight(0xff4a30, 5, 5, 1.6);
+    cabin.position.set(0.3, 0.45, 0);
+    heli.add(cabin);
+    const glow = (color: number, size: number, x: number, y: number, z: number): GFX.SpriteMaterial => {
+      const m = new GFX.SpriteMaterial({ color, map: this.glowTex, blending: GFX.AdditiveBlending, depthWrite: false });
+      const s = new GFX.Sprite(m);
+      s.scale.set(size, size, 1);
+      s.position.set(x, y, z);
+      heli.add(s);
+      return m;
+    };
+    this.heliBeacon = [glow(0xff2818, 1.5, -0.6, -1.05, 0), glow(0xffffff, 1.1, -7.6, 2.1, 0)];
+    glow(0xfff2d0, 1.1, 1.85, -1.12, 0);
+
     const rotor = new GFX.Group();
-    rotor.position.set(0, 1.05, 0);
-    rotor.userData.dynamicHeli = true;
+    rotor.position.set(0.1, 1.85, 0);
     const blade = new GFX.MeshStandardMaterial({ color: 0x15171a, roughness: 0.6, transparent: true, opacity: 0.55 });
+    const blur = new GFX.MeshBasicMaterial({ color: 0x20262e, transparent: true, opacity: 0.16, depthWrite: false, side: GFX.DoubleSide });
     for (let i = 0; i < 4; i++) {
-      const b = new GFX.Mesh(new GFX.BoxGeometry(11, 0.04, 0.32), blade);
-      b.rotation.y = (i * Math.PI) / 4;
-      b.castShadow = false;
+      const b = new GFX.Mesh(new GFX.BoxGeometry(5.6, 0.04, 0.36), blade);
+      b.geometry.translate(2.9, 0, 0);
+      b.rotation.set(0, (i * Math.PI) / 2, 0.04);
       b.userData.noShadow = true;
       rotor.add(b);
     }
+    const disc = new GFX.Mesh(new GFX.CircleGeometry(5.7, 40), blur);
+    disc.rotation.x = -Math.PI / 2;
+    disc.position.y = 0.06;
+    disc.userData.noShadow = true;
+    rotor.add(disc);
     heli.add(rotor);
     this.rotor = rotor;
+    const tail = new GFX.Group();
+    tail.position.set(-7.55, 1.85, 0.2);
+    for (let i = 0; i < 2; i++) {
+      const b = new GFX.Mesh(new GFX.BoxGeometry(2.3, 0.18, 0.03), blade);
+      b.rotation.z = (i * Math.PI) / 2;
+      b.userData.noShadow = true;
+      tail.add(b);
+    }
+    heli.add(tail);
+    this.tailRotor = tail;
     // サーチライト
-    const lamp = new GFX.SpotLight(0xfff2d0, 30, 30, 0.35, 0.5, 1.4);
-    lamp.position.set(1.8, -0.9, 0);
-    lamp.target.position.set(1.8, -12, 0);
+    const lamp = new GFX.SpotLight(0xfff2d0, HELI_LAMP_INTENSITY, 30, 0.35, 0.5, 1.4);
+    lamp.position.set(1.8, -1.05, 0);
+    lamp.target.position.copy(HELI_LAMP_AIM);
     heli.add(lamp, lamp.target);
+    this.heliLamp = lamp;
     heli.traverse((o) => {
       // 毎フレーム動かすので静的バッチ・行列凍結の対象から外す
       o.userData.dynamicHeli = true;
@@ -685,17 +800,79 @@ export class SiegePerimeter {
     heli.rotation.y = Math.atan2(-(target.z - heli.position.z), target.x - heli.position.x);
     this.heli = heli;
     this.heliBase = heli.position.clone();
+    this.heliBaseYaw = heli.rotation.y;
     this.root.add(heli);
+  }
+
+  /** 突入の演出が動かすヘリ。無ければ null */
+  private makeHeliRig(): HeliRig | null {
+    const heli = this.heli;
+    const lamp = this.heliLamp;
+    if (!heli || !lamp) return null;
+    return {
+      setPose: (p, yaw, pitch, roll) => {
+        this.heliHeld = true;
+        this.heliReturn = null;
+        heli.position.set(p.x, p.y, p.z);
+        heli.rotation.set(roll, yaw, pitch);
+        this.heliShadowDirty = true;
+      },
+      aimLamp: (at) => {
+        if (!at) {
+          lamp.target.position.copy(HELI_LAMP_AIM);
+          lamp.intensity = HELI_LAMP_INTENSITY;
+          return;
+        }
+        lamp.intensity = HELI_LAMP_INTENSITY * 3;
+        heli.updateWorldMatrix(true, false);
+        lamp.target.position.copy(heli.worldToLocal(this.tmp.set(at.x, at.y, at.z)));
+      },
+      release: (sec) => {
+        if (!this.heliHeld) return;
+        this.heliHeld = false;
+        this.heliReturn = { from: heli.position.clone(), yaw: heli.rotation.y, pitch: heli.rotation.z, roll: heli.rotation.x, t: 0, sec: Math.max(0.01, sec) };
+      },
+    };
+  }
+
+  private updateHeli(dt: number): void {
+    if (this.rotor) this.rotor.rotation.y += dt * 24;
+    if (this.tailRotor) this.tailRotor.rotation.z += dt * 40;
+    const beat = this.time % 1.1;
+    if (this.heliBeacon[0]) this.heliBeacon[0].opacity = beat < 0.12 ? 1 : 0.12;
+    if (this.heliBeacon[1]) this.heliBeacon[1].opacity = beat > 0.55 && beat < 0.62 ? 1 : 0;
+    if (!this.heli || !this.heliBase || this.heliHeld) return;
+    const y = this.heliBase.y + Math.sin(this.time * 0.9) * 0.25;
+    const x = this.heliBase.x + Math.sin(this.time * 0.37) * 0.4;
+    const r = this.heliReturn;
+    if (!r) {
+      this.heli.position.set(x, y, this.heliBase.z);
+      return;
+    }
+    // 演出の終わりの姿勢から、いつもの位置へ戻して今の揺れに合流する
+    r.t = Math.min(r.sec, r.t + dt);
+    const k = GFX.MathUtils.smoothstep(r.t / r.sec, 0, 1);
+    const lerp = GFX.MathUtils.lerp;
+    this.heli.position.set(lerp(r.from.x, x, k), lerp(r.from.y, y, k), lerp(r.from.z, this.heliBase.z, k));
+    const turn = Math.atan2(Math.sin(this.heliBaseYaw - r.yaw), Math.cos(this.heliBaseYaw - r.yaw));
+    this.heli.rotation.set(r.roll * (1 - k), r.yaw + turn * k, r.pitch * (1 - k));
+    this.heliShadowDirty = true;
+    if (r.t >= r.sec) this.heliReturn = null;
+  }
+
+  /** ヘリが大きく動いて、太陽の影を描き直す必要があるか（読むと下りる。約 12 回/秒まで） */
+  takeShadowDirty(): boolean {
+    if (!this.heliShadowDirty) return false;
+    if ((this.heliHeld || this.heliReturn) && this.time - this.heliShadowAt < 1 / 12) return false;
+    this.heliShadowDirty = false;
+    this.heliShadowAt = this.time;
+    return true;
   }
 
   /** 毎フレーム: 回転灯の点滅と外壁への照り返し。 */
   update(dt: number): void {
     this.time += dt;
-    if (this.rotor) this.rotor.rotation.y += dt * 24;
-    if (this.heli && this.heliBase) {
-      this.heli.position.y = this.heliBase.y + Math.sin(this.time * 0.9) * 0.25;
-      this.heli.position.x = this.heliBase.x + Math.sin(this.time * 0.37) * 0.4;
-    }
+    this.updateHeli(dt);
     let redSum = 0;
     let blueSum = 0;
     for (const s of this.strobes) {

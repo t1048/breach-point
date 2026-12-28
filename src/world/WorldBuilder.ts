@@ -16,7 +16,7 @@ import { RoomLightPool, type LightSpot } from './RoomLightPool';
 import { vehicleBoxes } from './EntryStaging';
 import { batchStaticMeshes } from './StaticBatcher';
 import { SIEGE_SHIELD_PROPS } from './SiegeDressing';
-import { SiegePerimeter } from './SiegePerimeter';
+import { SiegePerimeter, type InsertionRigs } from './SiegePerimeter';
 
 /** 太陽の影を描く範囲（カメラ中心の半径 m） */
 const SUN_SHADOW_HALF = 28;
@@ -225,6 +225,7 @@ export class WorldBuilder {
   update(dt: number, eye: { x: number; y: number; z: number }): void {
     this.lights.update(dt, eye);
     this.perimeter?.update(dt);
+    if (this.perimeter?.takeShadowDirty()) this.sun.shadow.needsUpdate = true;
     // 影の範囲をカメラに追従（約 2m のテクセル整数倍セル移動時のみ太陽シャドウを再描画）
     const texel = (SUN_SHADOW_HALF * 2) / this.sun.shadow.mapSize.x;
     const step = Math.max(texel, Math.round(2.0 / texel) * texel);
@@ -237,6 +238,11 @@ export class WorldBuilder {
       this.sun.position.set(cx + SUN_DIR.x * 50, SUN_DIR.y * 50, cz + SUN_DIR.z * 50);
       this.sun.shadow.needsUpdate = true;
     }
+  }
+
+  /** 突入の演出が動かす部品（包囲網を作っていなければ空） */
+  get insertionRigs(): InsertionRigs {
+    return this.perimeter?.rigs ?? { heli: null };
   }
 
   markSunShadowDirty(): void {

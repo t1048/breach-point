@@ -66,24 +66,25 @@ export interface ActorPlan {
   startSec: number | null;      // null = 最初から待機位置に立っている（先行班）。startSec より前の人物は見せない
   rope: 'A' | 'B' | null;       // 装甲車では null
   path: readonly Pt[];          // 降りた後に歩く折れ線。最後は隊員の待機位置
+  walkSpeed: number;            // 終わりまでに着く速さ（2.5〜4.2m/s）
   finalYaw: number;
 }
 export interface InsertionPlan {
   kind: InsertionKind;
-  deck: boolean;
+  place: 'roof' | 'terrace' | 'deck' | 'ground'; // 見出しの文言と時間割の切り替え
   totalSec: number;             // 6〜9
   povSec: number;               // 自分の目線に切り替わる時刻
   povMode: 'move' | 'fade';     // fade = 暗転して開始位置を見せる
   anchor: Pt;                   // 影と部屋の明かりの中心
   actors: readonly ActorPlan[];
-  exterior: { pos: Pt; lookFrom: Pt; lookTo: Pt };
-  heli?: { from: Pt; hover: Pt; yaw: number; ropeA: { top: Pt; foot: Pt }; ropeB: { top: Pt; foot: Pt }; slideSec: number };
+  exterior: { from: Pt; to: Pt };   // 外のカメラの始めと終わりの位置（ゆっくり寄せる）
+  heli?: { from: Pt; hover: Pt; yaw: number; ropeA: { local: Pt; foot: Pt }; ropeB: { local: Pt; foot: Pt }; slideSec: number }; // local = 機体の局所座標
   truck?: { vehicleIndex: number; side: 1 | -1; path: readonly Pt[] };
 }
 /** 場面を作れないときは null（呼び出し側はすぐ startMission へ進む） */
-export function planInsertion(map: MapData, solids: readonly AABB[], end: { eye: Pt; yaw: number; fov: number }, opts: { reducedMotion: boolean }): InsertionPlan | null;
+export function planInsertion(map: MapData, solids: readonly AABB[], end: { eye: Pt; yaw: number; pitch: number; fov: number }, opts: { reducedMotion: boolean }): InsertionPlan | null;
 /** 時刻 t のカメラ。t >= totalSec では end と同じ値を返す */
-export function cameraAt(plan: InsertionPlan, end: { eye: Pt; yaw: number; fov: number }, t: number, out: CameraPose): CameraPose;
+export function cameraAt(plan: InsertionPlan, end: { eye: Pt; yaw: number; pitch: number; fov: number }, t: number, out: CameraPose): CameraPose;
 ```
 
 - 人の道筋の当たりは、`EntryStaging.segmentBlocked` と同じく、**足元 +0.5〜+1.6m の高さに掛かる箱だけ**を見る。床の箱は当たりにしない。
@@ -97,7 +98,7 @@ export function cameraAt(plan: InsertionPlan, end: { eye: Pt; yaw: number; fov: 
 export interface InsertionDeps {
   scene: GFX.Scene; camera: GFX.PerspectiveCamera; textures: TextureLibrary;
   audio: InsertionAudio; host: HTMLElement; rigs: InsertionRigs;
-  end: { eye: Pt; yaw: number; fov: number }; startHour: number; lowQuality: boolean;
+  end: { eye: Pt; yaw: number; pitch: number; fov: number }; startHour: number; lowQuality: boolean;
   shields: readonly boolean[];   // 隊員ごとの盾の有無（Squad.allies の shielded）
 }
 export class InsertionScene {
@@ -158,6 +159,7 @@ private restoreFromInsertion(): void;       // 隊員の表示・指示の抑止
 // src/world/SiegePerimeter.ts
 export interface HeliRig {
   setPose(p: Vec3, yaw: number, pitch: number, roll: number): void; // 呼んだ後は、update の揺れを止める
+  aimLamp(at: Vec3 | null): void;                                  // 照明を降下点へ向けて 3 倍に強める。null で戻す
   release(sec: number): void;                                      // 今の姿勢から定位置へ sec 秒で戻し、今の揺れに合流
 }
 /** 扉の既定は「開いたまま」（1）。場面を始めるときに 0 にし、終わったら 1 のまま残す。setCabinVisible(true) は後ろの面の黒い板を隠す */
@@ -184,12 +186,14 @@ export interface InsertionRigs { heli: HeliRig | null; trucks: readonly TruckRig
 
 **ヘリ**（屋上・テラス・甲板で共通）
 
-- 降下点 A は `playerSpawn`。B は、出番のある隊員の待機位置のうち、A からの距離が 2.2m に最も近いもの。A と B は待機位置なので、必ず立てる。
+- 降下点 A は、`playerSpawn` から開始の向きへ 0.42m 前（ロープを目の前に握り、着いたときに目が開始位置に来る）。B は、隊員の待機位置のうち、A からの距離が 2.2m に最も近いもの。
 - ヘリの中心は A と B の中点。機体の左右が A→B に沿う向きにする。2 通りの向きのうち、尾が高い障害物から遠い方。同点なら A が右舷。
 - 高さ（機体の中心）は `max(足元 + 8.5, 中心から 6.5m 以内の最も高い箱の上面 + 3.0)`。
-- ロープの上端は、機体の局所座標 `(0.2, -0.2, ±1.35)`。長さは高さから 0.2m を引いた値。
+- ロープの上端は、機体の局所座標 `(0.2, 0.72, ±1.6)`（扉の上に張り出した腕の先）。毎フレーム機体の姿勢から求めるので、機体が揺れても離れない。
 - 滑る距離は `高さ − 2.1 − 足元`。隊員の時間は `clamp(距離 / 5.0, 1.3, 2.0)` 秒。
-- 接近の始点は、中心から、カメラと反対の向きへ 28m・上へ 14m。
+- 接近の始点は、中心から水平 30m・上へ 9m。向きは、機体の尾の方（重み 0.85）とカメラの反対側（0.65）を混ぜる。機首から入って来て、止まる前に機首を上げて減速する。
+- 機体は作り直した: 左右の扉を開け放した客室（赤い灯り）、機首と風防、エンジン、尾部とテールローター、車輪、回るローターの円盤、点滅灯。突入後に上空で待つ機体も同じ物になる。
+- 夜は照明の光の筋（重ねた円錐）を外の絵にだけ出す。画質「低」以外では、ローターの風の土ぼこりを出す。太陽の影は、機体が動く間だけ毎秒 12 回まで描き直す。
 - 順番: B に残る隊員を最後にし、ほかは待機位置が遠い順。人数が奇数なら B から、偶数なら A から、0.4 秒おきに交互に降りる。
 - 降りた後は待機位置へまっすぐ 2.5m/s で歩く。直線が箱（余白 0.25m）に当たる隊員は `startSec = null`（先行班）にする。
 
@@ -206,7 +210,7 @@ export interface InsertionRigs { heli: HeliRig | null; trucks: readonly TruckRig
 
 **外からのカメラ**（画角 60 度）
 
-- ヘリ: 中心から水平 13m、16 方位 × 高さ（足元 + 6、3、9 の順）を調べる。A の胸とヘリの下面の両方が見える最初の点。方位は、敷地の正面側の外向きに近い順。
+- ヘリ: 中心から水平 13m、16 方位 × 高さ（足元 + 6、3、9 の順）を調べる。A と B の胸とヘリの下面が見え、2.4m 寄せる間も箱から 0.35m 以上離れる最初の点。方位は、機体を斜め前（機首の向きとの余弦 0.62）から見る順、次に敷地の正面側に近い順。真横からだと、2 本のロープが重なって 1 本に見えるため。
 - 装甲車: 局所 `(-7.5, 6.5)`、`(-9, 6)`、`(-6, 7)`、`(-10, 4)`、`(-4, 7.5)`（z は `side` 倍）、高さ 2.1m。後ろの扉が見える最初の点。
 - 見つからなければ `planInsertion` は `null`。
 
@@ -223,7 +227,7 @@ export interface InsertionRigs { heli: HeliRig | null; trucks: readonly TruckRig
 | 2.1〜5.2 | 外。ゆっくり降下点へ寄せる（画角 60 → 52） | 隊員が 0.4 秒おきに降り、着地したら待機位置へ走る | 降りるごとに擦れ、着地ごとに靴音 | 見出し H2。右下に S1（0.5 秒から最後まで） |
 | 5.2〜5.6 | **自分の目線**。ロープの上端の下、目の高さは機体の中心 − 0.5。真下寄り（−55 度）を見る | 残りの隊員が下で動く。手袋の手がロープを握る | ローターが大きく聞こえる | S1 |
 | 5.6〜7.4 | 目線のまま滑り降りる（初めと終わりを緩める）。視線は −55 → −15 度 | 手はロープに沿う | 擦れ（1.8 秒） | S1 |
-| 7.4〜7.6 | 着地。0.18m 沈んで戻る | ロープから手を離す | 靴音 | S1 |
+| 7.4〜7.6 | 着地。0.18m 沈んで戻る | ロープから手を離す。ロープは機体が引き上げ、7.7 秒までに画面から消える | 靴音 | S1 |
 | 7.6〜8.0 | 開始の向き・水平・設定の画角へ | 隊員は全員、待機位置で開始の向き | ローターを 1.5 秒で下げ始める | 帯が引く |
 | 8.0 | 開始位置の目線と一致 | `startMission()`。ヘリは 3 秒で今の定位置へ戻る | | 今の膠着の字幕 |
 
@@ -499,3 +503,43 @@ export interface InsertionRigs { heli: HeliRig | null; trucks: readonly TruckRig
 1. 突入の時刻になったら、敵 SWAT の選んだ突入口に合わせて、窓の外でヘリか装甲車の降車を本物の隊員が演じる。
 2. 操作は奪わず、ローターの音が近づくことで、どちらから来るかを推測できるようにする。
 3. 場面の部品（`HeliRig`・`TruckRig`・`setRopeSlide`）は使い回せるが、敵が撃たれ得るので、当たりと膠着の扱いを別に設計する。
+
+## 13. 段 1（土台とヘリ）の結果（2026-12-28）
+
+時間割は (a) の値のまま使った（全 8.0 秒。実時間 7.9 秒）。直したのは §3.6 の、カメラの方位・寄せる距離・ロープの上端・接近の始点。
+
+連続画像（0.5 秒ごと。証跡なので Git には入れず、作業フォルダに置く）: `docs/screenshots/insertion/` の `roof-night.jpg`（`random_house` シード 6）、`roof-day.jpg`（同 17）、`terrace.jpg`（同 25）。
+
+**出口ごとの開始の状態**（`random_house` シード 17、屋上。設定を切って始めたときと、開始の瞬間の値を比べた）
+
+比べた値: 位置・向き・画角・カメラ・残弾・閃光弾とガスの数・隊員の位置と向き・敵の位置・`simTime`・リプレイの長さ・膠着・隊員の表示・指示の抑止・DOM・`startMission` の回数。
+
+| 出口 | 結果 |
+|---|---|
+| 最後まで | 一致 |
+| 飛ばす（Space） | 一致 |
+| 固定が外れる | 一致 |
+| 生成の失敗（わざと例外） | 一致 |
+| 更新の途中の失敗（わざと例外） | 一致 |
+| `startMission` の直接呼び出し | 一致 |
+
+| 操作 | 結果 |
+|---|---|
+| 交渉を終えた Enter を押し続ける | 飛ばない（0.80 秒まで確認） |
+| 左クリックで飛ばして 0.6 秒押したまま | 残弾 30 → 30、膠着のまま。離して撃つと 27 に減る |
+| 右クリック・Tab・Z・X・Space で飛ばす | 指揮メニューは開かず、隊員の指示も変わらない |
+| 飛ばした後に固定が外れる | 一時停止になる |
+| 途中でやり直し 3 回・タイトルへ 1 回 | 人物・DOM・スタイル・音の残りは 0。形状 366・テクスチャ 30 のまま増えない |
+| 同じ突入口のやり直し／玄関／屋上に戻す／容疑者モード | どれも流れない（玄関の場面は段 2） |
+
+**件数**（ヘリの突入口があるマップを、小・中・大で各 50 シード）
+
+| 大きさ | 屋上／テラス | `null` | カメラが箱に入る | 隊員 | 先行班（人数／あるマップ） | 着くのが間に合わない隊員 |
+|---|---|---|---|---|---|---|
+| 小 | 38／12 | 0 | 0 | 150 | 6／6 | 0 |
+| 中 | 40／10 | 0 | 0 | 186 | 11／7 | 0 |
+| 大 | 31／19 | 0 | 0 | 246 | 17／10 | 0 |
+
+カメラは 0.02 秒ごとに、手すりの当たりと天井を除く箱（余白 0.1m）で調べた。機体は当たりを持たないので、この件数には入らない（連続画像で、機体に埋まらないことを見た）。
+
+**未確認**: 音の大きさと聞こえ方、滑り降りる速さの気持ちよさ、酔い、画質「低」での滑らかさ。

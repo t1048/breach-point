@@ -34,6 +34,8 @@ export interface GameSettings {
   graphicsQuality: GraphicsQuality;
   /** フレームレート上限（0 = 無制限, 60 = 60 FPS 上限） */
   fpsCap: 0 | 60;
+  /** 突入の演出（ヘリからの降下など）を流す */
+  insertionScene: boolean;
 }
 
 export const SETTINGS_STORAGE_KEY = 'cqb.settings.v1';
@@ -64,6 +66,7 @@ export function createDefaultSettings(): GameSettings {
     language: detectDefaultLocale(),
     graphicsQuality,
     fpsCap: profile.fpsCap,
+    insertionScene: true,
   };
 }
 
@@ -106,6 +109,7 @@ function sanitize(raw: unknown, fallback: GameSettings): GameSettings {
   const language: Locale =
     obj.language === 'ja' || obj.language === 'en' ? obj.language : fallback.language;
   const fpsCap: 0 | 60 = obj.fpsCap === 0 || obj.fpsCap === 60 ? obj.fpsCap : fallback.fpsCap;
+  const insertionScene = typeof obj.insertionScene === 'boolean' ? obj.insertionScene : fallback.insertionScene;
   return {
     mouseSensitivity,
     invertY,
@@ -117,6 +121,7 @@ function sanitize(raw: unknown, fallback: GameSettings): GameSettings {
     language,
     graphicsQuality,
     fpsCap,
+    insertionScene,
   };
 }
 

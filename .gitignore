@@ -6,3 +6,5 @@ dist/
 reports/
 test-results/
 playwright-report/
+# 突入の演出の連続画像（証跡。Git には入れない）
+docs/screenshots/insertion/

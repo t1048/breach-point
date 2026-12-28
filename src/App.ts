@@ -96,11 +96,14 @@ import {
   type ResultReport,
 } from './modes/suspect_mode/SuspectMode';
 import { SuspectAllyDirector } from './modes/suspect_mode/SuspectAllies';
+import { InsertionScene, insertionKey, insertionSeen, markInsertionSeen } from './insertion/InsertionScene';
+import { INSERTION, planInsertion, type EndPose } from './insertion/InsertionPlan';
+import { SWAT_UNIFORM_COLOR } from './modes/swat_mode/SwatSquadProfile';
 import { Standoff } from './rules/Standoff';
 import type { StandoffBreakReason } from './core/events';
 import { allyWorkRateForPolicy, suspectLoadout, type SuspectLoadout } from './modes/suspect_mode/SuspectLoadout';
 
-type AppPhase = 'briefing' | 'negotiation' | 'playing' | 'paused' | 'ended';
+type AppPhase = 'briefing' | 'negotiation' | 'insertion' | 'playing' | 'paused' | 'ended';
 
 const EMPTY_COVERAGE: readonly Cell[] = [];
 /** マウスの固定を拒まれてから、やり直すまでの時間（Chrome は Esc の後しばらく受け付けない） */
@@ -270,6 +273,10 @@ export class App {
   private dazzleSayCd = 0;
   private readonly powerChip = document.createElement('div');
   private powerChipText = '';
+  /** 突入の演出（交渉が終わってから startMission まで） */
+  private readonly map: MapData;
+  private insertion: InsertionScene | null = null;
+  private insertionKey = '';
 
   constructor(
     container: HTMLElement,
@@ -326,6 +333,7 @@ export class App {
       this.suspectLoadout = loadout;
     }
     this.mapId = map.id;
+    this.map = map;
     this.stageThreat = stageThreatOf(stages, map.id);
     this.initialHostageCount = map.entities.filter((e) => e.type === 'civilian').length;
     const initialSettings = getSettings();
@@ -1152,6 +1160,9 @@ export class App {
         } else if (this.wasLockedDuringPlay) {
           this.pauseGame();
         }
+      } else if (this.phase === 'insertion' && !locked) {
+        // Esc や Alt+Tab で固定が外れたら、演出を飛ばして今の「クリックで再開」に任せる
+        this.finishInsertion(true);
       }
     };
     window.addEventListener('keydown', this.onGlobalKeyDown);
@@ -1307,12 +1318,127 @@ export class App {
     for (const s of this.suspectEntities?.accomplices.values() ?? []) s.applyFatigueMorale(moraleDelta);
   }
 
+  private endPose(): EndPose {
+    const eye = this.player.getEyePosition(new GFX.Vector3());
+    return { eye: { x: eye.x, y: eye.y, z: eye.z }, yaw: this.player.yawRad, pitch: this.player.pitchRad, fov: getSettings().fov };
+  }
+
+  /**
+   * 交渉の終わり → 突入の演出 → startMission。演出を流さないときは、すぐ startMission へ進む。
+   * ゲームの状態は startMission まで何も動かさないので、演出の有無で開始の状態は変わらない。
+   */
+  private beginInsertion(): void {
+    if (this.phase !== 'negotiation') return;
+    this.input.consumeAnyPress(); // 交渉を終えた Enter・クリックを捨てる
+    this.insertionKey = insertionKey(this.mode, this.map);
+    if (this.mode !== 'swat' || insertionSeen(this.insertionKey) || !getSettings().insertionScene) {
+      this.startMission();
+      return;
+    }
+    try {
+      const end = this.endPose();
+      const rigs = this.world.insertionRigs;
+      const solids = this.world.colliders.filter((c) => c.kind !== 'rail' && c.kind !== 'ceiling').map((c) => c.aabb);
+      const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+      const plan = rigs.heli ? planInsertion(this.map, solids, end, { reducedMotion }) : null;
+      if (!plan) {
+        this.startMission();
+        return;
+      }
+      this.negotiationPhase.hide();
+      this.phase = 'insertion';
+      this.invalidateStaticFrame();
+      if (this.squad) this.squad.root.visible = false;
+      this.powerChip.style.display = 'none';
+      this.powerChipText = '';
+      this.input.allowAutoPointerLock = true;
+      this.input.suppressSquadShortcuts = true;
+      this.audio.unlock();
+      // 固定の要求は操作の直後でないと拒まれるので、演出の後ではなくここで出す
+      this.lockPointer();
+      this.insertion = new InsertionScene(plan, {
+        scene: this.scene,
+        camera: this.camera,
+        textures: this.textures,
+        audio: this.audio,
+        host: document.body,
+        rigs,
+        end,
+        startHour: this.siegeCfg.startHour,
+        lowQuality: getSettings().graphicsQuality === 'low',
+        night: isNightRaid(this.map),
+        shields: this.squad?.allies.map((a) => a.shielded) ?? [],
+        uniform: SWAT_UNIFORM_COLOR,
+      });
+      this.world.lights.snap(plan.anchor);
+      this.world.markSunShadowDirty();
+    } catch (err) {
+      // 演出の失敗で遊べなくしない
+      console.error('[insertion]', err);
+      this.insertion?.dispose();
+      this.insertion = null;
+      this.restoreFromInsertion();
+      this.startMission();
+    }
+  }
+
+  private updateInsertion(dt: number): void {
+    const scene = this.insertion;
+    if (!scene) return;
+    let done = false;
+    let failed = false;
+    try {
+      this.world.update(dt, scene.anchor);
+      done = scene.update(dt);
+      this.audioBridge.updateListener(this.camera);
+      this.audio.update(dt);
+    } catch (err) {
+      console.error('[insertion]', err);
+      failed = true;
+    }
+    // 毎フレーム読む。始まりの短い間の押下は、交渉を終えた操作なので捨てる
+    const pressed = this.input.consumeAnyPress() && scene.elapsed > INSERTION.skipGuardSec;
+    this.input.consumeWheel();
+    this.input.consumeMouseDelta();
+    this.input.endFrame();
+    if (done || pressed || failed) this.finishInsertion(!failed);
+  }
+
+  /** 最後まで見た・飛ばした・固定が外れた・失敗した、の共通の出口 */
+  private finishInsertion(seen: boolean): void {
+    const scene = this.insertion;
+    if (!scene) return;
+    this.insertion = null;
+    scene.dispose();
+    if (seen) markInsertionSeen(this.insertionKey);
+    this.restoreFromInsertion();
+    this.startMission();
+  }
+
+  /** 演出のために変えたもの（隊員の表示・指示の抑止・押下・カメラ・明かり）を戻す */
+  private restoreFromInsertion(): void {
+    if (this.squad) this.squad.root.visible = true;
+    this.input.suppressSquadShortcuts = false;
+    this.input.flushForHandoff();
+    this.player.getEyePosition(this.camera.position);
+    this.camera.rotation.set(this.player.pitchRad, this.player.yawRad, 0);
+    this.player.setBaseFov(getSettings().fov);
+    this.world.lights.snap(this.camera.position);
+    this.world.markSunShadowDirty();
+  }
+
   private startMission(): void {
-    if (this.phase !== 'briefing' && this.phase !== 'negotiation') return;
+    if (this.insertion) {
+      // 演出の途中で直接呼ばれた: 片付けてから 1 回だけ始める
+      this.finishInsertion(true);
+      return;
+    }
+    if (this.phase !== 'briefing' && this.phase !== 'negotiation' && this.phase !== 'insertion') return;
     this.pauseMenu.hide();
     this.phase = 'playing';
     this.invalidateStaticFrame();
-    this.wasLockedDuringPlay = false;
+    // 演出で先に固定していると、固定の変化の通知はもう来ない
+    this.wasLockedDuringPlay = this.input.isPointerLocked;
     this.input.allowAutoPointerLock = true;
     this.hud.setPaused(false);
     this.audio.unlock();
@@ -1348,10 +1474,11 @@ export class App {
    */
   private lockPointer(retry = true): void {
     window.clearTimeout(this.lockRetry);
+    if (this.input.isPointerLocked) return;
     const failed = (): void => {
       if (!retry) return;
       this.lockRetry = window.setTimeout(() => {
-        if (this.phase === 'playing' && !this.input.isPointerLocked) this.lockPointer(false);
+        if ((this.phase === 'playing' || this.phase === 'insertion') && !this.input.isPointerLocked) this.lockPointer(false);
       }, LOCK_RETRY_MS);
     };
     try {
@@ -1578,6 +1705,10 @@ export class App {
   }
 
   private update(dt: number): void {
+    if (this.phase === 'insertion') {
+      this.updateInsertion(dt);
+      return;
+    }
     if (this.phase === 'briefing' || this.phase === 'negotiation' || this.phase === 'paused') {
       this.input.consumeWheel();
       this.input.consumeMouseDelta();
@@ -1759,6 +1890,11 @@ export class App {
   }
 
   private render(): void {
+    if (this.phase === 'insertion') {
+      this.staticFrameRendered = false;
+      this.postfx.render();
+      return;
+    }
     const playing = this.phase === 'playing';
     if (!playing) {
       if (this.staticFrameRendered) return;
@@ -1785,7 +1921,7 @@ export class App {
   /** 交渉画面を作る（シナリオの結果 outcome を覚えておき、突入準備の開始時に反映する） */
   private wrapNegotiation(scenario: ReturnType<typeof buildSwatNegotiation> | ReturnType<typeof buildSuspectNegotiation>): NegotiationPhase {
     this.negotiationOutcome = () => scenario.outcome();
-    return new NegotiationPhase(document.body, scenario, () => this.startMission(), {
+    return new NegotiationPhase(document.body, scenario, () => this.beginInsertion(), {
       tick: (step, positive) => this.audio.playNegotiationTick(step, positive),
       resolve: (result) => this.audio.playNegotiationResolve(result),
     });
@@ -2570,6 +2706,8 @@ export class App {
     delete (window as unknown as { __cqbStep?: unknown }).__cqbStep;
     delete (window as unknown as { __cqbApp?: unknown }).__cqbApp;
     this.loop.destroy();
+    this.insertion?.dispose();
+    this.insertion = null;
     window.clearTimeout(this.lockRetry);
     this.replay.dispose();
     this.muzzleLights.dispose();
