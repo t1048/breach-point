@@ -9,6 +9,7 @@ import { HumanoidBody } from '../../ai/shared/HumanoidBody';
 import { Morale } from '../../ai/shared/Morale';
 import type { NegotiationSuspect } from '../../ai/shared/NegotiationContracts';
 import { StateMachine } from '../../ai/shared/StateMachine';
+import { SiegePost } from '../../ai/shared/SiegePost';
 import { StandoffShy, type StandoffView } from '../../ai/shared/Standoff';
 import { blockedAtFiltered, resolveFloorY, stepToward, type XZ } from '../../ai/shared/SquadRoute';
 import type { AiFatigueEffects } from '../../rules/siegeFatigue';
@@ -82,6 +83,8 @@ export class Accomplice implements HitTarget, NegotiationSuspect {
   private patrolElapsed = 0;
   /** 膠着中に窓越しに SWAT を見た: 撃たずに窓から身を引く */
   private readonly standoffShy = new StandoffShy();
+  /** 立てこもりの盾の裏の持ち場（無い仲間は null） */
+  private readonly post: SiegePost | null;
   private readonly standoffSelfTmp: Vec3 = { x: 0, y: 0, z: 0 };
   private prevMorale: number;
   private hesitateRetreated = 0;
@@ -131,6 +134,8 @@ export class Accomplice implements HitTarget, NegotiationSuspect {
             aimSettle: this.combat.aimSettle,
           })
         : null;
+    // StateMachine は作るときに最初の enter を呼ぶので、先に代入する
+    this.post = def.post ? new SiegePost({ x: def.x, z: def.z }, def.post) : null;
     this.fsm = new StateMachine<AccompliceState>(
       {
         [SuspectState.BARRICADED]: {
@@ -138,7 +143,7 @@ export class Accomplice implements HitTarget, NegotiationSuspect {
             this.patrolTarget = null;
             this.patrolElapsed = 0;
             this.nav?.reset();
-            if (this.blindLeft <= 0) this.body.setPose('stand');
+            if (this.blindLeft <= 0) this.body.setPose(this.post?.holding && this.post.crouch ? 'crouch' : 'stand');
             if (this.mobility) this.patrolTimer = this.nextPatrolInterval();
           },
           update: (dt) => this.updateBarricaded(dt),
@@ -267,6 +272,7 @@ export class Accomplice implements HitTarget, NegotiationSuspect {
     this.syncGasCombatParams();
     const gasK = this.gasLevel / 100;
     if (density > 0) {
+      this.releasePost();
       this.morale.shift(-GAS_MORALE_DRAIN_PER_SEC * Math.max(0.35, density) * dt);
     }
     this.gasCoughCd = Math.max(0, this.gasCoughCd - dt);
@@ -470,8 +476,14 @@ export class Accomplice implements HitTarget, NegotiationSuspect {
     return true;
   }
 
+  /** 盾の裏の持ち場を守っているか（デバッグ・検証用） */
+  get isHoldingPost(): boolean {
+    return this.post?.holding ?? false;
+  }
+
   onFlashed(seconds: number): void {
     if (!this.alive || !Number.isFinite(seconds) || seconds <= 0) return;
+    this.releasePost();
     this.blindLeft = Math.max(this.blindLeft, seconds);
   }
 
@@ -484,6 +496,7 @@ export class Accomplice implements HitTarget, NegotiationSuspect {
   }
 
   private setState(to: AccompliceState): void {
+    if (to !== SuspectState.BARRICADED && to !== SuspectState.ALERT) this.releasePost();
     this.fsm.transition(to);
   }
 
@@ -525,6 +538,43 @@ export class Accomplice implements HitTarget, NegotiationSuspect {
       this.nav?.reset();
     }
     return true;
+  }
+
+  // ---------------------------------------------------------------- 盾の裏の持ち場
+
+  /** 持ち場を離れる（戻らない）。プレイヤーが仲間に指示を出すときも、先にこれを呼ぶ。 */
+  releasePost(): void {
+    if (!this.post?.holding) return;
+    this.post.release();
+    this.afterPostLost();
+  }
+
+  private afterPostLost(): void {
+    if (this.canPerceive && this.blindLeft <= 0) this.body.setPose('stand');
+  }
+
+  /** 守る時間を進める。突入が始まるまで（膠着中）は数えない。戻り値 = まだ持ち場にいるか */
+  private tickPost(dt: number): boolean {
+    if (!this.post?.holding) return false;
+    this.post.tick(this.body, this.ctx?.standoff?.()?.holding ? 0 : dt);
+    if (this.post.holding) return true;
+    this.afterPostLost();
+    return false;
+  }
+
+  /** 盾の裏で入口へ構える。窓越しに SWAT を見ている間は、下がらずにしゃがんで相手を向く。 */
+  private holdPost(dt: number): void {
+    const post = this.post;
+    if (!post) return;
+    const watching = this.standoffShy.update(this.body, this.ctx?.colliders ?? [], dt, 0, 0);
+    this.body.setPose(watching || post.crouch ? 'crouch' : 'stand');
+    this.body.setReadyPose('high');
+    if (watching) return;
+    if (this.state === SuspectState.ALERT && this.heardAt && post.inFront(this.heardAt.x, this.heardAt.z)) {
+      this.body.faceToward(this.heardAt.x, this.heardAt.z);
+    } else {
+      post.face(this.body);
+    }
   }
 
   /** SWAT の警告コールを受けた。 */
@@ -633,6 +683,10 @@ export class Accomplice implements HitTarget, NegotiationSuspect {
   }
 
   private updateBarricaded(dt: number): void {
+    if (this.tickPost(dt)) {
+      this.holdPost(dt);
+      return;
+    }
     if (this.updateStandoffShy(dt)) return;
     const mob = this.mobility;
     if (!mob || !this.combat || !this.nav || this.blindLeft > 0) return;
@@ -669,6 +723,12 @@ export class Accomplice implements HitTarget, NegotiationSuspect {
   }
 
   private updateAlert(dt: number): void {
+    if (this.tickPost(dt)) {
+      this.holdPost(dt);
+      this.alertTimer += dt;
+      this.calmDown();
+      return;
+    }
     if (this.alertMoveTarget && this.combat && this.mobility && this.nav && this.blindLeft <= 0) {
       this.alertMoveElapsed += dt;
       const speedScale =
@@ -708,6 +768,11 @@ export class Accomplice implements HitTarget, NegotiationSuspect {
         this.body.faceToward(this.body.px + Math.sin(bearing), this.body.pz + Math.cos(bearing));
       }
     }
+    this.calmDown();
+  }
+
+  /** ALERT のまま何も起きなければ BARRICADED へ戻る */
+  private calmDown(): void {
     if (this.combat && this.alertTimer >= this.combat.alertCalmSec) {
       this.heardAt = null;
       this.alertCover = null;
@@ -813,6 +878,14 @@ export class Accomplice implements HitTarget, NegotiationSuspect {
     this.heardAt = target;
     this.alertTimer = 0;
 
+    // 横や後ろから敵の音がしたら持ち場を離れる。突入前の屋外の物音と、味方・プレイヤーの音では離れない
+    const friendly = _source === 'suspect' || _source === 'player';
+    if (!friendly && !this.post?.inFront(pos.x, pos.z) && !this.standoffAgainst(pos)) this.releasePost();
+    if (this.post?.holding) {
+      this.setState(SuspectState.ALERT);
+      return;
+    }
+
     const wantsReinforce =
       Boolean(this.mobility?.reinforceOnGunshot) &&
       (kind === 'gunshot' || kind === 'breach') &&
@@ -872,6 +945,7 @@ export class Accomplice implements HitTarget, NegotiationSuspect {
       this.shyFromWindow(pos, so);
       return;
     }
+    this.releasePost();
     this.body.faceToward(pos.x, pos.z);
     this.known = { x: pos.x, y: pos.y, z: pos.z };
     this.setState(SuspectState.CONFRONTATION);
@@ -907,6 +981,7 @@ export class Accomplice implements HitTarget, NegotiationSuspect {
    */
   freeFromRestraint(): boolean {
     if (this.state !== SuspectState.ARRESTED) return false;
+    this.releasePost();
     this.body.setRestrained(false);
     this.body.setTint(ACCOMPLICE_COLOR);
     this.fakeSurrenderChecked = true;
@@ -923,6 +998,7 @@ export class Accomplice implements HitTarget, NegotiationSuspect {
    */
   rallyFromSurrender(): boolean {
     if (this.state !== SuspectState.SURRENDER) return false;
+    this.releasePost();
     this.unwatchedSurrenderSec = 0;
     const th = this.profile.thresholds;
     const target = th.surrenderBelow + RALLY_MORALE_MARGIN;
@@ -949,17 +1025,13 @@ export class Accomplice implements HitTarget, NegotiationSuspect {
    */
   takeHit(amount: number, shooterPos?: Vec3): boolean {
     if (!this.alive) return false;
+    const fromPlayer = this.isFromPlayer(shooterPos);
+    if (!fromPlayer) this.releasePost();
     this.hp = Math.max(0, this.hp - amount);
     if (this.hp <= 0) {
       this.setState(SuspectState.DOWN);
       return true;
     }
-    const player = this.ctx?.player.position;
-    const fromPlayer =
-      !!shooterPos &&
-      !!player &&
-      Math.hypot(shooterPos.x - player.x, shooterPos.z - player.z) < 0.75 &&
-      Math.abs(shooterPos.y - player.y) < 1.2;
     if (!fromPlayer && shooterPos && this.managed) {
       this.known = { x: shooterPos.x, y: resolveFloorY(shooterPos, this.ctx?.rooms), z: shooterPos.z };
       this.body.faceToward(shooterPos.x, shooterPos.z);
@@ -973,9 +1045,21 @@ export class Accomplice implements HitTarget, NegotiationSuspect {
     return false;
   }
 
-  /** 非致死性命中: HP は減らさず、士気低下＋怯みのみ適用。 */
+  /** 撃った位置がプレイヤーか（味方の流れ弾） */
+  private isFromPlayer(shooterPos?: Vec3): boolean {
+    const player = this.ctx?.player.position;
+    return (
+      !!shooterPos &&
+      !!player &&
+      Math.hypot(shooterPos.x - player.x, shooterPos.z - player.z) < 0.75 &&
+      Math.abs(shooterPos.y - player.y) < 1.2
+    );
+  }
+
+  /** 非致死性命中: HP は減らさず、士気低下＋怯みのみ適用。プレイヤーの流れ弾は敵の攻撃とみなさない。 */
   takeNonlethalHit(shooterPos?: Vec3, moraleScale = 1): void {
-    if (!this.alive || !this.managed) return;
+    if (!this.alive || !this.managed || this.isFromPlayer(shooterPos)) return;
+    this.releasePost();
     this.morale.apply('nonlethalHit', moraleScale);
     this.prevMorale = this.morale.value;
     if (shooterPos) {

@@ -22,6 +22,7 @@ import {
   stepToward,
   type XZ,
 } from '../../ai/shared/SquadRoute';
+import { ownCoverBlocking, stepOutPoints } from '../../ai/shared/ShotClearance';
 import type { StandoffView } from '../../ai/shared/Standoff';
 
 /** 戦闘系ステートが参照するターゲット情報（プレイヤー・対敵対象） */
@@ -781,6 +782,10 @@ export class EngageBehavior {
   private burstLimit: number | null = null;
   private spot: CoverSpot | null = null;
   private peekTarget: XZ | null = null;
+  /** 最後に見えた相手の狙う高さ（相手の足元から）。見えるまでは立った相手の胸 */
+  private aimRise = FALLBACK_PLAYER_EYE_Y - PLAYER_BODY_DROP;
+  /** このピークで、自分の盾を避けて横へ出たか */
+  private steppedOut = false;
   private preAimShots = 0;
   private preAimSpreadMul = 1;
   private surpriseDelaySec = 0;
@@ -866,6 +871,7 @@ export class EngageBehavior {
     this.repositionGoal = null;
     this.repositionTimer = 0;
     this.burstLimit = null;
+    this.steppedOut = false;
     this.nav?.reset();
     if ((this.opts.immediateFireOnEnter || preAimShots > 0) && known && this.ammo > 0 && this.inRange(known)) {
       const selfPos = { x: this.body.px, z: this.body.pz };
@@ -899,6 +905,7 @@ export class EngageBehavior {
           this.spreadBurstLeft = surpriseShots;
           this.preAimSpreadMul = surpriseMul;
         }
+        this.stepOut(this.aimAtKnown(known));
         return;
       }
     }
@@ -937,6 +944,7 @@ export class EngageBehavior {
   update(dt: number, known: Vec3 | null, sees: boolean, threat: CombatThreat | null = null): void {
     this.sinceHitRetreat += dt;
     this.seenStreakSec = sees ? this.seenStreakSec + dt : 0;
+    if (threat && known) this.aimRise = threat.point.y - known.y;
     if (this.flinch > 0) {
       this.flinch -= dt;
       if (this.flinch <= 0) this.body.setFlash(false);
@@ -1015,7 +1023,10 @@ export class EngageBehavior {
           this.beginRetreat(known);
           break;
         }
-        if (sees && this.fireCd <= 0 && this.ammo > 0 && this.inRange(known)) this.fire(threat, known);
+        if (sees && this.fireCd <= 0 && this.ammo > 0 && this.inRange(known)) {
+          if (threat && this.stepOut(threat.point)) break;
+          this.fire(threat, known);
+        }
         const maxShots = this.burstLimit ?? this.p.shotsPerPeek;
         if (this.shots >= maxShots || this.ammo <= 0 || this.timer <= 0) {
           this.burstLimit = null;
@@ -1252,6 +1263,7 @@ export class EngageBehavior {
 
   private beginRetreat(known: Vec3 | null): void {
     this.burstLimit = null;
+    this.steppedOut = false;
     this.spot = known ? this.findCover(known) : null;
     this.moveTime = 0;
     if (this.spot) {
@@ -1287,10 +1299,43 @@ export class EngageBehavior {
   private choosePeek(known: Vec3 | null): XZ | null {
     if (!this.spot) return null;
     if (!known) return this.spot.hide;
+    const aim = this.aimAtKnown(known);
+    let seen: XZ | null = null;
     for (const c of this.spot.peek) {
-      if (this.seesFrom(c, known, this.body.footY + STAND_CHEST)) return c;
+      if (!this.seesFrom(c, known, this.body.footY + STAND_CHEST)) continue;
+      // 見えても、弾が自分の盾の上縁に当たる所では撃たない
+      if (!this.coverBefore(c, aim)) return c;
+      seen ??= c;
     }
-    return this.spot.hide;
+    return seen ?? this.spot.hide;
+  }
+
+  private aimAtKnown(known: Vec3): Vec3 {
+    return { x: known.x, y: known.y + this.aimRise, z: known.z };
+  }
+
+  /** at から aim へ撃つと当たってしまう、立てこもりの盾 */
+  private coverBefore(at: XZ, aim: Vec3): AABB | null {
+    return ownCoverBlocking(this.ctx.colliders, { x: at.x, y: this.body.footY + STAND_CHEST, z: at.z }, aim, this.p.baseSpreadDeg);
+  }
+
+  /** 今の位置からの射線が自分の盾に当たるなら、左右の射線が通る側へ出てから撃つ（1 回のピークで 1 度だけ）。 */
+  private stepOut(aim: Vec3): boolean {
+    if (this.steppedOut) return false;
+    const at = { x: this.body.px, z: this.body.pz };
+    const cover = this.coverBefore(at, aim);
+    if (!cover) return false;
+    this.steppedOut = true;
+    for (const p of stepOutPoints(cover, at, aim, this.p.coverMargin)) {
+      if (blockedAt(this.ctx.colliders, p.x, p.z, BODY_RADIUS, this.body.footY)) continue;
+      if (!this.pathClear(at.x, at.z, p.x, p.z) || this.coverBefore(p, aim)) continue;
+      if (!hasLineOfSight(this.ctx.colliders, aim, { x: p.x, y: this.body.footY + STAND_CHEST, z: p.z })) continue;
+      this.peekTarget = p;
+      this.moveTime = 0;
+      this.phase = 'toPeek';
+      return true;
+    }
+    return false;
   }
 
   private playerEyeAt(known: Vec3): { x: number; y: number; z: number } {
