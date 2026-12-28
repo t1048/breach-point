@@ -120,9 +120,9 @@ npm run test:browser   # 初回だけ npx playwright install chromium
 
 | ID | 広さ | 構成・特徴 |
 | --- | --- | --- |
-| `random_small` | **小** | `generators/house_compact.json`（平屋 / 2F / B1+1F）。施設の種類は 民家 5・和風民家 4・レストラン 3・モーテル 3・クラブハウス 2・オフィス 2・倉庫 2・病院（診療所）1 の重み。銀行・大使館は出ない。 |
-| `random_house` | **中** | 5/6 で `generators/house.json`（中庭付き・最大 B1+1F+2F）: 民家 3・オフィス 3・レストラン 3・モーテル 3・和風民家 2・クラブハウス 2・病院 2・銀行（支店）2・倉庫 2・データセンター 2・美術館 2・研究所 2。1/6 で `generators/supermarket.json` の平屋スーパーマーケット（陳列棚の通路・レジ列・正面の風除室と裏手の搬入ドックの 2 方向突入）。大使館は出ない。 |
-| `random_embassy` | **大** | 5/6 で `generators/embassy.json`（最大 2 階段コア・中庭・地下）: 大使館 4・病院 3・オフィス 3・銀行（本店）3・データセンター 3・美術館 3・研究所 3・倉庫 2・クラブハウス 1・民家（大邸宅）1。1/7 ずつで `generators/air_force_one.json` の大統領専用機（最大 3 デッキ・タラップ突入）と `generators/cargo_ship.json` の貨物船（3 層・岸壁のタラップ突入・両舷の側廊から挟撃）。 |
+| `random_small` | **小** | `generators/house_compact.json`（平屋 / 2F / B1+1F）。施設の種類は 民家 5・和風民家 4・レストラン 3・モーテル 3・クラブハウス 2・オフィス 2・倉庫 2・市街地ビル 2・病院（診療所）1 の重み。銀行・大使館は出ない。 |
+| `random_house` | **中** | 5/8 で `generators/house.json`（中庭付き・最大 B1+1F+2F）: 民家 3・オフィス 3・レストラン 3・モーテル 3・和風民家 2・クラブハウス 2・病院 2・銀行（支店）2・倉庫 2・データセンター 2・美術館 2・研究所 2・大学 2。残りは 1/8 ずつで、`generators/supermarket.json` の平屋スーパーマーケット（陳列棚の通路・レジ列・正面の風除室と裏手の搬入ドックの 2 方向突入）、`generators/downtown.json` の市街地ビル、`generators/ferry.json` の客船（2〜3 層・客用と従業員用）。大使館は出ない。 |
+| `random_embassy` | **大** | 5/9 で `generators/embassy.json`（最大 2 階段コア・中庭・地下）: 大使館 4・病院 3・オフィス 3・銀行（本店）3・データセンター 3・美術館 3・研究所 3・倉庫 2・クラブハウス 1・民家（大邸宅）1・市街地ビル 4・大学 3。残りは 1/9 ずつで、`generators/cruise_liner.json` の豪華客船（3 層・吹き抜けの大広間）、`generators/hotel.json` のホテル（3 層・客用と従業員用）、`generators/air_force_one.json` の大統領専用機（最大 3 デッキ・タラップ突入）と `generators/cargo_ship.json` の貨物船（3 層・岸壁のタラップ突入・両舷の側廊から挟撃）。 |
 
 建物の候補と重みは `public/data/stages.json` の `variants`（`generator`・`weight`・`motifs`）で決まり、シードから一意に選ばれます（同じシードなら同じ建物）。
 
@@ -312,12 +312,16 @@ SWAT モードでは「Z 連打で全部片付く」ことはありません。�
 ```text
 public/data/
 ├── stages.json          # ステージ一覧マニフェスト（選択 UI に自動反映）
-├── generators/          # 建築・機内・船内生成テンプレート（type: "modular" / "aircraft" / "supermarket" / "cargo_ship"）
+├── generators/          # 建築・機内・船内生成テンプレート（type: "modular" / "aircraft" / "supermarket" / "cargo_ship" / "passenger_ship" / "hotel" / "downtown"）
 │   ├── house_compact.json
 │   ├── house.json
 │   ├── embassy.json
 │   ├── air_force_one.json
 │   ├── supermarket.json
+│   ├── downtown.json
+│   ├── ferry.json
+│   ├── cruise_liner.json
+│   ├── hotel.json
 │   └── cargo_ship.json
 ├── weapons.json         # 実弾・非致死性装備・フラッシュバンのパラメータ
 ├── ai_profiles.json     # 容疑者・民間人の士気・戦闘・人質盾・パニック設定、容疑者の警戒度（suspectAlert）
