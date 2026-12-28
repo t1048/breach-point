@@ -251,6 +251,8 @@ export interface EntryPointDef {
   kind: EntryPointKind;
   /** 地上の待機位置（車両の裏）か、ヘリで降りた屋上か */
   method: 'ground' | 'heli';
+  /** 船の甲板へ降りる突入口だけに付く（文言の切り替えに使う） */
+  zone?: 'deck';
   /** 突入口の名前（日本語 / 英語） */
   labelJa: string;
   labelEn: string;

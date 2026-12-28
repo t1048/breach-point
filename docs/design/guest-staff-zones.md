@@ -612,7 +612,7 @@ export interface HotelGeneratorTemplate {
 | 1→2 層と 2→3 層の階段重なり（所見 2） | `addStairCore` 内で 2 列並列・逆向き昇降に固定し、上階階段が下階階段の出口を塞がない | `WorldBuilder.addStair` の詰まった箱コライダ仕様に適合 |
 | 境界扉の施錠（`lockDoors`） | 内側扉（`!o.exterior && !o.open`）のみ施錠対象。外部扉（タラップ先・正面玄関・裏口）は施錠しない。`maxLocked` は客船 3・豪華客船 4・ホテル 4 | 外部突入口が施錠されて初動で詰まるのを防ぐ。境界扉は蹴破り／C2／解錠で突破可能 |
 | 客船の 3 層目なし（`thirdDeckChance = 0.5` で 2 層になったとき） | 2 層のみで完結し、3 層向け階段・床穴・部屋を生成しない。`ceilingHeight = y2 + clear` | `floorYs = hasThird ? [y1, y2, y3] : [y1, y2]` で統一制御 |
-| 屋上突入口（`EntryStaging.addRoofAccess`）— 客船・豪華客船 | 拒否（`NO_ROOF_MOTIFS` に含めるため `null` を返し、屋上・テラス降下を付けない） | 船上にヘリ降下・屋上階段を付けると手すり・上部構造と衝突するため（貨物船と同一扱い） |
+| 屋上突入口（`EntryStaging.addRoofAccess`）— 客船・豪華客船 | 屋上階・テラス降下は拒否（`NO_ROOF_MOTIFS` に含めるため `null` を返す）。代わりに `EntryStaging.deckEntry` が前部甲板へのヘリ降下を付ける | 屋上階段を付けると手すり・上部構造と衝突するため（貨物船と同一扱い）。甲板の突入口は [entry-points.md](./entry-points.md) の「船の甲板」 |
 | 屋上突入口 — ホテル（3 層） | シード 35% で `addRoofAccess` を試行。3F 客室壁沿いに置ければ屋上階＋`roof_access_stair` を付与。**置けない場合は `null` を返して屋上なしのまま正常終了**（生成失敗にしない） | `EntryStaging.addRoofAccess` の既存仕様。3F 全室の `ceilingY` を揃えることで配置成功率を確保 |
 | 過去の立ち往生事例①: 正面窓の腰壁が低く経路探索が窓を歩行開口と誤認 | すべての外窓で `sill = 1.1m`（`> STEP_HEIGHT`）を固定。`DataLoader` の窓検証を通過させる | `new-facilities-...md` 引き継ぎ |
 | 過去の立ち往生事例②: SWAT が屋外階段経由の屋内回り込みを組まない | 屋内階段だけで全層を接続し、左舷の外階段（1 本）は補助ルートとする | 同文書引き継ぎ。P-02 で強制 |
